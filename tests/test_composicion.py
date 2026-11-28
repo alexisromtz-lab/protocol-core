@@ -1668,3 +1668,115 @@ class TestCadenaDeRecibos(_unittest.TestCase):
                 salida,
             )
             self.assertIn("es ciega solo cuando la pagina y el nombre coinciden", salida)
+
+
+class TestPortabilidadDeLaPuerta(_unittest.TestCase):
+    """P-121 — el verificador corre **fuera** del arbol, con su archivo y nada mas.
+
+    QUE MIDE. La afirmacion comercial de `UBICACION.md` §7 es que el tercero no
+    instala nada: se lleva `verificar_recibo_externo.py` a su directorio y lo
+    corre. Todas las pruebas de arriba corren el verificador **desde** la ruta
+    del arbol con un `cwd` ajeno: eso mide que no importa el entorno, no que no
+    necesite el arbol. La diferencia se ve con una sola sonda —un verificador que
+    hiciera `sys.path.insert(0, <su dir>/src)` seguiria pasando arriba y fallaria
+    aqui—, y es la unica forma de que el censo publicado no envejezca en verde.
+    """
+
+    def _paginas(self, directorio: str) -> None:
+        for nombre, rutas in (
+            ("agenda-A.txt", ("cita-10.tsv", "cita-11.tsv")),
+            ("agenda-B.txt", ("cita-10.tsv", "cita-11.tsv", "cita-12.tsv")),
+        ):
+            with _io.open(_os.path.join(directorio, nombre), "w", encoding="utf-8") as flujo:
+                for i, ruta in enumerate(rutas):
+                    flujo.write("%s  %s\n" % (("%x" % (i + 1)) * 64, ruta))
+        with _io.open(_os.path.join(directorio, "regla-AB.txt"), "w", encoding="utf-8") as flujo:
+            flujo.write("de A a B sin perder una fila\n")
+
+    def _fuera(self, directorio: str) -> str:
+        """Copia el verificador a un directorio propio y devuelve su ruta."""
+
+        propio = _os.path.join(directorio, "auditor")
+        _os.makedirs(propio)
+        with open(_EXTERNO, "rb") as origen:
+            contenido = origen.read()
+        destino = _os.path.join(propio, "verificar_recibo_externo.py")
+        with open(destino, "wb") as salida:
+            salida.write(contenido)
+        return destino
+
+    def _paquete(self, directorio: str) -> str:
+        """Emite el recibo firmado y deja en `auditor/` solo lo que viaja."""
+
+        self._fuera(directorio)
+        self._paginas(directorio)
+        with _io.open(_os.path.join(directorio, "semilla.txt"), "w", encoding="utf-8") as flujo:
+            flujo.write(_SEMILLA + "\n")
+        codigo, salida = _acto(
+            _EMISOR,
+            "--tramo", "A=B", "--paginas", "agenda-A.txt,agenda-B.txt",
+            "--regla", "regla-AB.txt",
+            "--excluir-prefijo", "borradores/", "--motivo", "borradores sin publicar",
+            "--salida", "recibo.json",
+            "--semilla", "semilla.txt", "--firma-salida", "R.firma", "--clave-salida", "R.pub",
+            cwd=directorio,
+            limpio=True,
+        )
+        self.assertEqual(codigo, 0, salida)
+        for nombre in ("recibo.json", "R.firma", "R.pub", "regla-AB.txt"):
+            with open(_os.path.join(directorio, nombre), "rb") as origen:
+                contenido = origen.read()
+            with open(_os.path.join(directorio, "auditor", nombre), "wb") as salida:
+                salida.write(contenido)
+        return _os.path.join(directorio, "auditor")
+
+    def test_p121a_el_verificador_corre_sin_el_arbol(self) -> None:
+        """Copiado solo, en su directorio, contesta `cierra` sobre un paquete firmado."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            auditor = self._paquete(directorio)
+            veredicto, salida = _acto(
+                _os.path.join(auditor, "verificar_recibo_externo.py"),
+                "--recibo", "recibo.json", "--firma", "R.firma", "--clave", "R.pub",
+                "--regla", "regla-AB.txt",
+                cwd=auditor,
+                limpio=True,
+            )
+            self.assertEqual(veredicto, 0, salida)
+            self.assertIn("firma | valida", salida)
+            self.assertIn("-> cierra", salida)
+            self.assertIn("ausente | motivo: borradores sin publicar", salida)
+            self.assertFalse(
+                _os.path.exists(_os.path.join(auditor, "src")),
+                "el auditor no puede tener el arbol al lado: ahi no se mediria nada",
+            )
+            _medicion = "P-121a RC | verificador fuera del arbol"
+            _sys.stderr.write("MEDICION | %s | %d\n" % (_medicion, veredicto))
+
+    def test_p121b_un_byte_del_motivo_refuta_fuera_del_arbol(self) -> None:
+        """El motivo vive dentro de la carga firmada: cambiarlo invalida la autoria.
+
+        Sin esto, el alcance seria un informe que el emisor adjunta y el
+        intermediario corrige: el comprador veria una lista de exclusiones que
+        nadie firmo, con la firma de los hallazgos intacta al lado.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            auditor = self._paquete(directorio)
+            ruta = _os.path.join(auditor, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                texto = flujo.read()
+            mutado = texto.replace("borradores sin publicar", "borradores sin publicar.", 1)
+            self.assertNotEqual(texto, mutado)
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(mutado)
+            veredicto, salida = _acto(
+                _os.path.join(auditor, "verificar_recibo_externo.py"),
+                "--recibo", "recibo.json", "--firma", "R.firma", "--clave", "R.pub",
+                "--regla", "regla-AB.txt",
+                cwd=auditor,
+                limpio=True,
+            )
+            self.assertEqual(veredicto, 1, salida)
+            self.assertIn("firma | REFUTA", salida)
+            _sys.stderr.write("MEDICION | P-121b RC | motivo mutado fuera del arbol | %d\n" % veredicto)
