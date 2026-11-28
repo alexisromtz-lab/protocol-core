@@ -1394,8 +1394,11 @@ class TestCadenaDeRecibos(_unittest.TestCase):
     separado —regla, firma, testigos, alcance— y la cadena no hereda veredictos:
     un eslabon intacto no absuelve al anterior.
 
-    QUE NO MIDE. Que las entregas ocurrieran, ni que no falte una intermedia si
-    el emisor nombra los nodos de modo que encajen. Se publica, no se calla.
+    QUE NO MIDE. Que las entregas ocurrieran, ni cuenta los tramos que un eslabon
+    no declara. El enlace se decide sobre **nombre y bytes** del nodo compartido, y
+    esa conjuncion acota el punto ciego: renombrar no lava un salto que cambio
+    bytes, y los nombres que discrepan se publican aunque la pagina sea la misma.
+    Se publica, no se calla.
     """
 
     _agendas = TestEmisorDeRecibo._agendas
@@ -1465,7 +1468,7 @@ class TestCadenaDeRecibos(_unittest.TestCase):
                 salida,
             )
             self.assertIn(
-                "limite | la cadena mide que el nodo compartido trae los mismos bytes", salida
+                "limite | la cadena mide el nodo compartido", salida
             )
             self.assertIn("-> cierra", salida)
 
@@ -1574,3 +1577,94 @@ class TestCadenaDeRecibos(_unittest.TestCase):
             codigo, salida = self._cadena(directorio, "--regla", "regla-AB.txt")
             self.assertEqual(codigo, 2, salida)
             self.assertIn("se aportaron 1 reglas para 2 tramos en 2 eslabones", salida)
+
+    def _renombrar_origen(self, directorio: str, nombre: str, pagina: str, etiqueta: str) -> None:
+        """Reescribe el origen del tramo con otra etiqueta y otra pagina, coherente.
+
+        El digest declarado se recalcula para que el eslabon **cierre solo**: lo
+        unico que queda mal es el enlace, que es lo que se quiere medir.
+        """
+
+        with _io.open(_os.path.join(directorio, pagina), encoding="utf-8") as flujo:
+            filas = []
+            for renglon in flujo.read().splitlines():
+                digest, ruta = renglon.split("  ", 1)
+                filas.append({"ruta": ruta, "digest": digest, "motivo": ""})
+        canonico = _hashlib.sha256(
+            "".join("%s  %s\n" % (fila["digest"], fila["ruta"]) for fila in filas).encode("utf-8")
+        ).hexdigest()
+
+        def mutacion(datos: Dict[str, object]) -> None:
+            tramo = datos["tramos"][0]  # type: ignore[index]
+            tramo["origen"] = etiqueta
+            tramo["pagina_origen"] = filas
+            tramo["digest_origen"] = canonico
+
+        self._mutar(directorio, nombre, mutacion)
+
+    def _dos_eslabones_etiquetados(self, directorio: str) -> None:
+        """`A -> B` y `Z -> C`, el segundo leyendo la pagina de `B`."""
+
+        codigo, salida = self._eslabon(
+            directorio, "A=B", "agenda-A.txt,agenda-B.txt", "regla-AB.txt", "r1.json"
+        )
+        self.assertEqual(codigo, 0, salida)
+        codigo, salida = self._eslabon(
+            directorio, "Z=C", "agenda-B.txt,agenda-C.txt", "regla-BC.txt", "r2.json"
+        )
+        self.assertEqual(codigo, 0, salida)
+
+    def test_p119a_renombrar_no_lava_un_salto_que_cambio_bytes(self) -> None:
+        """El nombre encaja, la pagina no: la frontera sigue midiendo los bytes.
+
+        El segundo eslabon se declara `B -> C` —la etiqueta del primero— pero
+        arranca en la pagina de `C`, y su digest declarado se recalcula para que
+        el eslabon cierre solo. Si la frontera se decidiera por el nombre, la
+        cadena imprimiria `continua`; la medicion dice que el nodo compartido no
+        es el mismo objeto.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones_etiquetados(directorio)
+            self._renombrar_origen(directorio, "r2.json", "agenda-C.txt", "B")
+            codigo, salida = self._cadena(
+                directorio, "--regla", "regla-AB.txt", "--regla", "regla-BC.txt"
+            )
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("eslabon | 2 de 2 | B -> C | 1 tramo(s) | cierra", salida)
+            self.assertIn("frontera de cadena | ROTA | B |", salida)
+            self.assertIn("veredicto frontera_rota | sostiene no", salida)
+
+    def test_p119b_el_punto_cego_de_la_frontera_es_pagina_y_nombre_a_la_vez(self) -> None:
+        """Renombrar `Z` a `B` cuando la pagina ya era la de `B`: ahi no hay que medir.
+
+        No es un exito del instrumento, es su limite publicado: si el emisor
+        escribe el mismo nombre sobre la misma pagina, los dos nodos son el mismo
+        objeto y el unico testigo del nombre es el emisor. El par con P-119a es lo
+        que acota la frontera: la etiqueta sola lava cuando los bytes no cambiaron,
+        y no lava cuando cambiaron.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones_etiquetados(directorio)
+            codigo, salida = self._cadena(
+                directorio, "--regla", "regla-AB.txt", "--regla", "regla-BC.txt"
+            )
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "frontera de cadena | NO ENLAZA | el eslabon 1 acaba en B y el 2 empieza en Z",
+                salida,
+            )
+            self._renombrar_origen(directorio, "r2.json", "agenda-B.txt", "B")
+            codigo, salida = self._cadena(
+                directorio, "--regla", "regla-AB.txt", "--regla", "regla-BC.txt"
+            )
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("frontera de cadena | continua | B |", salida)
+            self.assertIn(
+                "cadena | 2 eslabones | 1 enlace(s) | 0 sin medir | veredicto intacta | sostiene si",
+                salida,
+            )
+            self.assertIn("es ciega solo cuando la pagina y el nombre coinciden", salida)

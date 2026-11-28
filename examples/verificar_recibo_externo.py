@@ -128,6 +128,16 @@ RC 1 —`componer()` se niega a construirlo, el auditor si puede juzgarlo, y lo 
 juzga es que la cadena no enlaza—. La cadena no re-mide tramos ni hereda
 veredictos: un eslabon intacto no absuelve al anterior.
 
+La frontera es **nombre y bytes**, y eso acota el punto ciego de forma exacta: un
+salto omitido que cambiara un solo byte no se puede disfrazar de enlace continuo
+—renombrar el nodo lo deja en `ROTA`, porque los digests recalculados de las dos
+paginas discrepan—. Y un salto omitido cuyo nodo no cambio ningun byte sigue
+enlazando mal mientras los dos nombres discrepen (`NO ENLAZA`). La cadena es
+ciega unicamente cuando coinciden las dos cosas: la misma pagina **y** el nombre
+que el emisor escribio. Ahi no queda distincion que medir: dos nodos con la misma
+pagina y el mismo nombre son, para los bytes, el mismo nodo, y el nombre solo lo
+pone el emisor.
+
 QUE QUEDA FUERA, y se publica. Comprueba que las paginas encadenadas son las
 mismas de punta a punta; **no comprueba que el nodo intermedio hiciera su
 trabajo**. Un recibo certifica continuidad de bytes, no correccion de la
@@ -1061,9 +1071,18 @@ def verificar_cadena(
     eslabon intacto no absuelve al anterior ni al siguiente.
 
     QUE NO MIDE. Que el eslabon k contenga la transformacion que el eslabon k+1
-    supone: eso se mide regla a regla dentro de cada eslabon. Tampoco promete que
-    no falte una entrega intermedia si el emisor nombra los nodos de modo que
-    encajen; mide lo que los bytes dicen, no la historia de lo ocurrido.
+    supone: eso se mide regla a regla dentro de cada eslabon. Y no cuenta los
+    tramos que un eslabon no declara: un recibo que se salta dos saltos en uno
+    declara uno, y el que lo declara es el emisor.
+
+    EL PUNTO CIEGO, ACOTADO. La frontera compara **nombre y bytes** del nodo
+    compartido, asi que un salto omitido que cambiara un byte no pasa por continuo
+    aunque el emisor renombre el nodo para que encaje: los digests recalculados de
+    las dos paginas discrepan y el enlace sale `ROTA`. Y un salto omitido que no
+    cambio ningun byte sigue enlazando mal mientras los nombres discrepen. Queda
+    sin medir solo el caso en que coinciden las dos cosas —la misma pagina y el
+    nombre—: ahi los dos nodos son el mismo objeto y el nombre solo lo pone el
+    emisor, asi que no hay distincion que los bytes puedan sostener.
     """
 
     total = 0
@@ -1156,8 +1175,10 @@ def verificar_cadena(
     if not any(clave is not None for clave in claves):
         lineas.append("limite | cadena sin firmas | la continuidad se midio; la autoria no")
     lineas.append(
-        "limite | la cadena mide que el nodo compartido trae los mismos bytes;"
-        " no que las entregas ocurrieran en ese orden ni que cada eslabon haga lo que declara"
+        "limite | la cadena mide el nodo compartido —nombre y bytes—: refuta el salto"
+        " omitido que cambiara un byte y el que renombrado no encaja; es ciega solo"
+        " cuando la pagina y el nombre coinciden, y no cuenta los tramos que un"
+        " eslabon no declara"
     )
     if rotas or 1 in codigos:
         return 1, lineas
