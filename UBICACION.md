@@ -556,3 +556,14 @@ defecto que P-120a fija lo encontró esta misma medición: la comprobación del
 argumento vivía dentro de `_universo()`, que sólo corre cuando hay algo que
 barrer, así que la vía rápida contestaba `0` a un valor que el acto rechaza y
 publicaba `universo | N rutas` afirmando un modo que nunca resolvió.
+
+Y la tabla de arriba no se sostiene en prosa: **P-121a** copia
+`verificar_recibo_externo.py` a un directorio propio —sin `src` al lado— y
+verifica desde ahí un paquete firmado (recibo, firma, clave pública y regla), y
+**P-121b** muta un byte del motivo de una exclusión en ese mismo directorio y
+exige `firma | REFUTA`. Las pruebas que ya había corrían el verificador **desde**
+la ruta del árbol con un `cwd` ajeno: eso mide que no importa el entorno, no que
+no necesite el árbol, y un verificador que hiciera
+`sys.path.insert(0, <su dir>/src)` habría pasado todas. Es la diferencia entre
+medir la ausencia de una dependencia y medir su ausencia **desde donde el
+comprador la va a sufrir**.
