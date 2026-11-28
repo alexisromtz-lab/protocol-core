@@ -25,6 +25,14 @@ prueba de que la forma no era un dibujo es que mide bytes ajenos.
     `divergente` y RC 1 sin tocar la firma del primero.
   * **el atador** (P-125g): `comprobar.py` nombra las cuatro clases de fallo
     sobre un arbol de verdad, y `--reemitir` imprime la pagina sin escribir.
+  * **el punto ciego declarado, ejercido** (P-125i): un falsificador que controla
+    los dos archivos deja el nombre igual y la pagina compartida forjada igual en
+    las dos puntas. La frontera imprime `continua` —es ciega, como su limite
+    declara— pero las dos firmas dan `REFUTA` y el agregado `divergente | sostiene
+    no`, RC 1. La ceguera no se propaga.
+  * **el nombre igual no compra el enlace** (P-125j): la misma pagina tocada en
+    una sola punta, con el nombre intacto, da `ROTA` y RC 1 — el empalme se mide
+    sobre bytes recalculados, no sobre la etiqueta que el emisor escribio.
 
 LO QUE ESTAS PRUEBAS NO MIDEN. Que las paginas commiteadas sean de verdad las de
 `psf/requests` en esas etiquetas: eso exige el arbol de tercero y aqui no viaja
@@ -125,6 +133,62 @@ def _leer_json(ruta: str) -> dict:
 def _digest(ruta: str) -> str:
     with open(ruta, "rb") as flujo:
         return _hashlib.sha256(flujo.read()).hexdigest()
+
+
+#: La forma canonica de una pagina, reescrita aqui y no importada del verificador:
+#: dos modulos que importan el mismo patron siempre coinciden, y esa coincidencia
+#: seria una tautologia en lugar de una medicion.
+_FORMATO_PAGINA = "%s  %s\n"
+
+
+def _digest_pagina(filas: list) -> str:
+    """`sha256` de una pagina en el orden recibido, como la recalcula el verificador."""
+
+    texto = "".join(_FORMATO_PAGINA % (fila["digest"], fila["ruta"]) for fila in filas)
+    return _hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+def _alterar(filas: list) -> list:
+    """Copia una pagina con un byte distinto en la primera fila: mismo numero de filas, mismo orden."""
+
+    copia = _json.loads(_json.dumps(filas))
+    primero = copia[0]["digest"]
+    copia[0]["digest"] = ("0" if primero[0] != "0" else "1") + primero[1:]
+    return copia
+
+
+def _forja_consistente(directorio: str, nodo: str) -> str:
+    """Toca la frontera en **las dos** puntas y corrige los declarados. Devuelve el digest forjado.
+
+    Es lo que haria un falsificador que controla los dos archivos y quiere que
+    cada eslabon cuadre consigo mismo: la pagina compartida cambia igual en el
+    destino del eslabon 1 y en el origen del 2, y cada `digest_origen` /
+    `digest_destino` declarado se reescribe al valor nuevo. El nombre no cambia.
+    """
+
+    recibos = [_leer_json(_os.path.join(directorio, ruta)) for ruta in ("R1.json", "R2.json")]
+    if recibos[0]["tramos"][0]["destino"] != nodo or recibos[1]["tramos"][0]["origen"] != nodo:
+        raise AssertionError("la premisa de la forja no se cumple: la frontera no es %r" % nodo)
+    forjada = _alterar(recibos[0]["tramos"][0]["pagina_destino"])
+    forjado = _digest_pagina(forjada)
+    recibos[0]["tramos"][0]["pagina_destino"] = _json.loads(_json.dumps(forjada))
+    recibos[0]["tramos"][0]["digest_destino"] = forjado
+    recibos[1]["tramos"][0]["pagina_origen"] = _json.loads(_json.dumps(forjada))
+    recibos[1]["tramos"][0]["digest_origen"] = forjado
+    for ruta, recibo in zip(("R1.json", "R2.json"), recibos):
+        with _io.open(_os.path.join(directorio, ruta), "w", encoding="utf-8") as flujo:
+            _json.dump(recibo, flujo)
+    return forjado
+
+
+def _forja_una_punta(directorio: str) -> None:
+    """Toca solo `R2.tramos[0].pagina_origen` y deja su declarado intacto: el eslabon diverge de si."""
+
+    ruta = _os.path.join(directorio, "R2.json")
+    recibo = _leer_json(ruta)
+    recibo["tramos"][0]["pagina_origen"] = _alterar(recibo["tramos"][0]["pagina_origen"])
+    with _io.open(ruta, "w", encoding="utf-8") as flujo:
+        _json.dump(recibo, flujo)
 
 
 class TestCadenaReal(_unittest.TestCase):
@@ -297,6 +361,74 @@ class TestCadenaReal(_unittest.TestCase):
             self.assertIn("veredicto divergente | sostiene no", salida)
             self.assertIn("-> no cierra", salida)
             _sys.stderr.write("MEDICION | P-125f RC | firma del eslabon 2 mutada | %d\n" % codigo)
+
+    def test_p125i_la_frontera_es_ciega_si_el_nombre_y_la_pagina_coinciden(self) -> None:
+        """El punto ciego declarado, ejercido: la frontera dice `continua` y aun asi no cierra.
+
+        Es el unico caso que el verificador imprime como limite —«es ciega solo
+        cuando la pagina y el nombre coinciden»— y hasta ahora ninguna prueba lo
+        recorria. El falsificador controla **los dos** archivos: deja el nombre
+        `v2.32.1` en las dos puntas, mete la misma fila alterada en
+        `R1.tramos[0].pagina_destino` y en `R2.tramos[0].pagina_origen`, y corrige
+        los declarados para que cada eslabon cuadre consigo mismo.
+
+        QUE MIDE. Que la frontera de cadena **no** distingue ese caso —los bytes
+        recalculados de las dos puntas coinciden, y la linea imprime `continua`
+        junto a un digest que ningun recibo honesto lleva— y que la ceguera **no
+        se propaga**: las dos firmas dan `REFUTA` y el agregado `divergente |
+        sostiene no` con RC 1, nunca `-> cierra`. La linea de frontera es cierta
+        sobre lo que mide —las dos puntas son la misma pagina—; lo que no puede
+        ver es que la pagina la eligio el falsificador.
+
+        LO QUE NO MIDE. Que la forja sea detectable sin las firmas: si el
+        falsificador tuviera las dos claves privadas, re-firmaria y la cadena
+        entera cerraria. Ese limite es el de `firma |` y esta impreso en la
+        tercera linea `limite |` de cada corrida.
+        """
+
+        honesto = _digest(_os.path.join(_CADENA, "v2.32.1.txt"))
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            forjado = _forja_consistente(directorio, "v2.32.1")
+            self.assertNotEqual(forjado, honesto, "la forja no altero ningun byte")
+            codigo, salida = _verificar(directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "frontera de cadena | continua | v2.32.1 | %s" % forjado[:12], salida
+            )
+            self.assertNotIn(honesto[:12], salida.split("frontera de cadena")[-1])
+            self.assertEqual(salida.count("firma | REFUTA"), 2, salida)
+            self.assertIn("veredicto divergente | sostiene no", salida)
+            self.assertIn("-> no cierra", salida)
+            _sys.stderr.write(
+                "MEDICION | P-125i RC | frontera ciega con las dos puntas forjadas | %d\n" % codigo
+            )
+
+    def test_p125j_el_nombre_igual_no_compra_el_enlace(self) -> None:
+        """Mismo nombre y una sola punta tocada: la frontera si lo ve y publica `ROTA`.
+
+        Es la mitad complementaria de P-125i y la respuesta corta a quien crea
+        que la cadena solo compara nombres. Aqui solo se altera
+        `R2.tramos[0].pagina_origen` y su declarado se deja intacto, de modo que
+        el eslabon 2 diverge de si mismo y la frontera nombra los dos digests.
+
+        QUE MIDE. Que basta un byte en una punta para que el enlace se rompa con
+        el nombre igual: el empalme se mide sobre bytes recalculados, no sobre la
+        etiqueta que el emisor escribio.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            _forja_una_punta(directorio)
+            codigo, salida = _verificar(directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("eslabon | 1 de 2 | v2.32.0 -> v2.32.1 | 1 tramo(s) | cierra", salida)
+            self.assertIn("frontera de cadena | ROTA | v2.32.1 | el eslabon 1 dejo", salida)
+            self.assertIn("veredicto frontera_rota | sostiene no", salida)
+            self.assertIn("-> no cierra", salida)
+            _sys.stderr.write(
+                "MEDICION | P-125j RC | nombre igual, una punta tocada | %d\n" % codigo
+            )
 
 
 class TestAtadorDePaginaAArbol(_unittest.TestCase):
