@@ -15,7 +15,7 @@
     },
     {
       "ruta": "tests/test_composicion.py",
-      "sha256": "a7ad1096031bb3d20231e34926581cbe1b1ddb87336a5f9baf5d15ad306324d4"
+      "sha256": "a69ab968f611d0b8837f02236379e5179864ec3cbf56b4423dc5be3c33aab84f"
     },
     {
       "ruta": "tests/test_conservacion.py",
@@ -81,7 +81,7 @@
     },
     {
       "ruta": "src/protocol/ausencia.py",
-      "sha256": "5f11783324f927307b09c0ab235933ac7cc16e4668b3e33cacb7d474ce4a7aa4"
+      "sha256": "b081a9b3ea56733e39ade9a871276eeb489f2a56f32e39bb7ae5615765793eb5"
     },
     {
       "ruta": "src/protocol/composicion.py",
@@ -130,7 +130,7 @@
   },
   "salida": {
     "ruta": "examples/veredicto-suite.txt",
-    "sha256": "238a2191c1c578bd39449acea75ae5fed4dc6b70e5bf75cacbaf02cfaae9e5c3"
+    "sha256": "ad3c0cf6df2d8dd26f3a164b4237e5b0722a313293a2119d8925276a30dc20f2"
   },
   "veredicto": "conforme",
   "h_prev": null

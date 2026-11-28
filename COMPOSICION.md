@@ -348,6 +348,39 @@ afirmación sin lector— y sale con RC 2. Una página final con huecos devuelve
 `3`, el mismo `NO_MEDIDO` de la pregunta suelta, y el emisor lo devuelve también
 en vez de salir en cero sobre algo que no midió (P-115f).
 
+### El motivo: se atribuye, no se mide
+
+**Una exclusión sin razón escrita sigue siendo una exclusión anónima.** El bloque
+`alcance` admite una tercera llave `motivos`, un mapa `ruta → texto` que el
+emisor teclea con `--motivo TEXTO` **inmediatamente después** de la exclusión
+que justifica:
+
+```bash
+python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt \
+    --regla R-AB.txt \
+    --excluir-ruta cita-99.tsv --motivo "fuera del contrato" \
+    --excluir-prefijo node_modules/ --motivo "no es entregable" \
+    --semilla semilla.hex --salida R.json
+```
+
+**Cuando `motivos` está, es total o no es.** El bloque tiene que ser una
+**biyección** entre lo excluido y lo justificado: ni una exclusión sin motivo
+—media lista de razones no es un `/2` antiguo, es un recibo que finge haberse
+justificado, y sale con RC 2— ni un motivo sin sujeto, que sería una segunda
+lista de la verdad creada por la puerta de atrás. Sin `motivos`, el bloque queda
+**byte a byte** como lo emitía `main`, de modo que los recibos ya entregados
+siguen cerrando y el auditor publica `motivos no declarados` en vez de un `0`
+que nadie midió (P-116g).
+
+**No hay digest del motivo, y no hace falta.** Lo cubre la misma firma que cubre
+el resto del canon: medido el 2026-11-27, cambiar un punto final en el texto de
+una justificación devuelve `firma | REFUTA` (RC 1) con todas las demás
+comprobaciones intactas (P-116b). Lo que la firma compra aquí es
+**imputación**: ata el texto a la clave que lo emitió. **No compra verdad** —un
+motivo firmado puede ser falso—, y por eso el motivo **se imprime junto al
+veredicto y no lo sustituye**: una ruta excluida que aparece en la página final
+sale con RC 1 y con su motivo al lado, sin absolución (P-116c).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -388,7 +421,9 @@ en vez de salir en cero sobre algo que no midió (P-115f).
    trabajo, ni que la lista la acordara el cliente. Una exclusión que nadie
    declara no viaja firmada, y omitirla no rompe nada. El auditor contesta lo
    declarado y publica cuántas preguntas declaró el recibo: leer ese número como
-   el universo es el falso verde que queda.
+   el universo es el falso verde que queda. El motivo (§6) hereda la misma
+   frontera y añade la suya: se autentica **quién** lo escribió, no que sea
+   cierto, suficiente ni aceptado por el cliente.
 
 ## 8. Falsadores
 
@@ -445,3 +480,11 @@ en vez de salir en cero sobre algo que no midió (P-115f).
 | el pasado sin bloque de alcance sigue cerrando | P-115e |
 | una página con huecos declara `no_medida`, no verde | P-115f |
 | una llave de alcance que nadie mide se acusa | P-115g |
+| el motivo se firma y el tercero lo atribuye | P-116a |
+| un byte en el motivo rompe la firma | P-116b |
+| el motivo no salva la exclusión que se desmiente | P-116c |
+| un motivo huérfano se acusa (RC 2) | P-116d |
+| una exclusión anónima se acusa (RC 2) | P-116e |
+| el motivo es un mapa: mismos bytes, misma firma | P-116f |
+| el pasado sin motivos cierra y lo declara | P-116g |
+| un motivo suelto, vacío o repetido no se escribe | P-116h |
