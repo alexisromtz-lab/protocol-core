@@ -183,8 +183,18 @@ from protocol.types import (  # noqa: E402
 #: la predicción de líneas acertó exacta (145) y la de bytes cayó dentro del margen
 #: declarado (4 766 ∈ 4 756 ± 40). No es pronóstico nuevo: es la cifra pre-registrada
 #: que esta entrada venía a consumir.
-COPTA_LINEAS = 145
-COPTA_BYTES = 4766
+#: SUBIDA 2026-11-28 a 149 líneas y 4 905 bytes por `tests/test_cadena_real.py`, la
+#: entrada de la cadena sobre sujeto ajeno. Las líneas se pre-registraron antes de
+#: emitir y acertaron exactas (145 + 4 = 149). Los bytes se pre-registraron como
+#: 4 896 ± 40 y el acto imprimió 4 904: dentro del margen, pero 8 B por encima del
+#: centro. La razón es un error de modelo, no de cuenta: el coste de una entrada **no
+#: lo fija su ruta**. Medido archivo contra archivo (`git show HEAD:` 4 766 → 4 905),
+#: esta entrada costó 139 B con una ruta de 25 caracteres, más que los 135 B anotados
+#: para una de 30 —porque aquellos 135 se midieron acto-a-acto y esta cota mide
+#: archivo—. Lo que queda pre-registrado para la siguiente no es una cifra sino una
+#: obligación: medir la entrada, no extrapolarla de la longitud de su ruta.
+COPTA_LINEAS = 149
+COPTA_BYTES = 4905
 #: Cota del acto de censo. Es más ancha que la de la suite porque lleva 12
 #: referencias vivas en vez de 10; se declara aparte para que una cota no mida
 #: el acto que la escribió (§medición con unidad: cada acto, su número).

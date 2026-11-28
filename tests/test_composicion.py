@@ -1780,3 +1780,74 @@ class TestPortabilidadDeLaPuerta(_unittest.TestCase):
             self.assertEqual(veredicto, 1, salida)
             self.assertIn("firma | REFUTA", salida)
             _sys.stderr.write("MEDICION | P-121b RC | motivo mutado fuera del arbol | %d\n" % veredicto)
+
+
+class TestBanderaQueNoMide(_unittest.TestCase):
+    """P-126 — la bandera que el verificador no conoce se nombra; no se ignora.
+
+    QUE MIDE. Que un tercero que teclee la bandera equivocada reciba RC 2 con el
+    nombre de la bandera, y no un `-> cierra`. Medido el 2026-11-28: `--paginas`
+    —que es del emisor, no del verificador— se ignoraba en silencio, de modo que
+    un recibo con un byte mutado cerraba con RC 0 si la bandera correcta venia
+    mal escrita. El falso verde estaba en el instrumento que se le vende al
+    comprador, y el docstring del RC 2 ya prometia nombrar la entrada invalida.
+
+    LO QUE NO MIDE. Que un valor que empiece por `-` se acepte: la tabla nombra
+    banderas y un valor con guion se lee como bandera ajena. Ni que la tabla
+    siga completa por si sola: eso lo mide P-126c contra el fuente.
+    """
+
+    def _correr_demo(self, *argumentos: str) -> Tuple[int, str]:
+        with _tempfile.TemporaryDirectory() as directorio:
+            return _acto(_EXTERNO, "--demo", *argumentos, cwd=directorio, limpio=True)
+
+    def test_p126a_una_bandera_inventada_no_cierra(self) -> None:
+        """`--xyz` no es una bandera: el verificador lo dice y no mide nada."""
+
+        codigo, salida = self._correr_demo("--xyz", "basura")
+        self.assertEqual(codigo, 2, salida)
+        self.assertIn("entrada-invalida | bandera que este verificador no mide: --xyz", salida)
+        self.assertNotIn("-> cierra", salida)
+        _sys.stderr.write("MEDICION | P-126a RC | bandera inventada | %d\n" % codigo)
+
+    def test_p126b_la_bandera_del_emisor_no_es_la_del_verificador(self) -> None:
+        """`--paginas` es del emisor: pasarla al verificador ya no da verde falso."""
+
+        codigo, salida = self._correr_demo("--paginas", "a,b")
+        self.assertEqual(codigo, 2, salida)
+        self.assertIn("bandera que este verificador no mide: --paginas", salida)
+        self.assertNotIn("-> cierra", salida)
+        _sys.stderr.write("MEDICION | P-126b RC | bandera del emisor en el verificador | %d\n" % codigo)
+
+    def test_p126c_la_tabla_nombra_todas_las_banderas_del_fuente(self) -> None:
+        """La guarda no es una lista aparte: cubre cada bandera que el fuente lee.
+
+        Si alguien agrega una bandera al verificador y no a la tabla, el
+        instrumento se rechazaria a si mismo; si la quita de la tabla, vuelve el
+        silencio. Esta prueba cierra las dos direcciones sin ejecutar nada.
+        """
+
+        with _io.open(_EXTERNO, encoding="utf-8") as flujo:
+            fuente = flujo.read()
+        antes, resto = fuente.split("BANDERAS", 1)
+        bloque = resto.split("}", 1)[0]
+        tabla = {trozo for trozo in bloque.split('"') if trozo.startswith("--")}
+        leidas = {trozo for trozo in fuente.split('"') if trozo.startswith("--")
+                  and trozo[2:3].isalpha()}
+        self.assertIn("--manifiesto", leidas)
+        self.assertIn("--cadena", leidas)
+        self.assertGreater(len(antes), 0)
+        self.assertEqual(sorted(leidas - tabla), [],
+                         "banderas que el fuente lee y la tabla no nombra")
+        self.assertEqual(sorted(tabla - leidas), [],
+                         "banderas que la tabla nombra y el fuente no lee")
+        _sys.stderr.write("MEDICION | P-126c | tabla cubre %d banderas | 0 faltan | 0 sobran\n"
+                          % len(leidas))
+
+    def test_p126d_la_guarda_no_cambio_lo_que_cerraba(self) -> None:
+        """El mismo acto sin la bandera ajena sigue cerrando: la guarda es lo unico nuevo."""
+
+        codigo, salida = self._correr_demo()
+        self.assertEqual(codigo, 0, salida)
+        self.assertIn("-> cierra", salida)
+        _sys.stderr.write("MEDICION | P-126d RC | demo sin bandera ajena | %d\n" % codigo)

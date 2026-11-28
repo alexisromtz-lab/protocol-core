@@ -1,0 +1,414 @@
+"""test_cadena_real.py — P-125: la cadena compone sobre un sujeto que no es nuestro.
+
+QUE MIDE. `examples/cadena-real/` es la misma forma que
+`examples/cadena-asociativa/` —dos actos, dos firmas, una frontera— pero el nodo
+compartido no lo fabricamos nosotros: son tres etiquetas consecutivas de
+`psf/requests` (`v2.32.0 -> v2.32.1 -> v2.32.2`), medidas fuera del arbol. La
+prueba de que la forma no era un dibujo es que mide bytes ajenos.
+
+  * **viaja y cierra** (P-125a): trece archivos —el verificador, dos trios
+    firmados, dos reglas, las tres paginas y el atador— copiados a un directorio
+    ajeno contestan `-> cierra` con RC 0 y `frontera de cadena | continua`, con
+    dos claves publicas **distintas**.
+  * **el nodo compartido se recalcula desde la pagina que viaja** (P-125b): el
+    `sha256` del archivo `v2.32.1.txt` es el `digest_destino` del eslabon 1 y el
+    `digest_origen` del eslabon 2. El empalme no se cree de ningun campo: se
+    recalcula sobre un archivo que el comprador tiene en la mano.
+  * **la regla dice cuanto cambia y se comprueba** (P-125c): comparar las dos
+    paginas da 1 archivo cambiado en el salto 1 y 2 en el salto 2, que es lo que
+    las reglas declaran. Prosa falsable, no prosa.
+  * **se reproduce** (P-125d): la receta commiteada reemite los seis archivos en
+    un directorio temporal y son identicos byte a byte.
+  * **el salto omitido no enlaza** (P-125e): un segundo eslabon emitido sobre
+    `v2.32.0=v2.32.2` da `NO ENLAZA` y RC 1, con el primer eslabon cerrando.
+  * **la autoria por eslabon se mide** (P-125f): un byte de `R2.firma` da
+    `divergente` y RC 1 sin tocar la firma del primero.
+  * **el atador** (P-125g): `comprobar.py` nombra las cuatro clases de fallo
+    sobre un arbol de verdad, y `--reemitir` imprime la pagina sin escribir.
+
+LO QUE ESTAS PRUEBAS NO MIDEN. Que las paginas commiteadas sean de verdad las de
+`psf/requests` en esas etiquetas: eso exige el arbol de tercero y aqui no viaja
+—por eso existe `comprobar.py`, y por eso P-125g mide el instrumento, no el
+sujeto—. Que el nodo intermedio hiciera su trabajo: el recibo no lleva reloj. Ni
+la estructura del codigo auditado: `platino-scan` mide ciclos y sobre estas tres
+etiquetas devuelve RC 1; ese objeto se mide aparte y no se sella aqui.
+"""
+
+from __future__ import annotations
+
+import hashlib as _hashlib
+import io as _io
+import json as _json
+import os as _os
+import shutil as _shutil
+import subprocess as _subprocess
+import sys as _sys
+import tempfile as _tempfile
+import unittest as _unittest
+from typing import Dict, Tuple
+
+_RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+_CADENA = _os.path.join(_RAIZ, "examples", "cadena-real")
+_VERIFICADOR = _os.path.join(_RAIZ, "examples", "verificar_recibo_externo.py")
+_EMISOR = _os.path.join(_RAIZ, "examples", "emitir_recibo.py")
+
+#: Lo que viaja al comprador: verificador, dos trios, dos reglas, tres paginas
+#: y el atador. El arbol de `psf/requests` no viaja.
+_VIAJA = (
+    "R1.json", "R1.firma", "R1.pub",
+    "R2.json", "R2.firma", "R2.pub",
+    "regla-v2.32.0-v2.32.1.txt", "regla-v2.32.1-v2.32.2.txt",
+    "v2.32.0.txt", "v2.32.1.txt", "v2.32.2.txt",
+    "comprobar.py",
+)
+
+#: Lo que la receta deriva: los dos trios, y nada mas.
+_DERIVA = ("R1.json", "R1.firma", "R1.pub", "R2.json", "R2.firma", "R2.pub")
+
+#: Los dos eslabones, en el orden de la cadena.
+_REGLAS = ("regla-v2.32.0-v2.32.1.txt", "regla-v2.32.1-v2.32.2.txt")
+
+
+def _correr(*argumentos: str, cwd: str, limpio: bool = True) -> Tuple[int, str]:
+    """Corre un script como lo correria un tercero: fuera del arbol y sin entorno."""
+
+    entorno = {} if limpio else None
+    corrida = _subprocess.run(
+        [_sys.executable, "-B"] + list(argumentos),
+        cwd=cwd,
+        env=entorno,
+        stdout=_subprocess.PIPE,
+        stderr=_subprocess.STDOUT,
+        text=True,
+    )
+    return corrida.returncode, corrida.stdout
+
+
+def _recibido(directorio: str) -> str:
+    """Deja en `directorio` exactamente lo que el comprador recibe de esta cadena."""
+
+    for nombre in _VIAJA:
+        _shutil.copy2(_os.path.join(_CADENA, nombre), _os.path.join(directorio, nombre))
+    _shutil.copy2(_VERIFICADOR, _os.path.join(directorio, "verificar_recibo_externo.py"))
+    return directorio
+
+
+def _verificar(directorio: str, *, cadena: str = "R1.json,R2.json",
+               claves: str = "R1.pub,R2.pub",
+               firmas: str = "R1.firma,R2.firma") -> Tuple[int, str]:
+    argumentos = ["verificar_recibo_externo.py", "--cadena", cadena, "--clave", claves,
+                  "--firma", firmas]
+    for regla in _REGLAS:
+        argumentos.extend(["--regla", regla])
+    return _correr(*argumentos, cwd=directorio)
+
+
+def _filas(nombre: str) -> Dict[str, str]:
+    """Lee una pagina como `{ruta: digest}`, sin creerle nada al lector del corpus."""
+
+    filas: Dict[str, str] = {}
+    with _io.open(_os.path.join(_CADENA, nombre), encoding="utf-8") as flujo:
+        for linea in flujo:
+            linea = linea.strip()
+            if not linea or linea.startswith("#"):
+                continue
+            digest, ruta = linea.split("  ", 1)
+            filas[ruta] = digest
+    return filas
+
+
+def _leer_json(ruta: str) -> dict:
+    with _io.open(ruta, encoding="utf-8") as flujo:
+        return _json.load(flujo)
+
+
+def _digest(ruta: str) -> str:
+    with open(ruta, "rb") as flujo:
+        return _hashlib.sha256(flujo.read()).hexdigest()
+
+
+class TestCadenaReal(_unittest.TestCase):
+    """P-125 — dos actos sobre `psf/requests` y una frontera medida en bytes ajenos."""
+
+    def test_p125a_trece_archivos_bastan_para_cerrar_la_cadena(self) -> None:
+        """La cadena verifica con `env -i` lejos del arbol, y son trece archivos."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            self.assertEqual(
+                sorted(_os.listdir(directorio)),
+                sorted(list(_VIAJA) + ["verificar_recibo_externo.py"]),
+                "lo que viaja son trece archivos: verificador, dos trios, dos reglas, "
+                "tres paginas y el atador",
+            )
+            self.assertFalse(
+                _os.path.exists(_os.path.join(directorio, "src")),
+                "el arbol de psf/requests no viaja: atarlo es el acto de comprobar.py",
+            )
+            codigo, salida = _verificar(directorio)
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("eslabon | 1 de 2 | v2.32.0 -> v2.32.1 | 1 tramo(s) | cierra", salida)
+            self.assertIn("eslabon | 2 de 2 | v2.32.1 -> v2.32.2 | 1 tramo(s) | cierra", salida)
+            self.assertIn("frontera de cadena | continua | v2.32.1 | ", salida)
+            self.assertIn("cadena | 2 eslabones | 1 enlace(s) | 0 sin medir | veredicto intacta", salida)
+            self.assertIn("-> cierra", salida)
+            # Dos emisores distintos: es lo que una auditoria recurrente necesita.
+            self.assertIn("firma | valida | clave d75a980182b1", salida)
+            self.assertIn("firma | valida | clave 3d4017c3e843", salida)
+            _sys.stderr.write("MEDICION | P-125a RC | cadena real de trece archivos | %d\n" % codigo)
+
+    def test_p125b_el_nodo_compartido_se_recalcula_desde_la_pagina_que_viaja(self) -> None:
+        """El empalme no se cree de ningun campo: es el `sha256` de `v2.32.1.txt`.
+
+        Es la diferencia con `cadena-asociativa`, donde el nodo lo fabricamos
+        nosotros. Aqui el nodo es un archivo que el comprador tiene en la mano, y
+        el recibo declara `frontera` nula en los dos eslabones porque ninguno
+        tiene empalme interior: la frontera solo existe para quien los junta.
+        """
+
+        pagina = _digest(_os.path.join(_CADENA, "v2.32.1.txt"))
+        primero = _leer_json(_os.path.join(_CADENA, "R1.json"))
+        segundo = _leer_json(_os.path.join(_CADENA, "R2.json"))
+        self.assertIsNone(primero["frontera"])
+        self.assertIsNone(segundo["frontera"])
+        self.assertEqual(primero["tramos"][0]["digest_destino"], pagina,
+                         "el eslabon 1 ya no acaba donde acaba la pagina que viaja")
+        self.assertEqual(segundo["tramos"][0]["digest_origen"], pagina,
+                         "el eslabon 2 ya no empieza donde empieza la pagina que viaja")
+        self.assertEqual(primero["tramos"][0]["destino"], "v2.32.1")
+        self.assertEqual(segundo["tramos"][0]["origen"], "v2.32.1")
+        self.assertNotEqual(primero["tramos"][0]["digest_origen"], pagina,
+                            "un eslabon que empieza y acaba en el mismo nodo no mide nada")
+        _sys.stderr.write("MEDICION | P-125b | nodo compartido = sha256 de la pagina | 2 iguales\n")
+
+    def test_p125c_la_regla_declara_el_cambio_y_la_pagina_lo_comprueba(self) -> None:
+        """Cada regla dice cuantos archivos cambian; las paginas lo contestan solas.
+
+        Sin esto la regla seria una frase: «en el salto cambia 1 de 18». Se
+        compara fila a fila y se exige exactamente eso, y el nombre del archivo
+        que cambia, para que un salto que moviera otra cosa no pasara por el
+        mismo numero.
+        """
+
+        nodos = [_filas("v2.32.0.txt"), _filas("v2.32.1.txt"), _filas("v2.32.2.txt")]
+        for filas in nodos:
+            self.assertEqual(len(filas), 18, "el universo de la regla son 18 archivos .py")
+        self.assertEqual(list(nodos[0]), list(nodos[1]), "el salto 1 cambio el conjunto de rutas")
+        self.assertEqual(list(nodos[1]), list(nodos[2]), "el salto 2 cambio el conjunto de rutas")
+        cambian = [
+            [ruta for ruta in nodos[i] if nodos[i][ruta] != nodos[i + 1][ruta]]
+            for i in (0, 1)
+        ]
+        self.assertEqual(cambian[0], ["src/requests/__version__.py"])
+        self.assertEqual(sorted(cambian[1]),
+                         ["src/requests/__version__.py", "src/requests/adapters.py"])
+        for regla_nombre, rutas, frase in zip(
+            _REGLAS,
+            cambian,
+            ("cambia 1 de 18 archivos", "cambian 2 de 18 archivos"),
+        ):
+            with _io.open(_os.path.join(_CADENA, regla_nombre), encoding="utf-8") as flujo:
+                regla = flujo.read()
+            self.assertIn(frase, regla, "la regla %s ya no declara el cambio medido" % regla_nombre)
+        _sys.stderr.write("MEDICION | P-125c | cambios por salto | 1 de 18 y 2 de 18\n")
+
+    def test_p125d_la_receta_reproduce_los_seis_archivos(self) -> None:
+        """Reemitir la cadena da los mismos seis archivos, byte a byte."""
+
+        with _tempfile.TemporaryDirectory() as destino:
+            codigo, salida = _correr(
+                _os.path.join(_CADENA, "reemitir.py"), "--destino", destino, cwd=destino
+            )
+            self.assertEqual(codigo, 0, salida)
+            for nombre in _DERIVA:
+                with open(_os.path.join(destino, nombre), "rb") as flujo:
+                    reemitido = flujo.read()
+                with open(_os.path.join(_CADENA, nombre), "rb") as flujo:
+                    commiteado = flujo.read()
+                self.assertEqual(
+                    reemitido,
+                    commiteado,
+                    "%s no se reproduce: la cadena commiteada ya no describe estas paginas" % nombre,
+                )
+            _sys.stderr.write("MEDICION | P-125d RC | receta reproduce %d piezas | %d\n"
+                              % (len(_DERIVA), codigo))
+
+    def test_p125e_el_salto_omitido_no_enlaza(self) -> None:
+        """Un segundo eslabon que salta `v2.32.1` no compone con el primero.
+
+        Es la version comercial del fallo: alguien corta `v2.32.0` y `v2.32.2`
+        y presenta un solo salto como si la historia fuera continua. El primer
+        eslabon sigue cerrando —la historia certificada no se invalida— y el
+        enlace nombra el nodo que falta.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            with _io.open(_os.path.join(directorio, "semilla.hex"), "w", encoding="utf-8") as flujo:
+                flujo.write("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb" + "\n")
+            entorno = {
+                "PYTHONPATH": _os.path.join(_RAIZ, "src"),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
+            corrida = _subprocess.run(
+                [
+                    _sys.executable, "-B", _EMISOR,
+                    "--tramo", "v2.32.0=v2.32.2",
+                    "--paginas", "v2.32.0.txt,v2.32.2.txt",
+                    "--regla", _REGLAS[0],
+                    "--salida", "R2.json",
+                    "--semilla", "semilla.hex",
+                    "--firma-salida", "R2.firma",
+                    "--clave-salida", "R2.pub",
+                ],
+                cwd=directorio,
+                env=entorno,
+                stdout=_subprocess.PIPE,
+                stderr=_subprocess.STDOUT,
+                text=True,
+            )
+            self.assertEqual(corrida.returncode, 0, corrida.stdout)
+            codigo, salida = _verificar(directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("eslabon | 1 de 2 | v2.32.0 -> v2.32.1 | 1 tramo(s) | cierra", salida)
+            self.assertIn(
+                "frontera de cadena | NO ENLAZA | el eslabon 1 acaba en v2.32.1 "
+                "y el 2 empieza en v2.32.0",
+                salida,
+            )
+            self.assertIn("veredicto frontera_rota | sostiene no", salida)
+            self.assertIn("-> no cierra", salida)
+            _sys.stderr.write("MEDICION | P-125e RC | salto omitido sobre sujeto ajeno | %d\n" % codigo)
+
+    def test_p125f_un_byte_de_la_firma_del_segundo_eslabon_no_cierra(self) -> None:
+        """La autoria se mide por eslabon: la firma del primero sigue valida."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            ruta = _os.path.join(directorio, "R2.firma")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                original = flujo.read().strip()
+            ultimo = "0" if original[-1] != "0" else "1"
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(original[:-1] + ultimo + "\n")
+            codigo, salida = _verificar(directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("eslabon | 1 de 2 | v2.32.0 -> v2.32.1 | 1 tramo(s) | cierra", salida)
+            self.assertIn("veredicto divergente | sostiene no", salida)
+            self.assertIn("-> no cierra", salida)
+            _sys.stderr.write("MEDICION | P-125f RC | firma del eslabon 2 mutada | %d\n" % codigo)
+
+
+class TestAtadorDePaginaAArbol(_unittest.TestCase):
+    """P-125g — `comprobar.py`: el unico acto que mira bytes de tercero.
+
+    QUE MIDE. Que las cuatro clases de fallo se nombren sobre un arbol con los
+    bytes delante: `sobra` —la exclusion silenciosa, recortar el denominador sin
+    decirlo—, `diverge`, `falta` y `fuera`, cada una con RC 1. Y que
+    `--reemitir` imprima la pagina del arbol sin escribir un solo archivo.
+
+    LO QUE NO MIDE. Que las paginas commiteadas sean las de `psf/requests`: para
+    eso hace falta el arbol de tercero, que no viaja. El universo se imita con
+    dieciocho rutas bajo `src/requests/`, que es lo que la regla declara.
+    """
+
+    def _arbol(self, directorio: str) -> str:
+        """Un arbol con el universo que la regla declara: `.py` bajo `src/requests/`."""
+
+        arbol = _os.path.join(directorio, "arbol")
+        rutas = ["src/requests/__init__.py"] + [
+            "src/requests/modulo_%02d.py" % i for i in range(16)
+        ] + ["src/requests/interno/adaptador.py"]
+        for ruta in rutas:
+            destino = _os.path.join(arbol, ruta)
+            _os.makedirs(_os.path.dirname(destino), exist_ok=True)
+            with _io.open(destino, "w", encoding="utf-8") as flujo:
+                flujo.write("# %s\n" % ruta)
+        return arbol
+
+    def _trabajo(self, directorio: str) -> Tuple[str, str]:
+        """Devuelve el arbol y una pagina emitida desde el, que es lo que se firma."""
+
+        arbol = self._arbol(directorio)
+        pagina = _os.path.join(directorio, "pagina.txt")
+        codigo, salida = _correr(
+            _os.path.join(_CADENA, "comprobar.py"), "--arbol", arbol, "--reemitir",
+            cwd=directorio,
+        )
+        self.assertEqual(codigo, 0, salida)
+        with _io.open(pagina, "w", encoding="utf-8") as flujo:
+            flujo.write(salida)
+        return arbol, pagina
+
+    def test_p125g_las_cuatro_clases_de_fallo_se_nombran(self) -> None:
+        with _tempfile.TemporaryDirectory() as directorio:
+            arbol, pagina = self._trabajo(directorio)
+            atador = _os.path.join(_CADENA, "comprobar.py")
+            codigo, salida = _correr(atador, "--arbol", arbol, "--pagina", pagina, cwd=directorio)
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("comprobar | coincide | 18/18 digests | 0 faltan | 0 sobran | 0 fuera", salida)
+            self.assertIn("-> cierra", salida)
+
+            # `sobra`: el arbol gana un archivo que la pagina no declara.
+            nuevo = _os.path.join(arbol, "src", "requests", "colado.py")
+            with _io.open(nuevo, "w", encoding="utf-8") as flujo:
+                flujo.write("# colado\n")
+            codigo, salida = _correr(atador, "--arbol", arbol, "--pagina", pagina, cwd=directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("sobra | src/requests/colado.py", salida)
+            _os.unlink(nuevo)
+
+            # `diverge`: un byte cambia en una ruta declarada.
+            mutado = _os.path.join(arbol, "src", "requests", "modulo_00.py")
+            with _io.open(mutado, encoding="utf-8") as flujo:
+                original = flujo.read()
+            with _io.open(mutado, "a", encoding="utf-8") as flujo:
+                flujo.write("# un byte mas\n")
+            codigo, salida = _correr(atador, "--arbol", arbol, "--pagina", pagina, cwd=directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("diverge | src/requests/modulo_00.py", salida)
+            with _io.open(mutado, "w", encoding="utf-8") as flujo:
+                flujo.write(original)
+
+            # `falta`: la pagina declara una ruta que el arbol no tiene.
+            with _io.open(pagina, "a", encoding="utf-8") as flujo:
+                flujo.write("%s  src/requests/inventado.py\n" % ("%064x" % 0))
+            codigo, salida = _correr(atador, "--arbol", arbol, "--pagina", pagina, cwd=directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("falta | src/requests/inventado.py", salida)
+
+            # `fuera`: la ruta existe pero no cae en el universo que la regla declara.
+            with _io.open(_os.path.join(arbol, "setup.py"), "w", encoding="utf-8") as flujo:
+                flujo.write("# fuera del universo\n")
+            with _io.open(pagina, "a", encoding="utf-8") as flujo:
+                flujo.write("%s  setup.py\n" % _digest(_os.path.join(arbol, "setup.py")))
+            codigo, salida = _correr(atador, "--arbol", arbol, "--pagina", pagina, cwd=directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("fuera | setup.py", salida)
+            self.assertIn("-> no cierra", salida)
+            _sys.stderr.write("MEDICION | P-125g RC | cuatro clases de fallo | 0/1/1/1/1\n")
+
+    def test_p125h_reemitir_imprime_y_no_escribe(self) -> None:
+        """`--reemitir` da la pagina del arbol por la salida estandar y no toca el disco.
+
+        Es lo que permite al tercero hacer `... --reemitir | diff - pagina.txt`
+        y ver con sus ojos que la receta es la que dice ser.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            arbol, pagina = self._trabajo(directorio)
+            atador = _os.path.join(_CADENA, "comprobar.py")
+            antes = sorted(_os.listdir(directorio))
+            codigo, salida = _correr(atador, "--arbol", arbol, "--reemitir", cwd=directorio)
+            self.assertEqual(codigo, 0, salida)
+            self.assertEqual(sorted(_os.listdir(directorio)), antes,
+                             "--reemitir escribio un archivo: no es un acto de lectura")
+            with _io.open(pagina, encoding="utf-8") as flujo:
+                commiteada = flujo.read()
+            self.assertEqual(salida, commiteada,
+                             "la pagina impresa y la que se firmo no son el mismo texto")
+            _sys.stderr.write("MEDICION | P-125h | reemitir estable y sin escrituras | 18 filas | 0\n")
+
+
+if __name__ == "__main__":
+    _unittest.main()

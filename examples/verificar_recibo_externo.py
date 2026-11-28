@@ -170,7 +170,8 @@ Codigo de salida:
 - `2` la entrada no se puede leer (JSON roto, pagina desordenada, falta un
   campo obligatorio, firma o clave mal formadas, alcance con llaves que nadie
   mide, un bloque `motivos` que deja una exclusion anonima o justifica lo que
-  no se excluyo, o una cadena con menos de dos eslabones o con un numero de
+  no se excluyo, una bandera que este verificador no mide —se nombra, no se
+  ignora—, o una cadena con menos de dos eslabones o con un numero de
   reglas, claves o firmas que no cuadra con sus tramos).
 - `3` no se pudo medir la pregunta negativa (pagina con filas redactadas, o
   recibo sin pagina final). No es lo mismo que refutar: se declara. En
@@ -209,9 +210,59 @@ RANGO: Tuple[str, ...] = (
 
 SOSTIENEN: Tuple[str, ...] = ("intacta", "reubicada")
 
+#: Las banderas que este verificador **mide**, y cuantas palabras consume cada
+#: una. La tabla es la que hace de puerta: una bandera fuera de ella no se
+#: ignora, se nombra. Un verificador que descarta en silencio lo que no entiende
+#: contesta verde a una pregunta que el tercero creia estar haciendo.
+BANDERAS: Dict[str, int] = {
+    "--demo": 0,
+    "--recibo": 1,
+    "--cadena": 1,
+    "--manifiesto": 1,
+    "--ausente": 1,
+    "--ausente-prefijo": 1,
+    "--portador": 1,
+    "--nombre": 1,
+    "--regla": 1,
+    "--exigir-regla": 0,
+    "--clave": 1,
+    "--firma": 1,
+    "-h": 0,
+    "--help": 0,
+}
+
 
 class EntradaInvalida(Exception):
     """Un fallo de la entrada, no del recibo. Sale con 2."""
+
+
+def banderas_ajenas(argumentos: Sequence[str]) -> List[str]:
+    """Las banderas que el verificador no lee, en el orden en que llegan.
+
+    QUE MIDE. Que la linea de comandos no traiga preguntas que se van a tirar.
+    El defecto que cierra se midio el 2026-11-28: `--manifiesto` tecleado como
+    `--manifesto` no daba error —el nombre no estaba en ninguna tabla, asi que
+    nadie lo buscaba— y el verificador publicaba `-> cierra` sobre un recibo
+    cuyo manifiesto **nunca abrio**. Un falso verde no necesita que el
+    verificador se equivoque: le basta con que la bandera se pierda.
+
+    LO QUE NO MIDE. Que la bandera signifique lo que el tercero cree: `--nombre`
+    con otro recibo sigue siendo una pregunta legitima. Solo mide que exista.
+    """
+
+    ajenas: List[str] = []
+    posicion = 0
+    while posicion < len(argumentos):
+        token = argumentos[posicion]
+        if token.startswith("-") and token != "-":
+            if token not in BANDERAS:
+                ajenas.append(token)
+                posicion += 1
+                continue
+            posicion += 1 + BANDERAS[token]
+            continue
+        posicion += 1
+    return ajenas
 
 
 def _rango(veredicto: str) -> int:
@@ -1280,6 +1331,13 @@ def _main_cadena(argumentos: Sequence[str]) -> int:
 
 def main(argv: Sequence[str]) -> int:
     argumentos = list(argv)
+    ajenas = banderas_ajenas(argumentos)
+    if ajenas:
+        print(
+            "entrada-invalida | bandera que este verificador no mide: %s"
+            % ", ".join(ajenas)
+        )
+        return 2
     if "--demo" in argumentos:
         codigo, lineas, _ = verificar(_demo(), None, "cita-09:30-sillon1")
         return _publicar(codigo, lineas)

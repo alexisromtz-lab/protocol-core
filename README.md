@@ -103,8 +103,77 @@ primero sigue cerrando**.
 Los límites de cada paquete —qué no prueba la firma, qué no sobrevive a un `git clone`, qué caduca
 con el tiempo— están escritos al pie de
 [`examples/paquete-de-auditoria/LEEME.md`](examples/paquete-de-auditoria/LEEME.md),
-[`examples/cadena-asociativa/LEEME.md`](examples/cadena-asociativa/LEEME.md) y
+[`examples/cadena-asociativa/LEEME.md`](examples/cadena-asociativa/LEEME.md),
+[`examples/cadena-real/LEEME.md`](examples/cadena-real/LEEME.md) y
 [`examples/hallazgo-real/LEEME.md`](examples/hallazgo-real/LEEME.md).
+
+## La cadena real: la misma forma, sobre un sujeto ajeno
+
+La cadena de arriba se compone sobre nodos que fabricamos nosotros. `examples/cadena-real/` hace lo
+mismo sobre **tres etiquetas consecutivas de `psf/requests`** —`v2.32.0 -> v2.32.1 -> v2.32.2`—, y el
+nodo compartido no se cree de ningún campo: su digest es el `sha256` del archivo `v2.32.1.txt` que
+viaja en el paquete, de modo que el empalme se **recalcula**.
+
+```
+env -i PATH="$PATH" python3 -B verificar_recibo_externo.py \
+    --cadena R1.json,R2.json --clave R1.pub,R2.pub --firma R1.firma,R2.firma \
+    --regla regla-v2.32.0-v2.32.1.txt --regla regla-v2.32.1-v2.32.2.txt
+```
+
+```
+eslabon | 1 de 2 | v2.32.0 -> v2.32.1 | 1 tramo(s) | cierra
+  firma | valida | clave d75a980182b1 | 4997 bytes firmados
+  regla | v2.32.0->v2.32.1 | ata la transformacion a e27dcc3d9ba9
+  tramo | v2.32.0->v2.32.1 | intacta | 18 filas | 73588f1c1f46
+  veredicto | intacta | recalculado sobre 1 tramos | sostiene si
+  limite | el verificador comprueba que las paginas encadenadas son las mismas; no que B hiciera su trabajo
+  limite | la regla ata 1 tramo(s) a un artefacto declarado fuera; no prueba que B aplicara esa regla
+  limite | la firma dice quien emitio estos bytes; no que el emisor dijera la verdad ni que la cadena mida lo que afirma medir
+eslabon | 2 de 2 | v2.32.1 -> v2.32.2 | 1 tramo(s) | cierra
+  firma | valida | clave 3d4017c3e843 | 4997 bytes firmados
+  regla | v2.32.1->v2.32.2 | ata la transformacion a b8282445cec3
+  tramo | v2.32.1->v2.32.2 | intacta | 18 filas | 372de2cb4608
+  veredicto | intacta | recalculado sobre 1 tramos | sostiene si
+  limite | el verificador comprueba que las paginas encadenadas son las mismas; no que B hiciera su trabajo
+  limite | la regla ata 1 tramo(s) a un artefacto declarado fuera; no prueba que B aplicara esa regla
+  limite | la firma dice quien emitio estos bytes; no que el emisor dijera la verdad ni que la cadena mida lo que afirma medir
+frontera de cadena | continua | v2.32.1 | 73588f1c1f46
+cadena | 2 eslabones | 1 enlace(s) | 0 sin medir | veredicto intacta | sostiene si
+limite | la cadena mide el nodo compartido —nombre y bytes—: refuta el salto omitido que cambiara un byte y el que renombrado no encaja; es ciega solo cuando la pagina y el nombre coinciden, y no cuenta los tramos que un eslabon no declara
+-> cierra
+```
+
+**Dos emisores, no uno.** Aquí los dos eslabones firman con claves públicas distintas
+(`d75a980182b1…` / `3d4017c3e843…`): un recibo firmado dos veces por la misma clave prueba
+continuidad de bytes, dos claves distintas prueban lo que una auditoría recurrente necesita —que el
+segundo acto no lo firmó quien firmó el primero—.
+
+**La página viaja, el árbol no.** Un clon de `psf/requests` no cabe en un paquete que se manda por
+correo, así que viajan los digests y `examples/cadena-real/comprobar.py` los ata al árbol que el
+comprador se baje —`--arbol` es la ruta de su clon en la etiqueta nombrada—:
+
+```
+env -i PATH="$PATH" python3 -B comprobar.py --arbol requests-v2.32.0 --pagina v2.32.0.txt
+```
+
+```
+pagina | 18 filas | sha256 d9aacc2e47d7482c
+arbol | 18 archivos | src/requests/**/*.py
+comprobar | coincide | 18/18 digests | 0 faltan | 0 sobran | 0 fuera
+-> cierra
+```
+
+Es el único archivo del paquete que mira bytes de tercero, y nombra cuatro clases de fallo: `falta`,
+`sobra` —la exclusión silenciosa, recortar el denominador sin decirlo—, `fuera` y `diverge`. Los dos
+instrumentos son ortogonales a propósito: el verificador contesta «esta página es la que se firmó», el
+atador «esta página es la que el árbol tiene».
+
+**Los falsificadores muerden.** Un `R2` emitido sobre `v2.32.0=v2.32.2` —el salto omitido que se
+saltó la versión auditada— da `frontera de cadena | NO ENLAZA` y RC 1 **mientras el eslabón 1 sigue
+cerrando**; los números del salto («1 de 18 archivos», «2 de 18») se comprueban restando las páginas,
+no se creen de la prosa. Y lo que **no** sella esta cápsula es la estructura: `platino-scan==1.5.8`
+sobre el mismo universo devuelve RC 1 con cinco avisos `ACOPLAMIENTO ALTO SIN CICLOS` y 0 ciclos;
+eso mide el grafo de imports, no los bytes, y se mide aparte.
 
 ## Las 17 piezas
 
@@ -139,7 +208,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 378 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 390 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -152,10 +221,11 @@ python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt --regla R
 python3 -B examples/firmar_recibo.py --recibo RUTA --semilla ARCHIVO          # anillo 8: firma el /2 en RUTA.firma y RUTA.pub
 python3 -B examples/verificar_recibo_externo.py RUTA --clave RUTA.pub --firma RUTA.firma   # el auditor coteja firma y alcance declarado
 python3 -B examples/verificar_recibo_externo.py --cadena R1.json,R2.json --clave R1.pub,R2.pub --firma R1.firma,R2.firma --regla AB.md --regla BC.md   # la cadena: cada eslabon entero, su autoria y el nodo compartido medido
+python3 -B examples/cadena-real/comprobar.py --arbol DIR --pagina v2.32.0.txt   # el atador: una pagina contra el arbol real (0 coincide, 1 diverge, 2 uso)
 
 ```
 
-**Motor único: `unittest` de la biblioteca estándar.** Los 5 archivos de `tests/` hacen
+**Motor único: `unittest` de la biblioteca estándar.** Los 18 archivos de `tests/` hacen
 `import unittest`; 0 de los 12 `.py` rastreados hacen `import pytest`. Lo que el aparato de CI corre es
 esa misma suite con `python -m pytest -q --junitxml=/tmp/junit.xml`, donde `pytest` es el **colector**
 y el productor del junitxml, no un segundo motor de aserciones. `pytest` lo instala el runner y este
