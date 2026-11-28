@@ -45,9 +45,25 @@ memoria que podria serializarse distinto. Se firma tambien el recibo que **no**
 sostiene: un acto fallido necesita autor, y su veredicto viaja dentro del
 archivo, donde el tercero lo lee.
 
+EL ALCANCE ES LA LISTA DE PREGUNTAS, Y VIAJA DENTRO. `--excluir-ruta` y
+`--excluir-prefijo` no son informes que el emisor adjunta aparte: se escriben en
+el recibo, dentro de la carga que la firma cubre, y el auditor las contesta
+**todas** en la misma corrida. La diferencia no es de comodidad. Una pregunta
+que el cliente hace por CLI la puede olvidar, y un verde sin la pregunta se lee
+como «no habia nada que excluir». Declarada dentro, omitirla rompe la firma. El
+bloque lleva solo las dos listas: la firma cubre hasta las llaves que el nucleo
+no conoce, asi que un digest del bloque seria un numero derivado de si mismo y
+no mediria nada nuevo. El emisor mide cada pregunta antes de declararla —un
+recibo que sale no afirma lo que quien lo emite no midio— y si alguna no se
+sostiene lo publica y devuelve RC 1, con el hallazgo dentro del archivo igual
+que una frontera rota.
+
 RC:   0 emite, la frontera cierra y —si se pidio— la firma se publica · 1 emite
-      con la frontera rota o el recibo no sostiene (el hallazgo viaja en el
-      archivo) · 2 argumentos, entrada, o la firma no se pudo emitir
+      con la frontera rota, el recibo que no sostiene o una exclusion declarada
+      que la pagina final desmiente (el hallazgo viaja en el archivo) · 2
+      argumentos, entrada, o la firma no se pudo emitir · 3 emite pero una
+      exclusion declarada no se pudo medir (pagina con huecos): no poder medir
+      no es haber refutado
 """
 
 from __future__ import annotations
@@ -61,7 +77,13 @@ from typing import List, Optional, Tuple
 RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.join(RAIZ, "src"))
 
-from protocol.ausencia import pagina_desde_manifiesto  # noqa: E402
+from protocol.ausencia import (  # noqa: E402
+    VeredictoDeAusencia,
+    canonizar_alcance,
+    consultar,
+    consultar_prefijo,
+    pagina_desde_manifiesto,
+)
 from protocol.composicion import (  # noqa: E402
     Recibo,
     Tramo,
@@ -75,6 +97,7 @@ from protocol.ubicacion import leer_manifiesto  # noqa: E402
 USO = (
     "uso: emitir_recibo.py --tramo A=B --paginas ORIGEN.txt,DESTINO.txt"
     " [--tramo ... --paginas ...] [--regla ARCHIVO ...] --salida RECIBO.json"
+    " [--excluir-ruta RUTA ...] [--excluir-prefijo PREFIJO ...]"
     " [--semilla SEMILLA.hex [--firma-salida R.firma] [--clave-salida R.pub]]"
 )
 
@@ -171,6 +194,12 @@ def main(argv: List[str]) -> int:
                 % (len(reglas), len(aristas))
             )
         leidas = [(_ruta, _pagina(_ruta)) for par in pares for _ruta in par]
+        alcance = canonizar_alcance(
+            _valores(argumentos, "--excluir-ruta"),
+            _valores(argumentos, "--excluir-prefijo"),
+        )
+        if not any(alcance.values()):
+            alcance = None
         semilla = _uno(argumentos, "--semilla")
         firma_salida = _uno(argumentos, "--firma-salida")
         clave_salida = _uno(argumentos, "--clave-salida")
@@ -206,6 +235,47 @@ def main(argv: List[str]) -> int:
     for tramo in tramos[1:]:
         recibo = componer(recibo, Recibo(tramos=(tramo,)))
     datos = a_dict(recibo)
+    # El alcance se mide contra la ultima pagina —el objeto que se entrega— y se
+    # escribe dentro del recibo: fuera de la firma seria un archivo lateral que
+    # un intermediario altera sin romper nada.
+    violadas = 0
+    sin_medir = 0
+    preguntas: List[str] = []
+
+    def _pregunta(etiqueta: str, valor: str, estado: VeredictoDeAusencia, motivo: str) -> None:
+        """Una pregunta declarada, contestada: lo que el emisor no midio no lo afirma."""
+
+        nonlocal violadas, sin_medir
+        violadas += 1 if estado is VeredictoDeAusencia.PRESENTE else 0
+        sin_medir += 1 if estado is VeredictoDeAusencia.NO_MEDIDA else 0
+        preguntas.append(
+            "alcance | %s | %s | %s%s"
+            % (etiqueta, valor, estado.value, " | %s" % motivo if motivo else "")
+        )
+
+    final = leidas[-1][1]
+    if alcance is not None:
+        datos["alcance"] = alcance
+        for ruta in alcance["rutas_excluidas"]:
+            testigo = consultar(final, ruta)
+            _pregunta(
+                "ruta",
+                ruta,
+                testigo.estado,
+                "la pagina final declara la ruta: la exclusion no se sostiene"
+                if testigo.estado is VeredictoDeAusencia.PRESENTE
+                else (testigo.motivo if testigo.estado is VeredictoDeAusencia.NO_MEDIDA else ""),
+            )
+        for prefijo in alcance["prefijos_excluidos"]:
+            testigo_prefijo = consultar_prefijo(final, prefijo)
+            _pregunta(
+                "prefijo",
+                prefijo,
+                testigo_prefijo.estado,
+                "%s cuelga del prefijo: la exclusion no se sostiene" % testigo_prefijo.siguiente.ruta
+                if testigo_prefijo.estado is VeredictoDeAusencia.PRESENTE
+                else (testigo_prefijo.motivo if testigo_prefijo.estado is VeredictoDeAusencia.NO_MEDIDA else ""),
+            )
     texto = _json.dumps(datos, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     with open(salida, "w", encoding="utf-8") as flujo:
         flujo.write(texto)
@@ -244,6 +314,17 @@ def main(argv: List[str]) -> int:
         print(
             "regla | sin regla declarada | el recibo es /1 y firmar_recibo.py se niega a firmarlo"
         )
+    if alcance is not None:
+        print(
+            "alcance | el recibo declara %d ruta(s) y %d prefijo(s) excluidos | medidos contra la pagina final"
+            % (len(alcance["rutas_excluidas"]), len(alcance["prefijos_excluidos"]))
+        )
+        for linea in preguntas:
+            print(linea)
+        if not reglas:
+            print(
+                "limite | el alcance viaja en un recibo /1: sin firma, un intermediario puede quitarlo entero"
+            )
     print(
         "salida | %s | %d bytes | sha256 %s"
         % (
@@ -267,7 +348,11 @@ def main(argv: List[str]) -> int:
         if rc_firma:
             print("firma | no se firmo | el acto de la firma devolvio RC %d" % rc_firma)
             return 2
-    return 0 if recibo.frontera is None and recibo.sostiene else 1
+    if recibo.frontera is not None or not recibo.sostiene or violadas:
+        return 1
+    # No poder medir una exclusion declarada no es haberla refutado ni haberla
+    # sostenido: gasta un numero propio, el mismo que el auditor.
+    return 3 if sin_medir else 0
 
 
 if __name__ == "__main__":

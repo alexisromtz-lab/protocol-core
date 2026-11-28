@@ -43,7 +43,7 @@ import bisect
 import hashlib
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .types import ContratoViolado, RutaRelativa
 from .ubicacion import EntradaDeclarada, Manifiesto
@@ -321,6 +321,41 @@ def canonizar_prefijo(prefijo: str) -> str:
         )
     RutaRelativa(cuerpo)
     return cuerpo + "/" if barra else cuerpo
+
+
+#: Las dos llaves del bloque de alcance. Se declaran aqui porque el bloque es un
+#: objeto del protocolo, no una convencion del acto que lo escribe.
+LLAVES_DEL_ALCANCE = ("rutas_excluidas", "prefijos_excluidos")
+
+
+def canonizar_alcance(
+    rutas: Sequence[str] = (), prefijos: Sequence[str] = ()
+) -> Dict[str, List[str]]:
+    """El alcance como **conjunto**: sin repetidos y en el orden declarado del protocolo.
+
+    «Nada bajo `node_modules/`» no es una fila, es un enunciado sobre un conjunto,
+    y por tanto lo que viaja firmado tiene que ser el conjunto y no la lista con
+    la que alguien lo tecleo. Se deduce y se ordena por bytes UTF-8 —el mismo
+    orden que `ORDEN_DECLARADO`— de modo que dos emisores que excluyen lo mismo
+    producen los mismos bytes y, con la misma llave, la misma firma. Sin esto el
+    orden de los argumentos entraria en el canon y la firma mediria la linea de
+    comandos, no el alcance.
+
+    No se publica un digest del bloque: sus listas **son** la fuente, y un digest
+    derivado de ellas no puede discrepar de ellas —seria el numero que se cree a
+    si mismo que `sha256_entrada` fue descartado por ser—. Lo que ata el alcance
+    es la firma del recibo entero, que ya cubre hasta las llaves que el nucleo no
+    conoce.
+    """
+
+    def ordenadas(valores: Sequence[str], canonizar_uno) -> List[str]:
+        limpios = {canonizar_uno(valor) for valor in valores}
+        return sorted(limpios, key=lambda valor: valor.encode("utf-8"))
+
+    return {
+        "rutas_excluidas": ordenadas(rutas, lambda ruta: canonizar(ruta)[0]),
+        "prefijos_excluidos": ordenadas(prefijos, canonizar_prefijo),
+    }
 
 
 def consultar_prefijo(pagina: Pagina, prefijo: str) -> TestigoDePrefijo:

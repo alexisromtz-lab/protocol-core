@@ -14,6 +14,8 @@ Uso:
     python3 -B examples/verificar_recibo_externo.py --recibo recibo.json \\
         --clave R.pub --firma R.firma                    # autoria del recibo
 
+El bloque `alcance` del recibo no necesita bandera: si viaja, se contesta entero.
+
 QUE PRUEBA. Que un recibo se pueda cerrar **sin ejecutar el codigo que lo
 produjo**. El verificador no importa `protocol`: reescribe por su cuenta el
 formato canonico, el digest de pagina, la tabla de degradacion y la busqueda de
@@ -72,6 +74,24 @@ distintas y ambas se publican tal como se hicieron: con barra final la entrada
 `node_modules` no cuelga; sin barra, el prefijo es de bytes y `node_modules.bak`
 si cuelga.
 
+EL ALCANCE VIAJA DENTRO, Y POR ESO NO SE PUEDE OLVIDAR. Una pregunta pasada por
+CLI vive en la linea de ordenes de quien la escribe: si el cliente no la pasa, el
+verde no dice «no hay nada excluido», dice «nadie pregunto». Por eso el emisor
+escribe un bloque `alcance` **dentro** de la carga firmada cuando recibe
+`--excluir-ruta` o `--excluir-prefijo`, y este verificador lo contesta entero —todas las
+preguntas declaradas, en el mismo acto, sobre la pagina final— sin que haya que
+repetirlas. Lo que autentica el alcance no es un digest del alcance (un numero
+derivado de la lista nunca puede contradecirla: seria otro numero que se cree a
+si mismo) sino la firma Ed25519 sobre el canon entero, que ya cubre hasta las
+llaves que este verificador no conoce: quitar o alterar el bloque rompe la firma.
+Las listas se leen como **conjunto** —se deduplican y se ordenan por bytes antes
+de contestar— porque el recibo se firma sobre el conjunto y no sobre el orden en
+que se tecleo: dos invocaciones con los mismos elementos producen los mismos
+bytes y la misma firma. Un recibo `/2` anterior a este bloque no lo declara y
+cierra igual: no se le exige al pasado lo que no prometio. Una llave ajena dentro
+de `alcance` no se ignora, se acusa (`EntradaInvalida`): una marca declarada que
+nadie mide es una afirmacion sin lector.
+
 QUE QUEDA FUERA, y se publica. Comprueba que las paginas encadenadas son las
 mismas de punta a punta; **no comprueba que el nodo intermedio hiciera su
 trabajo**. Un recibo certifica continuidad de bytes, no correccion de la
@@ -94,9 +114,11 @@ Codigo de salida:
 - `1` algo fue alterado (digest, frontera, vecinos, veredicto publicado, firma
   que no coteja, o un `/1` presentado como firmado), o la pregunta negativa
   recibio la respuesta contraria (`--ausente R` que resulta presente,
-  `--ausente-prefijo P` del que cuelga alguna fila): la exclusion no se sostiene.
+  `--ausente-prefijo P` del que cuelga alguna fila, o una exclusion declarada
+  dentro del recibo que la pagina final no respeta): la exclusion no se sostiene.
 - `2` la entrada no se puede leer (JSON roto, pagina desordenada, falta un
-  campo obligatorio, firma o clave mal formadas).
+  campo obligatorio, firma o clave mal formadas, alcance con llaves que nadie
+  mide).
 - `3` no se pudo medir la pregunta negativa (pagina con filas redactadas, o
   recibo sin pagina final). No es lo mismo que refutar: se declara.
 """
@@ -406,6 +428,77 @@ def _prefijo(filas: Sequence[Tuple[str, str, str]], prefijo: str) -> Dict[str, o
     if siguiente is not None and siguiente.encode("utf-8").startswith(cota):
         return {"estado": "presente", "anterior": anterior, "siguiente": siguiente}
     return {"estado": "ausente", "anterior": anterior, "siguiente": siguiente}
+
+
+#: Las dos llaves que el bloque de alcance puede declarar. Cualquier otra se
+#: acusa: una marca declarada sin lector es una afirmacion que nadie mide.
+LLAVES_DEL_ALCANCE = ("rutas_excluidas", "prefijos_excluidos")
+
+
+def _alcance(
+    declarado: object, ultima: Sequence[Tuple[str, str, str]]
+) -> Tuple[List[str], int, int]:
+    """El alcance declarado **dentro** del recibo: la lista de preguntas, no datos.
+
+    Hoy el tercero pregunta por CLI y puede olvidar la pregunta; entonces el verde
+    no dice nada del conjunto. Cuando el bloque viaja dentro de la carga firmada,
+    omitirlo rompe la firma, y aqui se contestan **todas** las preguntas que el
+    emisor declaro, sobre la pagina final, con las mismas dos funciones que la
+    pregunta suelta. La respuesta contraria —`presente`— es un fallo, no un
+    informe: es el mismo falso verde en la direccion peligrosa que la exclusion
+    por CLI ya cerro.
+    """
+
+    if not isinstance(declarado, dict):
+        raise EntradaInvalida("el alcance declarado no es un objeto")
+    ajenas = sorted(str(llave) for llave in declarado if llave not in LLAVES_DEL_ALCANCE)
+    if ajenas:
+        raise EntradaInvalida(
+            "el alcance declara llaves que nadie mide: %s | una marca sin lector no se ignora" % ", ".join(ajenas)
+        )
+    preguntas: List[Tuple[str, str]] = []
+    for llave, etiqueta in (("rutas_excluidas", "ruta"), ("prefijos_excluidos", "prefijo")):
+        crudas = declarado.get(llave, [])
+        if not isinstance(crudas, list) or any(
+            not isinstance(valor, str) or valor == "" for valor in crudas
+        ):
+            raise EntradaInvalida(
+                "el alcance declara %s como una lista de textos no vacios" % llave
+            )
+        for valor in sorted(set(crudas), key=lambda v: v.encode("utf-8")):
+            preguntas.append((etiqueta, valor))
+    lineas = [
+        "alcance | el recibo declara %d ruta(s) y %d prefijo(s) excluidos"
+        % (sum(1 for e, _ in preguntas if e == "ruta"), sum(1 for e, _ in preguntas if e == "prefijo"))
+    ]
+    fallos = 0
+    sin_medir = 0
+    for etiqueta, valor in preguntas:
+        if not ultima:
+            sin_medir += 1
+            lineas.append("alcance | %s | %s | no_medida | el recibo no trae pagina final" % (etiqueta, valor))
+            continue
+        respuesta = _vecinos(ultima, valor) if etiqueta == "ruta" else _prefijo(ultima, valor)
+        estado = str(respuesta.get("estado", ""))
+        if estado == "presente":
+            fallos += 1
+            cuelga = (
+                "la pagina final declara la ruta"
+                if etiqueta == "ruta"
+                else "%s cuelga del prefijo" % respuesta.get("siguiente")
+            )
+            lineas.append(
+                "alcance | %s | %s | presente | %s: la exclusion declarada no se sostiene"
+                % (etiqueta, valor, cuelga)
+            )
+        elif estado == "ausente":
+            lineas.append("alcance | %s | %s | ausente" % (etiqueta, valor))
+        else:
+            sin_medir += 1
+            lineas.append(
+                "alcance | %s | %s | no_medida | %s" % (etiqueta, valor, respuesta.get("motivo", ""))
+            )
+    return lineas, fallos, sin_medir
 
 
 def _canonizar(objeto: object) -> bytes:
@@ -798,6 +891,16 @@ def verificar(
             else:
                 sin_medir += 1
                 lineas.append("prefijo | %s | no_medida | %s" % (prefijo, cuelga.get("motivo", "")))
+
+    # El alcance declarado dentro del recibo se contesta aqui: la pregunta suelta
+    # la puede olvidar el cliente, y entonces el verde no habla del conjunto. Si
+    # el bloque no viaja, no hay pregunta que contestar y nada cambia —los /2
+    # anteriores siguen cerrando igual—.
+    if recibo.get("alcance") is not None:
+        de_alcance, fallos_alcance, sin_medir_alcance = _alcance(recibo["alcance"], ultima)
+        lineas.extend(de_alcance)
+        fallos += fallos_alcance
+        sin_medir += sin_medir_alcance
 
     lineas.append("limite | el verificador comprueba que las paginas encadenadas son las mismas; no que B hiciera su trabajo")
     if ata:
