@@ -27,6 +27,12 @@ un sujeto grande: aqui el sujeto son once archivos de una linea.
 EL OBJETO ES COMMITEADO, NO CONSTRUIDO AQUI. Si cada prueba emitiera su propio
 recibo, el paquete de `examples/` podria estar roto y las pruebas verdes: se
 mediria el emisor, que ya tiene sus pruebas, en vez del articulo que se entrega.
+
+P-123 mide la segunda capsula, `examples/hallazgo-real/`: un recibo de **un solo
+tramo**. Ahi no hay frontera interior que degradar, asi que era el unico lugar
+donde el veredicto podia imprimirse `intacta` junto a `firma | REFUTA`; P-123b
+es el ejemplar commiteado de ese defecto ya cerrado, y P-123d comprueba que lo
+firmado se *extrajo* de la medicion en vez de escribirse a mano.
 """
 
 from __future__ import annotations
@@ -43,6 +49,7 @@ from typing import Tuple
 
 _RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _PAQUETE = _os.path.join(_RAIZ, "examples", "paquete-de-auditoria")
+_HALLAZGO = _os.path.join(_RAIZ, "examples", "hallazgo-real")
 _VERIFICADOR = _os.path.join(_RAIZ, "examples", "verificar_recibo_externo.py")
 
 #: Lo que viaja al comprador. Cinco piezas del paquete, y ninguna mas.
@@ -201,6 +208,133 @@ class TestPaqueteDeAuditoria(_unittest.TestCase):
             )
             self.assertIn("firma | REFUTA", salida)
             _sys.stderr.write("MEDICION | P-122d RC | digest de fila mutado | %d\n" % codigo)
+
+
+class TestHallazgoReal(_unittest.TestCase):
+    """P-123 — la capsula de un solo tramo, que es donde el verde era falso.
+
+    P-122 mide un recibo de dos tramos. Con `n = 1` no hay frontera interior que
+    se pueda degradar, y hasta P-117 el veredicto nacia `intacta` y se quedaba
+    asi aunque los dos recalculos de digest fallaran. Esta capsula existe para
+    que ese caso tenga un objeto commiteado, no una promesa en la prosa.
+    """
+
+    VIAJA = ("recibo.json", "recibo.firma", "recibo.pub", "regla-medicion-extraccion.txt")
+    DERIVA = ("entrega-A.txt", "entrega-B.txt", "recibo.json", "recibo.firma", "recibo.pub")
+    EXTRACTOS = ("closure.txt", "history.txt", "partition.txt")
+
+    def _recibido(self, directorio: str) -> str:
+        for nombre in self.VIAJA:
+            _shutil.copy2(_os.path.join(_HALLAZGO, nombre), _os.path.join(directorio, nombre))
+        _shutil.copy2(_VERIFICADOR, _os.path.join(directorio, "verificar_recibo_externo.py"))
+        return directorio
+
+    def _verificar(self, directorio: str) -> Tuple[int, str]:
+        return _correr(
+            "verificar_recibo_externo.py",
+            "--recibo", "recibo.json",
+            "--firma", "recibo.firma",
+            "--clave", "recibo.pub",
+            "--regla", "regla-medicion-extraccion.txt",
+            cwd=directorio,
+        )
+
+    def test_p123a_cinco_archivos_bastan_para_un_solo_tramo(self) -> None:
+        """El recibo de un tramo cierra lejos del arbol con cinco archivos y RC 0."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._recibido(directorio)
+            self.assertEqual(
+                sorted(_os.listdir(directorio)),
+                sorted(list(self.VIAJA) + ["verificar_recibo_externo.py"]),
+                "lo que viaja son cinco archivos: el verificador y cuatro piezas",
+            )
+            codigo, salida = self._verificar(directorio)
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("firma | valida", salida)
+            self.assertIn("veredicto | intacta | recalculado sobre 1 tramos", salida)
+            self.assertIn("-> cierra", salida)
+            _sys.stderr.write("MEDICION | P-123a RC | capsula de un tramo | %d\n" % codigo)
+
+    def test_p123b_un_solo_tramo_tambien_degrada_el_veredicto(self) -> None:
+        """P-117: con `n = 1` un fallo de recalculo ya no puede imprimir `intacta`.
+
+        Antes del parche el veredicto nacia optimista y nada lo bajaba: la salida
+        decia `firma | REFUTA` y `veredicto | intacta` en la misma pantalla, y el
+        lector apurado se quedaba con la segunda linea.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._recibido(directorio)
+            ruta = _os.path.join(directorio, "recibo.json")
+            datos = _leer_json(ruta)
+            original = datos["tramos"][0]["digest_origen"]
+            datos["tramos"][0]["digest_origen"] = (
+                "0" if original[0] != "0" else "1") + original[1:]
+            _escribir_json(ruta, datos)
+            codigo, salida = self._verificar(directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("firma | REFUTA", salida)
+            self.assertIn("digest de origen alterado", salida)
+            self.assertIn("-> no cierra", salida)
+            self.assertNotIn(
+                "veredicto | intacta", salida,
+                "un tramo con el recalculo roto no puede imprimir el veredicto optimista",
+            )
+            _sys.stderr.write("MEDICION | P-123b RC | P-117 un tramo | %d\n" % codigo)
+
+    def test_p123c_la_receta_reproduce_el_hallazgo(self) -> None:
+        """Reemitir la capsula da las cinco piezas derivadas, byte a byte."""
+
+        with _tempfile.TemporaryDirectory() as destino:
+            codigo, salida = _correr(
+                _os.path.join(_HALLAZGO, "reemitir.py"), "--destino", destino, cwd=destino
+            )
+            self.assertEqual(codigo, 0, salida)
+            for nombre in self.DERIVA:
+                with open(_os.path.join(destino, nombre), "rb") as flujo:
+                    reemitido = flujo.read()
+                with open(_os.path.join(_HALLAZGO, nombre), "rb") as flujo:
+                    commiteado = flujo.read()
+                self.assertEqual(
+                    reemitido, commiteado,
+                    "%s no se reproduce: la capsula commiteada ya no describe su medicion"
+                    % nombre,
+                )
+            _sys.stderr.write("MEDICION | P-123c RC | receta del hallazgo | %d\n" % codigo)
+
+    def test_p123d_lo_extraido_es_subconjunto_de_lo_medido(self) -> None:
+        """La regla del paquete es *extraer*, no *editar*: y eso se puede comprobar.
+
+        Cada linea firmada tiene que aparecer literal en la salida cruda del
+        instrumento, y la identidad de cierre tiene que sumar. Si alguien
+        reescribiera un extracto para que cuadre, esta prueba lo nombra.
+        """
+
+        with _io.open(_os.path.join(_HALLAZGO, "medicion", "odb-bruto.txt"),
+                      encoding="utf-8") as flujo:
+            crudo = flujo.read()
+        for nombre in self.EXTRACTOS:
+            with _io.open(_os.path.join(_HALLAZGO, "extraido", nombre),
+                          encoding="utf-8") as flujo:
+                for linea in flujo.read().splitlines():
+                    self.assertIn(linea, crudo, "%s no sale de la medicion: %r" % (nombre, linea))
+        cierre = crudo.split("CLOSURE", 1)[1].splitlines()[0]
+        cifras = {}
+        for trozo in cierre.split():
+            if "=" in trozo:
+                clave, valor = trozo.split("=", 1)
+                if valor.isdigit():
+                    cifras[clave] = int(valor)
+        self.assertEqual(
+            cifras["odb-blobs"],
+            cifras["head"] + cifras["complement"] + cifras["uncovered"],
+            "el cierre del censo no suma: %r" % (cierre,),
+        )
+        self.assertEqual(cifras["uncovered"], 0)
+        _sys.stderr.write("MEDICION | P-123d | cierre %d = %d + %d + %d\n"
+                          % (cifras["odb-blobs"], cifras["head"], cifras["complement"],
+                             cifras["uncovered"]))
 
 
 if __name__ == "__main__":

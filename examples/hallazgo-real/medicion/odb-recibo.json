@@ -1,0 +1,341 @@
+{
+  "age_strata": {
+    "as_of": 1795893000,
+    "as_of_source": "HEAD committer date",
+    "bounds_days": [
+      30,
+      90
+    ],
+    "conservation": true,
+    "future_dated_rows": 0,
+    "history_only": 0,
+    "live": 0,
+    "recent": 0,
+    "reference": "newest ref tip whose tree holds the row's path with the row's content",
+    "refs": {
+      "conservation": true,
+      "future_dated": 0,
+      "live": 11,
+      "recent": 2,
+      "stale": 0,
+      "total": 13,
+      "undated": 0
+    },
+    "rows": 0,
+    "stale": 0,
+    "state": "MEASURED",
+    "undated_refs": []
+  },
+  "closure": {
+    "covered_blobs": 487,
+    "head_blobs": 107,
+    "odb_blobs": 594,
+    "partition": {
+      "blobs": {
+        "ARBOL_CON_COMMIT": 2,
+        "ARBOL_SIN_COMMIT": 0,
+        "SUELTO": 24
+      },
+      "reflog_holds": 1,
+      "sample_sin_clasificar": [],
+      "sin_clasificar": 0,
+      "solo_reflog": 0,
+      "total": 26,
+      "walk_gap": 26
+    },
+    "uncovered_blobs": 0,
+    "uncovered_sample": []
+  },
+  "counts": {
+    "EXEMPT_SECRET": 0,
+    "HISTORY_SECRET_RISK": 0,
+    "MOVED": 0,
+    "ORPHAN_CODE": 0,
+    "ORPHAN_DOC": 0,
+    "ORPHAN_SECRET_RISK": 0,
+    "RESIDUE": 26
+  },
+  "exemptions": {
+    "applied": 0,
+    "declared": 0,
+    "file": "",
+    "unused": []
+  },
+  "findings": [
+    {
+      "class": "RESIDUE",
+      "oid": "05c7128034afe7d92aa64ebe21591dc47942bc93",
+      "path": "@unreachable/05c7128034afe7d92aa64ebe21591dc47942bc93",
+      "root": "unreachable",
+      "sha256": "6b90112999fe136facf32254693e0ceec0eb7dfea772a5d8bd83b0e629e86a5e",
+      "size": 3134
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "0b3080b14169fd341c75fa51252bbc4f0b97a080",
+      "path": "@unreachable/0b3080b14169fd341c75fa51252bbc4f0b97a080",
+      "root": "unreachable",
+      "sha256": "05fb96f406627f832ee0fdcf965e9982814b24cf6ecafba63b7ba467a1d1835a",
+      "size": 3524
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "0e2f2b060f18570394df5dd6dab47c30fa7a30a8",
+      "path": "@unreachable/0e2f2b060f18570394df5dd6dab47c30fa7a30a8",
+      "root": "unreachable",
+      "sha256": "1d7411a6c1d2dc65384bf37dbb9e160f4826284ae905744300ec07af659864e8",
+      "size": 9260
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "21ce21c79f5ec63f7281843de7ec76f26eb59be9",
+      "path": "@unreachable/21ce21c79f5ec63f7281843de7ec76f26eb59be9",
+      "root": "unreachable",
+      "sha256": "7662e5940e9400d96e6dac7b936fdd679bb9a487405d58e8a10b84c12bbe157a",
+      "size": 18962
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "2add6d6d9b35ff39de64986fe48b6aa354b9a0f9",
+      "path": "@unreachable/2add6d6d9b35ff39de64986fe48b6aa354b9a0f9",
+      "root": "unreachable",
+      "sha256": "c3a849b74df9ce0c823321ad9bea06d9a5f76fd1c470ee74203615a499d23861",
+      "size": 27231
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "3d42904acacd29baa6feb7a3f1480f2ab44bce7c",
+      "path": "@unreachable/3d42904acacd29baa6feb7a3f1480f2ab44bce7c",
+      "root": "unreachable",
+      "sha256": "1a44e3881477996678c493ea17ee338303783f79d35f47da8a43f84130fe5db5",
+      "size": 4508
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "3dc08821cff08fd66fa9168dec5253fd428cca75",
+      "path": "@unreachable/3dc08821cff08fd66fa9168dec5253fd428cca75",
+      "root": "unreachable",
+      "sha256": "c1fdb48157dc71d7c87b0ff824cc6815de2c5cda0bb65c577482ef2a303260ad",
+      "size": 30361
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "45514789a85f6632f2662c08a6aff6cac177c134",
+      "path": "@unreachable/45514789a85f6632f2662c08a6aff6cac177c134",
+      "root": "unreachable",
+      "sha256": "320654107c4f56e23ebef4985038716f97d784ec0da6ff7a236d57fc728fa7be",
+      "size": 44409
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "48f0cbc133dd7529e2dcd3213472c60dd394325f",
+      "path": "@unreachable/48f0cbc133dd7529e2dcd3213472c60dd394325f",
+      "root": "unreachable",
+      "sha256": "1f5b7e64a0c073eeea57194d2650b770b797143d106f63f48694457288dabe02",
+      "size": 9684
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "4cad730e1bef32311800d99a7e8a438aeea87d0d",
+      "path": "@unreachable/4cad730e1bef32311800d99a7e8a438aeea87d0d",
+      "root": "unreachable",
+      "sha256": "81b38be79888379c32c98fb5499122bd69227d803ab2479cb996622c7144999b",
+      "size": 15860
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "5781f1fa2714f3d68c181d42e501f49f34b0b89c",
+      "path": "@unreachable/5781f1fa2714f3d68c181d42e501f49f34b0b89c",
+      "root": "unreachable",
+      "sha256": "0e2fb01a41d6121d62d6a63dca0b5403eef6a176cf12847b18a08b0a09b7722a",
+      "size": 15838
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "610feee6eec53d50978acd5aaabc57a3ed5c2922",
+      "path": "@unreachable/610feee6eec53d50978acd5aaabc57a3ed5c2922",
+      "root": "unreachable",
+      "sha256": "c345f220463d11edb968a97f45aab2d5270babf8e85f55644a0a7bb64e73b0a9",
+      "size": 6973
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "675cef4789221ea7ceb439a3036b6e690b90e236",
+      "path": "@unreachable/675cef4789221ea7ceb439a3036b6e690b90e236",
+      "root": "unreachable",
+      "sha256": "6125a93509559f240be6e2436b347a47e16fe01ab497d450e01c1fda763f432c",
+      "size": 9445
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "7bd41aaf1587c7bcc741132a487f3b12f28a021f",
+      "path": "@unreachable/7bd41aaf1587c7bcc741132a487f3b12f28a021f",
+      "root": "unreachable",
+      "sha256": "4c98fc471af789285ae04b30da46e1d317a6f91c1d847f22c172c2ef5b72d3fd",
+      "size": 8697
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "8be532347b0b7839b3c86c86406481c308d3b90e",
+      "path": "@unreachable/8be532347b0b7839b3c86c86406481c308d3b90e",
+      "root": "unreachable",
+      "sha256": "34d4c2dcc388e56c010f58b9e90a90d6c5bb65ae74e0019094b630344665f6aa",
+      "size": 20380
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "8e1a4a76a7a7d1887e3572349588fc237d4aa6e2",
+      "path": "@unreachable/8e1a4a76a7a7d1887e3572349588fc237d4aa6e2",
+      "root": "unreachable",
+      "sha256": "8273eb3078f2d920269d3ae93825b4955bc853e17ac1bad6357671f141586f52",
+      "size": 4218
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "9f25028e7e38d67bf023b5615bbe61dd4d75956a",
+      "path": "@unreachable/9f25028e7e38d67bf023b5615bbe61dd4d75956a",
+      "root": "unreachable",
+      "sha256": "27edb877a37802a0b23acaf7801b27d76559566d178b9b77c652a0bda9b2d897",
+      "size": 10468
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "a13bede32cb53921be15aaddbe5c7d7cac1dbb1a",
+      "path": "@unreachable/a13bede32cb53921be15aaddbe5c7d7cac1dbb1a",
+      "root": "unreachable",
+      "sha256": "11c4e6229d7bd3c27234c84a1ffa6a54a72d84c3fe332796256e961dff865d16",
+      "size": 19492
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "ad9face37405a94cdfc1be1b69d749702f64624f",
+      "path": "@unreachable/ad9face37405a94cdfc1be1b69d749702f64624f",
+      "root": "unreachable",
+      "sha256": "8565e94b8c6a044fefa37a89ac8278f35b184c3a3ce940288bb8b008716ca692",
+      "size": 16037
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "b036c88eecaac0d1e13bdf8fc3263c3c246457a5",
+      "path": "@unreachable/b036c88eecaac0d1e13bdf8fc3263c3c246457a5",
+      "root": "unreachable",
+      "sha256": "c66b513d436330d449423de9323253fa0e9acb7c1e756eb41f47933649bb5c87",
+      "size": 11918
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "b532c24f977c98b236e1ba916a50e011c8bb83da",
+      "path": "@unreachable/b532c24f977c98b236e1ba916a50e011c8bb83da",
+      "root": "unreachable",
+      "sha256": "32f5fc65075226620b95952f99186b16f87bab042cde3ffda9f260cbb34c4632",
+      "size": 33828
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "c0f8df32ff0af99aed4d07d8b47e01eef06b9222",
+      "path": "@unreachable/c0f8df32ff0af99aed4d07d8b47e01eef06b9222",
+      "root": "unreachable",
+      "sha256": "4e2d23087c5e3e76e7937b8c32ce991b1c5b72b082cf76823b6946118666db88",
+      "size": 16178
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "e15eb088cb61099a0913f1e54a517df89310051e",
+      "path": "@unreachable/e15eb088cb61099a0913f1e54a517df89310051e",
+      "root": "unreachable",
+      "sha256": "9e8597a4ee97361b23b5e2ccf872c44f8fb8a25680a4d3e6638da39a6e183617",
+      "size": 8355
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "e7d1adce1d33171dd80906c0bf155418f604d958",
+      "path": "@unreachable/e7d1adce1d33171dd80906c0bf155418f604d958",
+      "root": "unreachable",
+      "sha256": "f5852548e598fcfd2327166d50f7378da56b19558293a74cbcda92fdb826a1a3",
+      "size": 11607
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "ea855504ded142af63334dbb3f569f4afa298db0",
+      "path": "@unreachable/ea855504ded142af63334dbb3f569f4afa298db0",
+      "root": "unreachable",
+      "sha256": "04b84e5632786774904fbabe7b82a589ef005be724241879ce916abe86ce4797",
+      "size": 26342
+    },
+    {
+      "class": "RESIDUE",
+      "oid": "f857326ee83804914145f98fd183f5036b043b4e",
+      "path": "@unreachable/f857326ee83804914145f98fd183f5036b043b4e",
+      "root": "unreachable",
+      "sha256": "8275f73992608d440d71a4f3f6ffdbf067e3730bed9175f3893a2620d8edfaa4",
+      "size": 2073
+    }
+  ],
+  "partition": {
+    "blobs": {
+      "ARBOL_CON_COMMIT": 2,
+      "ARBOL_SIN_COMMIT": 0,
+      "SUELTO": 24
+    },
+    "commit_roots": 8,
+    "commits": 8,
+    "parents_per_blob": {
+      "0": 24,
+      "1": 2
+    },
+    "rule": "un blob fuera de HEAD solo puede estar en arboles fuera de HEAD (si el arbol fuera alcanzable el blob tambien lo seria): por contrapositivo se recorren los arboles que fsck declara, no la base entera; el blob se clasifica por sus arboles padre, con SUELTO cuando no tiene ninguno",
+    "total": 26,
+    "trees": {
+      "total": 8,
+      "under_commit": 20,
+      "without_commit": -12
+    },
+    "witness": {
+      "ARBOL_CON_COMMIT": {
+        "blob": "2add6d6d9b35ff39de64986fe48b6aa354b9a0f9",
+        "commit": "a67792292f93b2385867d6ecc467557db2a6088a",
+        "parent_tree": "7a321dae282ebae5ab29140c35ea4267138fdba0",
+        "size": 27231
+      },
+      "SUELTO": {
+        "blob": "05c7128034afe7d92aa64ebe21591dc47942bc93",
+        "commit": null,
+        "parent_tree": null,
+        "size": 3134
+      }
+    }
+  },
+  "repo": {
+    "commits_outside_head": 4,
+    "head": "cd98c92b6b37351864cd3929f9e31e5b2846b576",
+    "object_format": "sha1",
+    "refs": 13,
+    "worktrees": 1
+  },
+  "schema": 1,
+  "scope": {
+    "all refs except HEAD": true,
+    "every path of each ref tip": true,
+    "exclude-ref patterns": [],
+    "excluded secret scan": "not requested",
+    "exemption file": "none",
+    "history scan": "on",
+    "ref tip listing limit": 200,
+    "ref tips": 8,
+    "ref tips excluded": 0,
+    "refs excluded": 0,
+    "unreachable objects": true,
+    "worktree HEADs": true
+  },
+  "tool": "git-complement-audit",
+  "universe": {
+    "blobs": 26,
+    "blobs_named": 0,
+    "blobs_not_named": 461,
+    "blobs_outside_head": 461,
+    "bytes": 388782,
+    "paths": 26,
+    "unreachable_scanned": 26
+  },
+  "version": "1.6.0"
+}

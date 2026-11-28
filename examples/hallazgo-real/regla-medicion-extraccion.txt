@@ -1,0 +1,1 @@
+Regla A->B: de las 35 lineas de A se conservan verbatim las tres que abren CLOSURE, HISTORY y PARTICION; son subconjunto, no resumen. Las 32 restantes no se excluyen: viajan dentro de A y cualquiera las coteja con grep.

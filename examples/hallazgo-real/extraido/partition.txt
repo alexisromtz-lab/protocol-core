@@ -1,0 +1,1 @@
+PARTICION SUELTO=24 · ARBOL_SIN_COMMIT=0 · ARBOL_CON_COMMIT=2 · total=26 · solo-reflog=0 · reflog-holds=1 · sin-clasificar=0 of 26 blob(s) no ref reaches
