@@ -55,7 +55,7 @@ _DECLARACIONES: Tuple[Tuple[str, int, str], ...] = (
     ("src/protocol/__init__.py", 17, r'^__version__ = "([^"]+)"$'),
     ("README.md", 3, r"— Versión (\S+)\*\*$"),
     ("README.md", 9, r"^- \*\*Versión\*\*: `([^`]+)`"),
-    ("README.md", 115, r'print\(protocol\.__version__\)"\s+# (\S+)$'),
+    ("README.md", 150, r'print\(protocol\.__version__\)"\s+# (\S+)$'),
     ("SPEC.md", 3, r"^\*\*Versión\*\* (\S+) ·"),
     ("CITATION.cff", 39, r"protocol-core (\S+) \(Materia A\)\"$"),
     ("CITATION.cff", 41, r'^version: "([^"]+)"$'),

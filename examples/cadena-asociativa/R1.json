@@ -1,0 +1,54 @@
+{
+  "destino": "B",
+  "formato": "recibo-de-composicion/2",
+  "frontera": null,
+  "frontera_vacua": false,
+  "origen": "A",
+  "sostiene": true,
+  "tramos": [
+    {
+      "destino": "B",
+      "digest_destino": "1cf813700b96349939a827cda8ecff5f34805aee2b8d2bceae7de42cad2bba35",
+      "digest_origen": "6848bfab295fbade482708e85a923b5cfc548ff0c8f6b94b04288f52d7e1c47a",
+      "origen": "A",
+      "pagina_destino": [
+        {
+          "digest": "db166a67a45a5e66d94c5e43b42a6633337b8b732c15210639671332307dd61f",
+          "motivo": "",
+          "ruta": "catalogo.csv"
+        },
+        {
+          "digest": "fa7c06e125a9a439af121ef83baad4e607ac9238e187aa1eee8b45e48fc692fe",
+          "motivo": "",
+          "ruta": "notas.md"
+        }
+      ],
+      "pagina_origen": [
+        {
+          "digest": "9d193e3630ed615e76fcfd34fa5a54ee9300316fd62ffcccbfd4cbbb3f866a82",
+          "motivo": "",
+          "ruta": "borradores/idea.txt"
+        },
+        {
+          "digest": "7b74571d582b8e050d4012200ebac3c5a989b2f75f05b31299beb724eae67d82",
+          "motivo": "",
+          "ruta": "catalogo.csv"
+        },
+        {
+          "digest": "13ccd67ee06080177466912c62d5ec4383a77ae7bdf69e4e6a831c42e6f15c4c",
+          "motivo": "",
+          "ruta": "informe-interno.txt"
+        },
+        {
+          "digest": "fa7c06e125a9a439af121ef83baad4e607ac9238e187aa1eee8b45e48fc692fe",
+          "motivo": "",
+          "ruta": "notas.md"
+        }
+      ],
+      "sha256_regla": "118d6e090c3d310ff81c9266401c76032a26ef239b72ff8e2fd83add533ba46d",
+      "testigos": [],
+      "veredicto": "intacta"
+    }
+  ],
+  "veredicto": "intacta"
+}

@@ -179,8 +179,12 @@ from protocol.types import (  # noqa: E402
 #: página y 4 621 de archivo con su salto final. Lo que esta entrada deja
 #: pre-registrado para la siguiente: 145 líneas y 4 756 B ± 40, porque el coste
 #: de una entrada lo fija la longitud de su ruta, no la del archivo que describe.
-COPTA_LINEAS = 141
-COPTA_BYTES = 4621
+#: SUBIDA 2026-11-28 a 145 líneas y 4 766 bytes por `tests/test_cadena_asociativa.py`:
+#: la predicción de líneas acertó exacta (145) y la de bytes cayó dentro del margen
+#: declarado (4 766 ∈ 4 756 ± 40). No es pronóstico nuevo: es la cifra pre-registrada
+#: que esta entrada venía a consumir.
+COPTA_LINEAS = 145
+COPTA_BYTES = 4766
 #: Cota del acto de censo. Es más ancha que la de la suite porque lleva 12
 #: referencias vivas en vez de 10; se declara aparte para que una cota no mida
 #: el acto que la escribió (§medición con unidad: cada acto, su número).
