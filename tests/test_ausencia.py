@@ -57,11 +57,13 @@ from protocol.ausencia import (  # noqa: E402
     autenticar,
     canonizar,
     consultar,
+    consultar_prefijo,
     pagina_desde_manifiesto,
     raiz_merkle,
     testigo_merkle as fabricar_testigo_merkle,
     verificar,
     verificar_merkle,
+    verificar_prefijo,
 )
 from protocol.types import ContratoViolado  # noqa: E402
 from protocol.ubicacion import leer_manifiesto  # noqa: E402
@@ -201,6 +203,68 @@ class TestTestigoFalsificado(_unittest.TestCase):
             digest_pagina=t.digest_pagina,
         )
         self.assertFalse(verificar(pagina, falso))
+
+
+class TestPreguntaDeConjunto(_unittest.TestCase):
+    """P-114 · «¿cuelga algo de este prefijo?» es otro enunciado, y tiene su testigo.
+
+    La ruta suelta pregunta por una fila; un prefijo pregunta por un conjunto, y
+    la pagina declara rutas, no prefijos. La diferencia no es de comodidad: quien
+    compra una auditoria pregunta primero `node_modules/` y `.env`, y contestar
+    eso con la busqueda de vecinos de una ruta contesta otra cosa.
+    """
+
+    def test_p114a_el_sucesor_de_la_cota_decide(self) -> None:
+        pagina = _pagina(["a.md", "b.md", "d.md"])
+        t = consultar_prefijo(pagina, "c")
+        self.assertIs(VeredictoDeAusencia.AUSENTE, t.estado, t.motivo)
+        self.assertEqual(2, t.posicion)
+        self.assertEqual("b.md", t.anterior.ruta)
+        self.assertEqual("d.md", t.siguiente.ruta)
+        self.assertEqual('"b.md" < "c" < "d.md"', t.cota())
+        self.assertTrue(verificar_prefijo(pagina, t))
+
+    def test_p114b_la_barra_final_no_es_cosmetica(self) -> None:
+        # `node_modules/` excluye la entrada `node_modules`; sin barra el prefijo
+        # es de bytes y la cubre. Las dos respuestas son ciertas y distintas.
+        pagina = _pagina(["node_modules", "src/app.py"])
+        con_barra = consultar_prefijo(pagina, "node_modules/")
+        sin_barra = consultar_prefijo(pagina, "node_modules")
+        self.assertIs(VeredictoDeAusencia.AUSENTE, con_barra.estado, con_barra.motivo)
+        self.assertIs(VeredictoDeAusencia.PRESENTE, sin_barra.estado, sin_barra.motivo)
+        self.assertEqual("node_modules", sin_barra.siguiente.ruta)
+        self.assertTrue(verificar_prefijo(pagina, con_barra))
+        self.assertTrue(verificar_prefijo(pagina, sin_barra))
+
+    def test_p114c_presente_nombra_la_fila_que_cuelga(self) -> None:
+        pagina = _pagina(["node_modules.bak", "node_modules/x/y.js", "src/app.py"])
+        t = consultar_prefijo(pagina, "node_modules/")
+        self.assertIs(VeredictoDeAusencia.PRESENTE, t.estado, t.motivo)
+        self.assertEqual("node_modules.bak", t.anterior.ruta)
+        self.assertEqual("node_modules/x/y.js", t.siguiente.ruta)
+        self.assertTrue(verificar_prefijo(pagina, t))
+
+    def test_p114d_pagina_con_huecos_no_mide_un_conjunto(self) -> None:
+        # Un agujero en el orden puede esconder justo la fila que colgaria.
+        texto = _texto(["a.md", "b.md"]) + "%s  <expediente>/VERIFICAR.sh\n" % _digest("oculta")
+        pagina = pagina_desde_manifiesto(leer_manifiesto(texto, "prueba"))
+        t = consultar_prefijo(pagina, "a/")
+        self.assertIs(VeredictoDeAusencia.NO_MEDIDA, t.estado)
+        self.assertIn("redactadas", t.motivo)
+        self.assertFalse(verificar_prefijo(pagina, t))
+
+    def test_p114e_el_testigo_que_declara_lo_contrario_se_refuta(self) -> None:
+        pagina = _pagina(["a.md", "b.md", "d.md"])
+        real = consultar_prefijo(pagina, "c")
+        contrario = _dataclasses.replace(real, estado=VeredictoDeAusencia.PRESENTE)
+        self.assertFalse(verificar_prefijo(pagina, contrario))
+        # Y el testigo de otra pagina no vale aunque su forma sea correcta.
+        otra = _pagina(["a.md", "b.md", "c.md"])
+        self.assertFalse(verificar_prefijo(otra, real))
+        with self.assertRaises(ContratoViolado):
+            consultar_prefijo(pagina, "./")
+        with self.assertRaises(ContratoViolado):
+            consultar_prefijo(pagina, "")
 
 
 class TestPaginaConHuecos(_unittest.TestCase):

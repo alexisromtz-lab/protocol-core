@@ -5,6 +5,8 @@ Uso:
     python3 -B examples/verificar_recibo_externo.py --recibo recibo.json
     python3 -B examples/verificar_recibo_externo.py --recibo recibo.json \\
         --manifiesto SHA256SUMS --ausente "cita-09:00-sillon1"
+    python3 -B examples/verificar_recibo_externo.py --recibo recibo.json \\
+        --ausente-prefijo node_modules/               # ¿cuelga algo del prefijo?
     python3 -B examples/verificar_recibo_externo.py --recibo recibo.json --demo
     python3 -B examples/verificar_recibo_externo.py --recibo recibo.json \\
         --regla regla-A-B.txt --regla regla-B-C.txt      # un --regla por tramo, en orden
@@ -48,10 +50,34 @@ comprobacion lo note. Solo se firma un `/2`: un `/1` no ata sus tramos y su
 firma solo autenticaria a quien lo fabrico, asi que se acusa (`FIRMA_NO_FIRMABLE`)
 en vez de cotejarse.
 
+LA PREGUNTA NEGATIVA, Y POR QUE DECIDE EL CODIGO. `--ausente RUTA` y
+`--ausente-prefijo P` no son informes: son la pregunta que un comprador hace
+primero ("¿viaja `.env`? ¿cuelga algo de `node_modules/`?"). La respuesta
+`presente` no es una alteracion del recibo —es la respuesta contraria a la que
+se pidio— y por eso devuelve RC 1: si saliera en cero, la compuerta de exclusion
+cerraria justo cuando la ruta viaja, que es el unico caso que importa. Medido el
+2026-11-25: antes de esta version el bloque imprimia `presente` y el acto cerraba
+con RC 0 (falso verde en la direccion peligrosa). `no_medida` —pagina con filas
+redactadas, o recibo sin pagina final— devuelve RC 3: no poder medir no es haber
+refutado, y confundirlos gasta el mismo numero para dos estados distintos.
+
+EL PREFIJO NO ES UN PREFIJO DE CADENA CUALQUIERA. La pagina esta ordenada por
+bytes, asi que la respuesta se decide con **una** fila: sea `v` la primera fila
+que no baja de `P`; nada cuelga de `P` sii `v` no empieza por `P` (toda fila `r`
+con prefijo `P` cumple `P < r`, y si `v` discrepa de `P` en la primera posicion
+con `v[k] > P[k]`, toda `r` asi es `< v`). La cota publicada `anterior < P <
+siguiente` es la misma que usa la ruta suelta, solo que el vecino se prueba por
+prefijo y no por hueco. `node_modules/` y `node_modules` son dos preguntas
+distintas y ambas se publican tal como se hicieron: con barra final la entrada
+`node_modules` no cuelga; sin barra, el prefijo es de bytes y `node_modules.bak`
+si cuelga.
+
 QUE QUEDA FUERA, y se publica. Comprueba que las paginas encadenadas son las
 mismas de punta a punta; **no comprueba que el nodo intermedio hiciera su
 trabajo**. Un recibo certifica continuidad de bytes, no correccion de la
 transformacion: quien transformo pudo aplicar el cambio equivocado y firmarlo.
+La pregunta de prefijo no tiene todavia variante Merkle: se responde sobre la
+pagina final del recibo, no sobre un arbol de recibos.
 
 EL SOBRE. Un manifiesto de tercero puede venir firmado en claro (`BEGIN PGP
 SIGNED MESSAGE`), en cuyo caso el archivo y el objeto son **dos** cosas: el
@@ -66,9 +92,13 @@ Codigo de salida:
 
 - `0` la prueba cierra.
 - `1` algo fue alterado (digest, frontera, vecinos, veredicto publicado, firma
-  que no coteja, o un `/1` presentado como firmado).
+  que no coteja, o un `/1` presentado como firmado), o la pregunta negativa
+  recibio la respuesta contraria (`--ausente R` que resulta presente,
+  `--ausente-prefijo P` del que cuelga alguna fila): la exclusion no se sostiene.
 - `2` la entrada no se puede leer (JSON roto, pagina desordenada, falta un
   campo obligatorio, firma o clave mal formadas).
+- `3` no se pudo medir la pregunta negativa (pagina con filas redactadas, o
+  recibo sin pagina final). No es lo mismo que refutar: se declara.
 """
 
 from __future__ import annotations
@@ -347,6 +377,37 @@ def _vecinos(filas: Sequence[Tuple[str, str, str]], consulta: str) -> Dict[str, 
     return {"estado": "ausente", "anterior": anterior, "siguiente": siguiente, "posicion": posicion}
 
 
+def _prefijo(filas: Sequence[Tuple[str, str, str]], prefijo: str) -> Dict[str, object]:
+    """La pregunta de conjunto: ¿cuelga alguna fila de este prefijo?
+
+    Se reescribe, no se importa, por la misma razon que la busqueda de vecinos.
+    El argumento es el mismo que usa el nucleo y cabe en tres lineas: una fila que
+    empieza por `p` **siempre es mayor que `p`**, de modo que nada por debajo de la
+    cota puede colgar; y si el sucesor de la cota no cuelga, difiere de `p` en la
+    primera posicion con un byte mayor, asi que toda fila que colgara tendria que
+    ser **menor** que el — y entre `p` y su sucesor no hay ninguna.
+
+    De ahi que una sola fila decida el conjunto. Lo que decide no es el digest de
+    la pagina sino el **vecino**, y por eso el acto lo publica.
+    """
+
+    cota = prefijo.encode("utf-8")
+    anterior: Optional[str] = None
+    siguiente: Optional[str] = None
+    for ruta, _, _ in filas:
+        clave = ruta.encode("utf-8")
+        if clave < cota:
+            anterior = ruta
+        elif siguiente is None:
+            siguiente = ruta
+    opacas = [ruta for ruta, _, motivo in filas if motivo]
+    if opacas:
+        return {"estado": "no_medida", "motivo": "huecos: %s" % ",".join(opacas)}
+    if siguiente is not None and siguiente.encode("utf-8").startswith(cota):
+        return {"estado": "presente", "anterior": anterior, "siguiente": siguiente}
+    return {"estado": "ausente", "anterior": anterior, "siguiente": siguiente}
+
+
 def _canonizar(objeto: object) -> bytes:
     """El canon del recibo, reescrito: NFC, llaves ordenadas, sin espacios, UTF-8.
 
@@ -496,9 +557,11 @@ def verificar(
     exigir_regla: bool = False,
     firma: Optional[bytes] = None,
     clave: Optional[bytes] = None,
+    prefijo: Optional[str] = None,
 ) -> Tuple[int, List[str]]:
     lineas: List[str] = []
     fallos = 0
+    sin_medir = 0
     if firma is not None or clave is not None:
         if firma is None or clave is None:
             raise EntradaInvalida("la firma se coteja contra su clave: faltan --clave o --firma")
@@ -692,15 +755,49 @@ def verificar(
             lineas.append("manifiesto | %d filas | %s | archivo %s" % (
                 len(crudas), d_manifiesto[:12], "ya canonico" if ordenado else "fuera de orden, reordenado y reproducido"))
 
+    # La pregunta negativa no es un informe: es lo que el comprador pregunta
+    # primero, y `presente` es la respuesta contraria a la que se pidio. Dejarla
+    # salir en cero vuelve la compuerta de exclusion un falso verde en la
+    # direccion peligrosa: cerraria justo cuando la ruta viaja. `no_medida` no se
+    # confunde con `refuta`: no poder medir es un estado propio y no un veredicto.
     if ausente is not None:
         if not ultima:
-            lineas.append("ausencia | no_medida | el recibo no trae pagina final")
+            sin_medir += 1
+            lineas.append("ausencia | %s | no_medida | el recibo no trae pagina final" % ausente)
         else:
             vecino = _vecinos(ultima, ausente)
-            lineas.append("ausencia | %s | %s" % (ausente, vecino.get("estado")))
             if vecino.get("estado") == "ausente":
+                lineas.append("ausencia | %s | ausente" % ausente)
                 lineas.append("intervalo | %s < %s < %s | adyacentes en la pagina sellada" % (
                     vecino.get("anterior"), ausente, vecino.get("siguiente")))
+            elif vecino.get("estado") == "presente":
+                fallos += 1
+                lineas.append(
+                    "ausencia | %s | presente | la pagina sellada declara la ruta: la exclusion no se sostiene" % ausente
+                )
+            else:
+                sin_medir += 1
+                lineas.append("ausencia | %s | no_medida | %s" % (ausente, vecino.get("motivo", "")))
+
+    if prefijo is not None:
+        if not ultima:
+            sin_medir += 1
+            lineas.append("prefijo | %s | no_medida | el recibo no trae pagina final" % prefijo)
+        else:
+            cuelga = _prefijo(ultima, prefijo)
+            if cuelga.get("estado") == "ausente":
+                lineas.append("prefijo | %s | ausente" % prefijo)
+                lineas.append("cota | %s < %s < %s | ninguna fila de la pagina sellada cuelga del prefijo" % (
+                    cuelga.get("anterior"), prefijo, cuelga.get("siguiente")))
+            elif cuelga.get("estado") == "presente":
+                fallos += 1
+                lineas.append(
+                    "prefijo | %s | presente | %s cuelga del prefijo: la exclusion no se sostiene" % (
+                        prefijo, cuelga.get("siguiente"))
+                )
+            else:
+                sin_medir += 1
+                lineas.append("prefijo | %s | no_medida | %s" % (prefijo, cuelga.get("motivo", "")))
 
     lineas.append("limite | el verificador comprueba que las paginas encadenadas son las mismas; no que B hiciera su trabajo")
     if ata:
@@ -711,7 +808,7 @@ def verificar(
         lineas.append(
             "limite | la firma dice quien emitio estos bytes; no que el emisor dijera la verdad ni que la cadena mida lo que afirma medir"
         )
-    return (0 if fallos == 0 else 1), lineas
+    return (1 if fallos else (3 if sin_medir else 0)), lineas
 
 
 def _demo() -> Dict[str, object]:
@@ -738,18 +835,21 @@ def main(argv: Sequence[str]) -> int:
     if "--recibo" not in argumentos:
         print(
             "uso: verificar_recibo_externo.py --recibo RECIBO.json [--manifiesto F]"
-            " [--ausente RUTA] [--portador auto|coreutils|bsd|deb822|suelto] [--nombre F]"
-            " [--regla F ...] [--exigir-regla] [--clave R.pub --firma R.firma]"
+            " [--ausente RUTA] [--ausente-prefijo P] [--portador auto|coreutils|bsd|deb822|suelto]"
+            " [--nombre F] [--regla F ...] [--exigir-regla] [--clave R.pub --firma R.firma]"
         )
         return 2
     ruta = argumentos[argumentos.index("--recibo") + 1]
     manifiesto = None
     ausente = None
+    prefijo = None
     if "--manifiesto" in argumentos:
         with open(argumentos[argumentos.index("--manifiesto") + 1], "r", encoding="utf-8") as flujo:
             manifiesto = flujo.read()
     if "--ausente" in argumentos:
         ausente = argumentos[argumentos.index("--ausente") + 1]
+    if "--ausente-prefijo" in argumentos:
+        prefijo = argumentos[argumentos.index("--ausente-prefijo") + 1]
     portador = "auto"
     nombre = None
     if "--portador" in argumentos:
@@ -786,7 +886,7 @@ def main(argv: Sequence[str]) -> int:
             clave = _leer_hex(argumentos[argumentos.index("--clave") + 1], "la clave publica", 32)
             firma = _leer_hex(argumentos[argumentos.index("--firma") + 1], "la firma", 64)
         codigo, lineas = verificar(
-            datos, manifiesto, ausente, portador, nombre, reglas, exigir_regla, firma, clave
+            datos, manifiesto, ausente, portador, nombre, reglas, exigir_regla, firma, clave, prefijo
         )
     except EntradaInvalida as fallo:
         print("entrada-invalida | %s" % fallo)
@@ -796,7 +896,7 @@ def main(argv: Sequence[str]) -> int:
         return 2
     for linea in lineas:
         print(linea)
-    print("-> %s" % ("cierra" if codigo == 0 else "no cierra"))
+    print("-> %s" % ("cierra" if codigo == 0 else ("no se pudo medir" if codigo == 3 else "no cierra")))
     return codigo
 
 

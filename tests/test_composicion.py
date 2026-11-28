@@ -56,6 +56,7 @@ if _SRC not in _sys.path:
 from protocol.ausencia import (  # noqa: E402
     VeredictoDeAusencia,
     consultar,
+    consultar_prefijo,
     pagina_desde_manifiesto,
 )
 from protocol.composicion import (  # noqa: E402
@@ -544,6 +545,68 @@ class TestVerificadorExterno(_unittest.TestCase):
         self.assertEqual(datos["formato"], "recibo-de-composicion/2")
         vuelta = desde_dict(_json.loads(_json.dumps(datos)))
         self.assertEqual(vuelta.tramos[0].sha256_regla, regla)
+
+
+class TestPreguntaNegativaDelTercero(_unittest.TestCase):
+    """P-114f/g · la pregunta negativa decide el codigo, no solo la linea.
+
+    El bloque de `--ausente` imprimia el veredicto y no tocaba los fallos, de modo
+    que un `presente` —la respuesta contraria a la que se pidio— salia con RC 0.
+    Medido el 2026-11-25: la compuerta de exclusion cerraba justo cuando la ruta
+    viaja. Un verde en la direccion peligrosa no es un defecto de formato.
+    """
+
+    def _recibo(self, directorio: str) -> str:
+        pagina = _pagina("cita-09.tsv", "cita-10.tsv", "cita-11.tsv")
+        compuesto = componer(_salto("A", "B", pagina), _salto("B", "C", pagina))
+        ruta = _os.path.join(directorio, "recibo.json")
+        with _io.open(ruta, "w", encoding="utf-8") as flujo:
+            _json.dump(a_dict(compuesto), flujo)
+        return ruta
+
+    def test_p114f_una_ruta_presente_no_cierra(self) -> None:
+        with _tempfile.TemporaryDirectory() as directorio:
+            ruta = self._recibo(directorio)
+            codigo, salida = _verificador("--recibo", ruta, "--ausente", "cita-10.tsv")
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("ausencia | cita-10.tsv | presente", salida)
+
+    def test_p114g_el_prefijo_decide_el_conjunto(self) -> None:
+        with _tempfile.TemporaryDirectory() as directorio:
+            ruta = self._recibo(directorio)
+            cuelga, salida = _verificador("--recibo", ruta, "--ausente-prefijo", "cita-")
+            self.assertEqual(cuelga, 1, salida)
+            self.assertIn("prefijo | cita- | presente | cita-09.tsv cuelga del prefijo", salida)
+            libre, salida = _verificador("--recibo", ruta, "--ausente-prefijo", "otra/")
+            self.assertEqual(libre, 0, salida)
+            self.assertIn("prefijo | otra/ | ausente", salida)
+            self.assertIn("cota | cita-11.tsv < otra/ < None", salida)
+
+    def test_p114h_el_acto_y_el_nucleo_contestan_lo_mismo(self) -> None:
+        # El acto reescribe la busqueda; si diverge, el desacuerdo es el hallazgo.
+        especificacion = _importlib_util.spec_from_file_location("_externo", _EXTERNO)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)  # type: ignore[union-attr]
+        pagina = _pagina("node_modules", "node_modules.bak", "src/app.py", "src/lib.py")
+        filas = [(f.ruta, f.h.digest, "") for f in pagina.filas]
+        for prefijo in ("node_modules/", "node_modules", "src/", "src/lib.py", "a", "zzz/"):
+            with self.subTest(prefijo=prefijo):
+                self.assertEqual(
+                    consultar_prefijo(pagina, prefijo).estado.value,
+                    modulo._prefijo(filas, prefijo)["estado"],
+                )
+
+    def test_p114i_sin_medir_no_es_refutar(self) -> None:
+        # No poder medir gasta un numero propio: 3, no 1 y no 0.
+        especificacion = _importlib_util.spec_from_file_location("_externo", _EXTERNO)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)  # type: ignore[union-attr]
+        recibo = modulo._demo()
+        recibo["tramos"][0]["testigos"] = []
+        recibo["tramos"][0]["pagina_destino"][0]["motivo"] = "redactada"
+        codigo, lineas = modulo.verificar(recibo, None, None, prefijo="node_modules/")
+        self.assertEqual(codigo, 3)
+        self.assertIn("prefijo | node_modules/ | no_medida", "\n".join(lineas))
 
 
 def _acto(ruta: str, *argumentos: str, cwd: str, limpio: bool = False) -> Tuple[int, str]:

@@ -15,7 +15,7 @@
     },
     {
       "ruta": "src/protocol/ausencia.py",
-      "sha256": "8f03796e42439f6798b02e19d137af5958c80d1dbdd8892d3cb094158aecd6f7"
+      "sha256": "39a2b9f3a499649a04eb29bd37199055e59e58382a387dbd9853b10d38862697"
     },
     {
       "ruta": "src/protocol/composicion.py",
