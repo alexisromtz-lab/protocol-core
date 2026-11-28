@@ -386,7 +386,7 @@ class TestElTerceroNoImportaElModulo(_unittest.TestCase):
                 carga = self._externo()._desenvolver(_texto(archivo))[1]
                 with self.assertRaises(externo.EntradaInvalida):
                     externo._leer_manifiesto(carga, portador, nombre)
-        codigo, lineas = externo.verificar(
+        codigo, lineas, _ = externo.verificar(
             externo._demo(), None, "cita-09:30-sillon1"
         )
         self.assertEqual(codigo, 0)

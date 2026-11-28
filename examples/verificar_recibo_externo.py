@@ -13,6 +13,8 @@ Uso:
     python3 -B examples/verificar_recibo_externo.py --recibo recibo.json --exigir-regla
     python3 -B examples/verificar_recibo_externo.py --recibo recibo.json \\
         --clave R.pub --firma R.firma                    # autoria del recibo
+    python3 -B examples/verificar_recibo_externo.py \\
+        --cadena R1.json,R2.json,R3.json                  # ¿enlazan las entregas?
 
 El bloque `alcance` del recibo no necesita bandera: si viaja, se contesta entero.
 
@@ -103,12 +105,39 @@ cierto, y este acto no imprime ninguna linea que sugiera lo contrario. Si el
 bloque no trae `motivos` y hay exclusiones, se publica `motivos no declarados`:
 lo que el recibo calla tambien se lee.
 
+EL VEREDICTO ES MONOTONO, TAMBIEN CON UN SOLO TRAMO. La etiqueta que se publica
+no es la que el recibo declara: es la que la medicion sostiene. Un tramo cuyo
+digest recalculado no cuadra no puede seguir imprimiendose `intacta` —el recibo
+diria verde y el acto diria `REFUTA`, dos lineas del mismo informe contradiciendose—
+asi que se degrada a `divergente` y el agregado se toma sobre los degradados, no
+sobre los declarados. Medido el 2026-11-26: con un solo tramo no hay frontera
+interior que arrastre el estado, de modo que un recibo de un tramo con un byte
+tocado imprimia `veredicto | intacta` y `sostiene si` junto a `firma | REFUTA`.
+Un recibo intacto sigue imprimiendo exactamente lo mismo que antes.
+
+LA CADENA DE ENTREGAS. `--cadena R1,R2,...` contesta una pregunta que ningun
+recibo suelto puede contestar: si el ultimo nodo de cada eslabon y el primero del
+siguiente son **el mismo nodo con los mismos bytes**. Cada eslabon se verifica
+entero por separado —su regla, su firma, sus testigos, su alcance— y el enlace se
+mide con los digests **recalculados** de las dos paginas, nunca con los declarados:
+comparar lo declarado seria comparar dos afirmaciones que el falsificador escribe
+en los dos archivos. Un enlace con las dos paginas presentes y digests distintos
+es `ROTA` (RC 1); un enlace donde falta una pagina es `sin medir` (RC 3); dos
+eslabones que no nombran el mismo nodo se publican `NO ENLAZA` y tambien devuelven
+RC 1 —`componer()` se niega a construirlo, el auditor si puede juzgarlo, y lo que
+juzga es que la cadena no enlaza—. La cadena no re-mide tramos ni hereda
+veredictos: un eslabon intacto no absuelve al anterior.
+
 QUE QUEDA FUERA, y se publica. Comprueba que las paginas encadenadas son las
 mismas de punta a punta; **no comprueba que el nodo intermedio hiciera su
 trabajo**. Un recibo certifica continuidad de bytes, no correccion de la
 transformacion: quien transformo pudo aplicar el cambio equivocado y firmarlo.
 La pregunta de prefijo no tiene todavia variante Merkle: se responde sobre la
-pagina final del recibo, no sobre un arbol de recibos.
+pagina final del recibo, no sobre un arbol de recibos. Y una cadena mide lo que
+los bytes dicen del orden, no que las entregas ocurrieran: el emisor que nombra
+los nodos como le conviene produce una cadena coherente de entregas que quizas
+nunca existieron —para eso esta la firma de cada eslabon, que ata autorias, no
+hechos.
 
 EL SOBRE. Un manifiesto de tercero puede venir firmado en claro (`BEGIN PGP
 SIGNED MESSAGE`), en cuyo caso el archivo y el objeto son **dos** cosas: el
@@ -127,12 +156,15 @@ Codigo de salida:
   recibio la respuesta contraria (`--ausente R` que resulta presente,
   `--ausente-prefijo P` del que cuelga alguna fila, o una exclusion declarada
   dentro del recibo que la pagina final no respeta): la exclusion no se sostiene.
+  En `--cadena`, o un eslabon devuelve `1`, o un enlace sale `ROTA`/`NO ENLAZA`.
 - `2` la entrada no se puede leer (JSON roto, pagina desordenada, falta un
   campo obligatorio, firma o clave mal formadas, alcance con llaves que nadie
-  mide, o un bloque `motivos` que deja una exclusion anonima o justifica lo que
-  no se excluyo).
+  mide, un bloque `motivos` que deja una exclusion anonima o justifica lo que
+  no se excluyo, o una cadena con menos de dos eslabones o con un numero de
+  reglas, claves o firmas que no cuadra con sus tramos).
 - `3` no se pudo medir la pregunta negativa (pagina con filas redactadas, o
-  recibo sin pagina final). No es lo mismo que refutar: se declara.
+  recibo sin pagina final). No es lo mismo que refutar: se declara. En
+  `--cadena`, tambien un enlace al que le falta una de las dos paginas.
 """
 
 from __future__ import annotations
@@ -708,7 +740,13 @@ def verificar(
     firma: Optional[bytes] = None,
     clave: Optional[bytes] = None,
     prefijo: Optional[str] = None,
-) -> Tuple[int, List[str]]:
+) -> Tuple[int, List[str], str]:
+    """`(RC, lineas, veredicto)` con el veredicto **concluido**, no el declarado.
+
+    Quien encadene eslabones no puede volver a mirar la etiqueta que el recibo
+    trae escrita: ese es el falso verde que el agregado de aqui evita. Devolver
+    el concluido es lo que permite que la cadena tampoco lo herede.
+    """
     lineas: List[str] = []
     fallos = 0
     sin_medir = 0
@@ -748,9 +786,11 @@ def verificar(
     ata = 0
     ultima: List[Tuple[str, str, str]] = []
     previo_destino: Optional[str] = None
+    efectivos: List[str] = []
     for indice, tramo in enumerate(tramos):
         if not isinstance(tramo, dict):
             raise EntradaInvalida("el tramo %d no es un objeto" % indice)
+        alterado = False
         origen = _filas(tramo.get("pagina_origen"), "origen")
         destino = _filas(tramo.get("pagina_destino"), "destino")
         d_origen = _digest_de_pagina(origen, "origen") if origen else ""
@@ -798,27 +838,38 @@ def verificar(
         declarado_destino = str(tramo.get("digest_destino", ""))
         if declarado_origen != d_origen:
             fallos += 1
+            alterado = True
             lineas.append(
                 "tramo | %s->%s | digest de origen alterado | declarado %s | recalculado %s"
                 % (tramo.get("origen"), tramo.get("destino"), declarado_origen[:12] or "vacio", d_origen[:12] or "vacio")
             )
         if declarado_destino != d_destino:
             fallos += 1
+            alterado = True
             lineas.append(
                 "tramo | %s->%s | digest de destino alterado | declarado %s | recalculado %s"
                 % (tramo.get("origen"), tramo.get("destino"), declarado_destino[:12] or "vacio", d_destino[:12] or "vacio")
             )
+        # El veredicto declarado no es un dato del sujeto una vez que el recibo
+        # discrepa de si mismo: se degrada a lo que la medicion sostiene.
+        efectivo = veredicto
+        if alterado and efectivo in SOSTIENEN:
+            efectivo = "divergente"
         if previo_destino is not None and d_origen and previo_destino != d_origen:
             fallos += 1
+            efectivo = "frontera_rota"
             lineas.append(
                 "frontera | rota | el tramo previo dejo %s y este leyo %s"
                 % (previo_destino[:12], d_origen[:12])
             )
         elif previo_destino is not None and not d_origen:
+            if efectivo in SOSTIENEN:
+                efectivo = "no_medida"
             lineas.append("frontera | sin medir | el tramo no trae pagina de origen")
         else:
             lineas.append("tramo | %s->%s | %s | %d filas | %s" % (
-                tramo.get("origen"), tramo.get("destino"), veredicto, len(destino), d_destino[:12] or "vacio"))
+                tramo.get("origen"), tramo.get("destino"), efectivo, len(destino), d_destino[:12] or "vacio"))
+        efectivos.append(efectivo)
         previo_destino = d_destino or None
         if origen:
             ultima = origen
@@ -863,7 +914,10 @@ def verificar(
     if recibo.get("frontera"):
         peor = "frontera_rota"
     else:
-        peor = max((str(t.get("veredicto", "")) for t in tramos if isinstance(t, dict)), key=_rango)
+        # El agregado se calcula sobre lo que la medicion sostiene, no sobre lo
+        # que el recibo declaro: un tramo degradado no puede quedar tapado por
+        # el maximo de los declarados.
+        peor = max(efectivos, key=_rango) if efectivos else "intacta"
         if recibo.get("frontera_vacua") and _rango(peor) < _rango("no_medida"):
             peor = "no_medida"
     if publicado != peor:
@@ -968,7 +1022,148 @@ def verificar(
         lineas.append(
             "limite | la firma dice quien emitio estos bytes; no que el emisor dijera la verdad ni que la cadena mida lo que afirma medir"
         )
-    return (1 if fallos else (3 if sin_medir else 0)), lineas
+    return (1 if fallos else (3 if sin_medir else 0)), lineas, peor
+
+
+def _extremo(recibo: Dict[str, object], lado: str) -> Tuple[str, str]:
+    """`(nodo, digest)` del extremo, con el digest **recalculado** de la pagina.
+
+    Devolver el declarado convertiria la frontera en una comparacion entre lo que
+    los dos recibos *dicen* de si mismos, que es justo lo que el falsificador
+    escribe. Sin pagina el digest es vacio: ese enlace se declara sin medir y
+    nunca continua.
+    """
+
+    tramos = recibo.get("tramos")
+    if not isinstance(tramos, list) or not tramos:
+        raise EntradaInvalida("un eslabon de la cadena no trae tramos")
+    tramo = tramos[0] if lado == "origen" else tramos[-1]
+    if not isinstance(tramo, dict):
+        raise EntradaInvalida("un eslabon de la cadena trae un tramo ilegible")
+    nodo = str(tramo.get("origen" if lado == "origen" else "destino", ""))
+    crudas = tramo.get("pagina_origen" if lado == "origen" else "pagina_destino")
+    filas = _filas(crudas, lado)
+    return nodo, (_digest_de_pagina(filas, lado) if filas else "")
+
+
+def verificar_cadena(
+    recibos: Sequence[Dict[str, object]],
+    reglas: Sequence[str],
+    firmas: Sequence[Optional[bytes]],
+    claves: Sequence[Optional[bytes]],
+) -> Tuple[int, List[str]]:
+    """Componer es asociativo a n saltos; verificar una cadena de entregas, tambien.
+
+    QUE MIDE. Que el ultimo nodo de un recibo y el primero del siguiente sean el
+    mismo nodo con los mismos bytes, y que cada eslabon se sostenga **por
+    separado** con su regla y su firma. Lo segundo se delega entero en
+    `verificar()`: la cadena no re-mide tramos ni hereda veredictos, porque un
+    eslabon intacto no absuelve al anterior ni al siguiente.
+
+    QUE NO MIDE. Que el eslabon k contenga la transformacion que el eslabon k+1
+    supone: eso se mide regla a regla dentro de cada eslabon. Tampoco promete que
+    no falte una entrega intermedia si el emisor nombra los nodos de modo que
+    encajen; mide lo que los bytes dicen, no la historia de lo ocurrido.
+    """
+
+    total = 0
+    for datos in recibos:
+        tramos = datos.get("tramos")
+        total += len(tramos) if isinstance(tramos, list) else 0
+    if reglas and len(reglas) != total:
+        raise EntradaInvalida(
+            "se aportaron %d reglas para %d tramos en %d eslabones: una por salto y en orden"
+            % (len(reglas), total, len(recibos))
+        )
+    lineas: List[str] = []
+    codigos: List[int] = []
+    concluidos: List[str] = []
+    consumidas = 0
+    previo: Optional[Tuple[str, str]] = None
+    rotas = 0
+    vacuas = 0
+    for indice, datos in enumerate(recibos):
+        tramos = datos.get("tramos")
+        cuenta = len(tramos) if isinstance(tramos, list) else 0
+        codigo, propias, concluido = verificar(
+            datos,
+            None,
+            None,
+            "auto",
+            None,
+            reglas[consumidas : consumidas + cuenta],
+            str(datos.get("formato", "")) == FORMATO_FIRMABLE,
+            firmas[indice],
+            claves[indice],
+            None,
+        )
+        consumidas += cuenta
+        codigos.append(codigo)
+        concluidos.append(concluido)
+        origen, destino = _extremo(datos, "origen"), _extremo(datos, "destino")
+        lineas.append(
+            "eslabon | %d de %d | %s -> %s | %d tramo(s) | %s"
+            % (
+                indice + 1,
+                len(recibos),
+                origen[0] or "sin nodo",
+                destino[0] or "sin nodo",
+                cuenta,
+                "cierra" if codigo == 0 else ("no se pudo medir" if codigo == 3 else "no cierra"),
+            )
+        )
+        lineas.extend("  %s" % linea for linea in propias)
+        if previo is not None:
+            if previo[0] != origen[0]:
+                # `componer()` se niega a construirlo; el auditor si puede
+                # juzgarlo, y lo que juzga es que la cadena no enlaza.
+                rotas += 1
+                lineas.append(
+                    "frontera de cadena | NO ENLAZA | el eslabon %d acaba en %s y el %d empieza en %s"
+                    % (indice, previo[0] or "sin nodo", indice + 1, origen[0] or "sin nodo")
+                )
+            elif previo[1] and origen[1] and previo[1] != origen[1]:
+                rotas += 1
+                lineas.append(
+                    "frontera de cadena | ROTA | %s | el eslabon %d dejo %s y el %d leyo %s"
+                    % (origen[0], indice, previo[1][:12], indice + 1, origen[1][:12])
+                )
+            elif not (previo[1] and origen[1]):
+                vacuas += 1
+                lineas.append(
+                    "frontera de cadena | sin medir | %s | un extremo no trae pagina" % (origen[0],)
+                )
+            else:
+                lineas.append(
+                    "frontera de cadena | continua | %s | %s" % (origen[0], origen[1][:12])
+                )
+        previo = destino
+    if rotas:
+        peor = "frontera_rota"
+    else:
+        # El agregado se toma sobre lo que cada eslabon **concluyo**, no sobre lo
+        # que declaro: un recibo que se declara `intacta` y cuya medicion lo
+        # degrado no puede quedar tapado por el maximo de las etiquetas escritas.
+        peor = max(concluidos, key=_rango) if concluidos else "intacta"
+        if vacuas and _rango(peor) < _rango("no_medida"):
+            peor = "no_medida"
+        if 1 in codigos and peor in SOSTIENEN:
+            peor = "divergente"
+    lineas.append(
+        "cadena | %d eslabones | %d enlace(s) | %d sin medir | veredicto %s | sostiene %s"
+        % (len(recibos), len(recibos) - 1, vacuas, peor, "si" if peor in SOSTIENEN else "no")
+    )
+    if not any(clave is not None for clave in claves):
+        lineas.append("limite | cadena sin firmas | la continuidad se midio; la autoria no")
+    lineas.append(
+        "limite | la cadena mide que el nodo compartido trae los mismos bytes;"
+        " no que las entregas ocurrieran en ese orden ni que cada eslabon haga lo que declara"
+    )
+    if rotas or 1 in codigos:
+        return 1, lineas
+    if vacuas or 3 in codigos:
+        return 3, lineas
+    return 0, lineas
 
 
 def _demo() -> Dict[str, object]:
@@ -985,18 +1180,97 @@ def _demo() -> Dict[str, object]:
     return {"tramos": [tramo], "frontera": None, "frontera_vacua": False, "veredicto": "intacta"}
 
 
+def _publicar(codigo: int, lineas: Sequence[str]) -> int:
+    for linea in lineas:
+        print(linea)
+    print("-> %s" % ("cierra" if codigo == 0 else ("no se pudo medir" if codigo == 3 else "no cierra")))
+    return codigo
+
+
+def _lista(argumentos: Sequence[str], bandera: str) -> List[str]:
+    return [parte for parte in argumentos[argumentos.index(bandera) + 1].split(",") if parte]
+
+
+def _main_cadena(argumentos: Sequence[str]) -> int:
+    if "--recibo" in argumentos:
+        print("entrada-invalida | --recibo y --cadena no se mezclan: la cadena pregunta por los eslabones")
+        return 2
+    for prohibido in ("--manifiesto", "--ausente", "--ausente-prefijo"):
+        if prohibido in argumentos:
+            print(
+                "entrada-invalida | %s es una pregunta de un recibo suelto: en cadena se contesta eslabon a eslabon"
+                % prohibido
+            )
+            return 2
+    rutas = _lista(argumentos, "--cadena")
+    if len(rutas) < 2:
+        print("entrada-invalida | una cadena son al menos dos recibos y se traen %d" % len(rutas))
+        return 2
+    if ("--clave" in argumentos) != ("--firma" in argumentos):
+        print("entrada-invalida | --clave y --firma se dan juntas: una firma sin su clave no se coteja")
+        return 2
+    reglas: List[str] = []
+    posicion = 0
+    while posicion < len(argumentos):
+        if argumentos[posicion] == "--regla":
+            if posicion + 1 >= len(argumentos):
+                print("entrada-invalida | --regla sin archivo")
+                return 2
+            with open(argumentos[posicion + 1], "r", encoding="utf-8", errors="surrogateescape") as flujo:
+                reglas.append(flujo.read())
+            posicion += 2
+        else:
+            posicion += 1
+    claves: List[Optional[bytes]] = [None] * len(rutas)
+    firmas: List[Optional[bytes]] = [None] * len(rutas)
+    try:
+        if "--clave" in argumentos:
+            rutas_clave = _lista(argumentos, "--clave")
+            rutas_firma = _lista(argumentos, "--firma")
+            if len(rutas_clave) != len(rutas) or len(rutas_firma) != len(rutas):
+                raise EntradaInvalida(
+                    "se traen %d clave(s) y %d firma(s) para %d eslabones: una por eslabon y en orden"
+                    % (len(rutas_clave), len(rutas_firma), len(rutas))
+                )
+            claves = [
+                _leer_hex(ruta, "la clave publica del eslabon %d" % (indice + 1), 32)
+                for indice, ruta in enumerate(rutas_clave)
+            ]
+            firmas = [
+                _leer_hex(ruta, "la firma del eslabon %d" % (indice + 1), 64)
+                for indice, ruta in enumerate(rutas_firma)
+            ]
+        recibos: List[Dict[str, object]] = []
+        for ruta in rutas:
+            with open(ruta, "r", encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            if not isinstance(datos, dict):
+                raise EntradaInvalida("%s no trae un objeto JSON" % ruta)
+            recibos.append(datos)
+        codigo, lineas = verificar_cadena(recibos, reglas, firmas, claves)
+    except EntradaInvalida as fallo:
+        print("entrada-invalida | %s" % fallo)
+        return 2
+    except (OSError, ValueError) as fallo:
+        print("entrada-invalida | %s" % fallo)
+        return 2
+    return _publicar(codigo, lineas)
+
+
 def main(argv: Sequence[str]) -> int:
     argumentos = list(argv)
     if "--demo" in argumentos:
-        codigo, lineas = verificar(_demo(), None, "cita-09:30-sillon1")
-        for linea in lineas:
-            print(linea)
-        return codigo
+        codigo, lineas, _ = verificar(_demo(), None, "cita-09:30-sillon1")
+        return _publicar(codigo, lineas)
+    if "--cadena" in argumentos:
+        return _main_cadena(argumentos)
     if "--recibo" not in argumentos:
         print(
             "uso: verificar_recibo_externo.py --recibo RECIBO.json [--manifiesto F]"
             " [--ausente RUTA] [--ausente-prefijo P] [--portador auto|coreutils|bsd|deb822|suelto]"
             " [--nombre F] [--regla F ...] [--exigir-regla] [--clave R.pub --firma R.firma]"
+            "\n     verificar_recibo_externo.py --cadena R1.json,R2.json[,R3.json ...]"
+            " [--regla F ...] [--clave P1.pub,P2.pub --firma F1,F2]"
         )
         return 2
     ruta = argumentos[argumentos.index("--recibo") + 1]
@@ -1045,7 +1319,7 @@ def main(argv: Sequence[str]) -> int:
         if tiene_clave:
             clave = _leer_hex(argumentos[argumentos.index("--clave") + 1], "la clave publica", 32)
             firma = _leer_hex(argumentos[argumentos.index("--firma") + 1], "la firma", 64)
-        codigo, lineas = verificar(
+        codigo, lineas, _ = verificar(
             datos, manifiesto, ausente, portador, nombre, reglas, exigir_regla, firma, clave, prefijo
         )
     except EntradaInvalida as fallo:
@@ -1054,10 +1328,7 @@ def main(argv: Sequence[str]) -> int:
     except (OSError, ValueError) as fallo:
         print("entrada-invalida | %s" % fallo)
         return 2
-    for linea in lineas:
-        print(linea)
-    print("-> %s" % ("cierra" if codigo == 0 else ("no se pudo medir" if codigo == 3 else "no cierra")))
-    return codigo
+    return _publicar(codigo, lineas)
 
 
 if __name__ == "__main__":

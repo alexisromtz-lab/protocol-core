@@ -381,6 +381,89 @@ motivo firmado puede ser falso—, y por eso el motivo **se imprime junto al
 veredicto y no lo sustituye**: una ruta excluida que aparece en la página final
 sale con RC 1 y con su motivo al lado, sin absolución (P-116c).
 
+### El veredicto es monótono: `intacta` no sobrevive a un digest que no recalculó
+
+**Un recibo se declaraba `intacta` mientras el verificador no había podido
+recalcular una de sus puntas.** El agregado se tomaba como el máximo de los
+veredictos **escritos** en cada tramo, y un byte cambiado en el digest subía el
+contador de fallos —de ahí el `firma | REFUTA` y el RC 1— sin degradar la
+etiqueta. La contradicción se leía en la misma pantalla: `veredicto | intacta`
+al lado de `-> no cierra`. En un recibo de **un solo tramo** el agujero era
+total: no hay frontera interior que se rompa, así que no había nada más que
+pudiera bajar la etiqueta.
+
+La regla que lo cierra es un invariante, no un parche: **el veredicto no puede
+imprimir `intacta` si algún recálculo de extremo falló, con uno o con `k`
+tramos.** Cada tramo produce ahora un veredicto **efectivo** —el declarado,
+degradado a `divergente` si su digest de origen o de destino no recalculó, a
+`frontera_rota` si la frontera previa no cierra, a `no_medida` si le falta la
+página— y el agregado se toma sobre los efectivos, nunca sobre los escritos.
+Lo que ya estaba medido no se degrada: un recibo sano sale **byte a byte** como
+salía (§8, P-117a). Y `verificar()` devuelve el veredicto **concluido**, de modo
+que quien encadene recibos no tenga a mano la etiqueta del firmante para
+heredarla (P-118f).
+
+### La cadena de entregas: `--cadena R1.json,R2.json[,R3.json …]`
+
+Componer es asociativo a `n` saltos; **auditar una cadena de entregas, también.**
+Una entrega real no es un salto: es una sucesión —`v1 → v2`, después
+`v2 → v3`— y cada eslabón es un recibo completo, emitido y firmado por
+separado. El verificador los recibe juntos y contesta las dos preguntas en una
+sola corrida:
+
+```bash
+# el emisor: un recibo por salto, compartiendo el archivo del nodo comun
+python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt \
+    --regla R-AB.txt --semilla semilla.hex --salida R1.json
+python3 -B examples/emitir_recibo.py --tramo B=C --paginas B.txt,C.txt \
+    --regla R-BC.txt --semilla semilla.hex --salida R2.json
+
+# el auditor: los dos eslabones y el enlace, en un comando, sin este repositorio
+env -i python3 -B verificar_recibo_externo.py --cadena R1.json,R2.json \
+    --regla R-AB.txt --regla R-BC.txt \
+    --clave R1.pub,R2.pub --firma R1.firma,R2.firma
+```
+
+**Cada eslabón se audita entero** —regla, firma, testigos, alcance, motivos— con
+la misma función que audita un recibo suelto: la cadena **no re-mide tramos ni
+hereda veredictos**, porque un eslabón intacto no absuelve al anterior. Lo que
+la cadena añade es el **enlace**: el último nodo de un eslabón contra el primero
+del siguiente, con los digests **recalculados** de las páginas, nunca los
+declarados —comparar dos afirmaciones que el mismo firmante escribe en los dos
+archivos es la versión débil de lo que ya se puede recalcular.
+
+Un enlace tiene cuatro salidas y no dos, porque *no poder medir* no es *haber
+refutado* (§5):
+
+| salida | qué pasó | RC |
+|---|---|---|
+| `frontera de cadena \| continua` | los dos extremos existen y son el mismo digest | 0 |
+| `frontera de cadena \| ROTA` | los dos extremos existen y discrepan | 1 |
+| `frontera de cadena \| NO ENLAZA` | el eslabón acaba en `B` y el siguiente empieza en `Z` | 1 |
+| `frontera de cadena \| sin medir` | a un extremo le falta la página | 3 |
+
+`NO ENLAZA` es donde el auditor y el emisor se separan a propósito:
+[`componer()`](#4-componer-es-un-monoide-y-el-neutro-no-deja-basura) **se niega**
+a construir una cadena con etiquetas distintas (`ContratoViolado`); el auditor
+**la juzga** y la refuta. El emisor no puede emitirla; el comprador sí puede
+comprarla mal, y para eso está el verificador. El RC de la cadena es el peor de
+sus partes con el orden `1 > 3 > 0`: un enlace roto no se compensa con dos
+eslabones sanos.
+
+**No cuesta criptografía nueva ni esquema `/3`.** Cada eslabón conserva su firma
+Ed25519 y su bloque `alcance` intactos; el enlace no se firma porque no hace
+falta: los dos lados ya están firmados, y el enlace es una igualdad entre dos
+digests que el auditor recalcula. **El emisor no cambia**: una cadena es el
+mismo pliegue emitido salto a salto, y el nodo compartido es el mismo archivo,
+así que su digest coincide por construcción.
+
+Las guardas de entrada gastan RC 2, que es «no me pediste una cadena»: menos de
+dos eslabones; reglas cuyo número no es el total de saltos de todos los
+eslabones; `--clave`/`--firma` sin pareja o con longitud distinta al número de
+eslabones; y `--recibo`, `--manifiesto`, `--ausente` o `--ausente-prefijo`, que
+son preguntas de un recibo suelto y en cadena se contestan eslabón a eslabón
+—cada uno las trae ya dentro de su propio bloque firmado.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -488,3 +571,13 @@ sale con RC 1 y con su motivo al lado, sin absolución (P-116c).
 | el motivo es un mapa: mismos bytes, misma firma | P-116f |
 | el pasado sin motivos cierra y lo declara | P-116g |
 | un motivo suelto, vacío o repetido no se escribe | P-116h |
+| un tramo intacto conserva su etiqueta | P-117a |
+| un digest de destino alterado no deja el veredicto en `intacta` | P-117b |
+| un digest de origen alterado degrada igual que un destino | P-117c |
+| el agregado se toma sobre los veredictos efectivos, no los declarados | P-117d |
+| dos entregas que comparten nodo cierran bajo `env -i` en un comando | P-118a |
+| dos eslabones coherentes que no enlazan no cierran (`ROTA`) | P-118b |
+| una entrega omitida no enlaza (`NO ENLAZA`) | P-118c |
+| un enlace sin página se declara `sin medir` y gasta RC 3 | P-118d |
+| una cadena exige dos eslabones y una regla por salto (RC 2) | P-118e |
+| la cadena pliega lo concluido y no lo declarado | P-118f |

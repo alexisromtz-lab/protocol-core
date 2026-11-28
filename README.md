@@ -47,7 +47,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 349 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 359 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -59,6 +59,7 @@ PYTHONPATH=src python3 -B -c "import protocol; print(protocol.__version__)"   # 
 python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt --regla REGLA.md --semilla S.hex --salida RUTA --excluir-prefijo node_modules/   # el emisor: pliega, declara el alcance y firma en un acto
 python3 -B examples/firmar_recibo.py --recibo RUTA --semilla ARCHIVO          # anillo 8: firma el /2 en RUTA.firma y RUTA.pub
 python3 -B examples/verificar_recibo_externo.py RUTA --clave RUTA.pub --firma RUTA.firma   # el auditor coteja firma y alcance declarado
+python3 -B examples/verificar_recibo_externo.py --cadena R1.json,R2.json --regla AB.md --regla BC.md   # la cadena de entregas: cada eslabon entero y el enlace medido
 ```
 
 **Motor único: `unittest` de la biblioteca estándar.** Los 5 archivos de `tests/` hacen
