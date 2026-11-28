@@ -854,7 +854,7 @@ class TestRcDelActo(_unittest.TestCase):
             flujo.write("%s  a.md\n" % _hashlib.sha256(b"uno\n").hexdigest())
         return contenido.decode("utf-8")
 
-    def _correr(self):
+    def _correr(self, modo: str = "disco"):
         return _subprocess.run(
             [
                 _sys.executable,
@@ -865,7 +865,7 @@ class TestRcDelActo(_unittest.TestCase):
                 "--raiz",
                 self.raiz,
                 "--universo",
-                "disco",
+                modo,
             ],
             cwd=_RAIZ,
             stdout=_subprocess.PIPE,
@@ -999,6 +999,48 @@ class TestRcDelActo(_unittest.TestCase):
         self.assertIn("ENTRADA INVALIDA", salida)
         self.assertNotIn("RANCIO", salida)
         self.assertNotIn("Traceback", salida)
+
+    def test_p120_el_universo_se_valida_antes_de_adjudicar(self) -> None:
+        """P-120a — un `--universo` que el acto no admite no espera al sujeto.
+
+        La comprobación del argumento vivía dentro de `_universo`, que sólo corre
+        cuando hay algo que barrer. Un árbol intacto decide por la vía rápida y
+        no barre, así que contestaba `0` a `--universo caminata` —un valor que el
+        propio acto nombra por dentro— y publicaba `universo | N rutas` afirmando
+        un modo que nunca resolvió. El `CONTRATO` llegaba justo cuando el árbol
+        divergía: el operador recibía la errata en el peor momento, después de
+        haber gastado el barrido. La gramática del argumento es del que llama, no
+        del sujeto, y se comprueba al entrar.
+        """
+
+        self._escribir(b"uno\n")  # árbol intacto: la vía rápida basta
+        corrida = self._correr("caminata")
+        salida = corrida.stdout.decode("utf-8", "replace")
+
+        self.assertEqual(64, corrida.returncode)
+        self.assertIn("CONTRATO", salida)
+        self.assertNotIn("intacta", salida)
+        self.assertNotIn("Traceback", salida)
+        _medicion("P-120a RC | universo invalido sobre arbol intacto", corrida.returncode)
+
+    def test_p120b_el_universo_valido_no_se_cobra_en_la_via_rapida(self) -> None:
+        """P-120b — validar al entrar no puede cobrar el barrido.
+
+        El par del falsador anterior: si mover la comprobación al arranque
+        ejecutara además el barrido, la vía rápida dejaría de serlo y el acto
+        pasaría de segundos a minutos sobre el mismo árbol intacto. `disco` es un
+        valor admitido y decide sin universo, como antes.
+        """
+
+        self._escribir(b"uno\n")
+        corrida = self._correr("disco")
+        salida = corrida.stdout.decode("utf-8", "replace")
+
+        self.assertEqual(0, corrida.returncode)
+        self.assertIn("intacta", salida)
+        self.assertIn("sin barrido", salida)
+        self.assertNotIn("CONTRATO", salida)
+        _medicion("P-120b RC | universo valido sobre arbol intacto", corrida.returncode)
 
 
 class TestViaRapida(_unittest.TestCase):
