@@ -275,6 +275,41 @@ fábrica de video (`335c0b2c8e12…`) coincide con el del archivo en disco
 firmada cubre. Del lado del auditor no se instala nada: dos scripts, cero
 paquetes, cero árbol.
 
+### La pregunta de conjunto: `--ausente-prefijo`
+
+**Una ruta y un prefijo son dos enunciados, no dos sintaxis de lo mismo.** La
+página declara rutas; «`.env` no viaja» es una pregunta sobre una fila, y «de
+`node_modules/` no cuelga nada» es una pregunta sobre un **conjunto**. Quien
+compra una auditoría pregunta primero la segunda. Contestarla con la búsqueda de
+vecinos de una ruta contesta otra cosa: `node_modules.bak` cuelga del prefijo y
+no es la fila `node_modules`.
+
+El álgebra se importa de donde ya estaba —`consultar_prefijo`,
+`verificar_prefijo` y su testigo propio en
+[`src/protocol/ausencia.py`](src/protocol/ausencia.py)— y no se copia: un
+`TestigoDePrefijo` no es un `Testigo`, porque uno mide el hueco entre dos filas y
+el otro el **vecino de una cota inferior**. Darles un solo objeto sería hacer que
+el mismo testigo respondiera por dos sujetos.
+
+```bash
+python3 -B examples/verificar_recibo_externo.py --recibo R.json \
+    --ausente-prefijo node_modules/     # 0 ninguna fila cuelga · 1 cuelga · 3 no se pudo medir
+```
+
+**La barra final no es cosmética.** `node_modules/` excluye la entrada
+`node_modules`; `node_modules` es un prefijo de bytes y también cubre
+`node_modules.bak`. Las dos respuestas son ciertas y el acto publica en cuál
+decidió, porque elegir por el cliente es el falso verde de siempre.
+
+**Y la respuesta negativa decide el código.** `presente` —la respuesta contraria
+a la que se pidió— sale con RC 1: la compuerta de exclusión no puede cerrar
+justo cuando la ruta viaja. Medido el 2026-11-25 sobre el verificador anterior:
+`--ausente src/app.py` imprimía `presente` y el acto cerraba con **RC 0**, de
+modo que una compuerta de CI construida sobre esa línea fallaba abierta en el
+único caso que importa. `no_medida` tiene su propio `3`, que es el `NO_MEDIDO` de
+la escalera de `UBICACION.md` §6.2: no poder medir no es haber refutado, y
+gastar el mismo número en dos estados distintos obliga al cliente a adivinar.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -286,7 +321,8 @@ paquetes, cero árbol.
    publica en cada corrida (P-103). `sha256_regla` (§6) añade la pieza que
    faltaba para que la firma del anillo 8 cubra algo más que bytes arbitrarios:
    ata cada tramo a un artefacto declarado fuera del testigo. Sigue sin probar
-   que B aplicara esa regla.2. **No abarata la cadena larga.** Componer es barato; **verificar** un salto es
+   que B aplicara esa regla.
+2. **No abarata la cadena larga.** Componer es barato; **verificar** un salto es
    O(página). La cadena de `n` nodos no se vuelve O(1) por componerla: el coste
    sigue en los extremos que alguien tenga que rehashear, y quien afirme lo
    contrario está midiendo su caché, no el acto.
@@ -302,6 +338,11 @@ paquetes, cero árbol.
    bytes describen, ni que el nodo intermedio aplicara la regla que declaró. Y
    no resuelve la custodia de la semilla: quien la tenga firma como el emisor,
    y ningún algoritmo arregla eso.
+6. **La pregunta de conjunto no tiene variante Merkle.** `raiz_merkle` compromete
+   la secuencia, y el testigo de prefijo se responde hoy sobre la **página final**
+   del recibo, no contra una raíz y `n` hojas. Es construible —la
+   consecutividad de dos índices ya codifica la adyacencia— y no está hecho: se
+   publica como techo medido, no como cero.
 
 ## 8. Falsadores
 
@@ -342,3 +383,12 @@ paquetes, cero árbol.
 | el emisor firma el archivo que escribe, no un objeto en memoria | P-113b |
 | una salida de firma pedida sin semilla no se emite | P-113c |
 | el emisor no firma un `/1` ni teniendo semilla | P-113d |
+| el sucesor de la cota decide el conjunto, y su intervalo lo publica | P-114a |
+| la barra final del prefijo no es cosmética | P-114b |
+| `presente` nombra la fila que cuelga | P-114c |
+| una página con huecos no mide un conjunto | P-114d |
+| el testigo que declara lo contrario se refuta | P-114e |
+| una ruta presente no cierra el acto | P-114f |
+| el prefijo que cuelga no cierra y el que no, sí | P-114g |
+| el acto y el núcleo contestan lo mismo sobre seis prefijos | P-114h |
+| no se pudo medir es `3`, y no `1` ni `0` | P-114i |

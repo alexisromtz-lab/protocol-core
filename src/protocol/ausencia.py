@@ -269,6 +269,161 @@ def verificar(pagina: Pagina, testigo: Testigo) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class TestigoDePrefijo:
+    """Lo que un verificador necesita para creer que **ninguna** fila cuelga de un prefijo.
+
+    Un prefijo no es una ruta: «`node_modules/` no viaja» es un enunciado sobre
+    un conjunto y no sobre una fila, y por eso no comparte testigo con `Testigo`.
+    Reutilizarlo haria que un mismo objeto respondiera por dos sujetos: `verificar`
+    mide un hueco entre dos filas y esto mide el **vecino de una cota inferior**.
+
+    `posicion` es el indice de la cota en `Pagina.filas` —donde esta o donde
+    entraria— y `siguiente` es la unica fila que hay que leer para decidir. En
+    `PRESENTE`, `siguiente` **es** la fila que cuelga: el testigo de lo contrario.
+    """
+
+    prefijo: str
+    estado: VeredictoDeAusencia
+    posicion: int
+    anterior: Optional[EntradaDeclarada]
+    siguiente: Optional[EntradaDeclarada]
+    digest_pagina: str
+    motivo: str = ""
+
+    def cota(self) -> str:
+        izq = '"%s"' % self.anterior.ruta if self.anterior is not None else VECINO_AUSENTE
+        der = '"%s"' % self.siguiente.ruta if self.siguiente is not None else VECINO_AUSENTE
+        return '%s < "%s" < %s' % (izq, self.prefijo, der)
+
+
+def canonizar_prefijo(prefijo: str) -> str:
+    """Un prefijo es un fragmento de ruta, no una ruta: admite la barra final.
+
+    `RutaRelativa` rechaza `node_modules/` porque una ruta con componente vacio no
+    denota archivo. Un prefijo si: la barra no es cosmetica, **excluye la entrada
+    `node_modules` del conjunto**. Sin barra el prefijo es de bytes, y entonces
+    `node_modules` tambien cubre `node_modules.bak`, que es lo que una politica de
+    exclusion suele querer decir. Las dos preguntas son distintas y las elige quien
+    las hace; el acto publica en cual decidio.
+    """
+
+    if not isinstance(prefijo, str) or prefijo == "":
+        raise ContratoViolado("el prefijo no declara ruta", valor=prefijo)
+    limpia = prefijo
+    while limpia.startswith("./"):
+        limpia = limpia[2:]
+    barra = limpia.endswith("/")
+    cuerpo = limpia[:-1] if barra else limpia
+    if cuerpo == "":
+        raise ContratoViolado(
+            "el prefijo se reduce a la raiz: el arbol entero no es una exclusion", valor=prefijo
+        )
+    RutaRelativa(cuerpo)
+    return cuerpo + "/" if barra else cuerpo
+
+
+def consultar_prefijo(pagina: Pagina, prefijo: str) -> TestigoDePrefijo:
+    """El testigo de un prefijo. Funcion pura: decide leyendo **una** fila, la de la cota.
+
+    Teorema, y es el mismo intervalo de `consultar` con el vecino probado por
+    prefijo en vez de por hueco. En una secuencia ordenada por bytes, ninguna fila
+    empieza por `p` si y solo si `p` no es fila y su sucesor inmediato `v` no
+    empieza por `p`.
+
+    - Toda `r` con prefijo `p` cumple `p < r`, luego vive en `[i, n)`: **nada por
+      debajo de la cota puede colgar de `p`**. Por eso basta mirar hacia arriba, y
+      por eso el testigo no necesita la pagina entera.
+    - Si `v` no empieza por `p`, difiere de `p` en la primera posicion `k` con
+      `v[k] > p[k]`; entonces toda `r` con prefijo `p` tiene `r[k] = p[k] < v[k]`,
+      o sea `r < v`. Y entre `p` y su sucesor no hay fila. No hay ninguna.
+    - Si `v` empieza por `p`, `v` es el testigo de lo contrario: una fila.
+
+    El caso de una ruta suelta es este con `p = q`: la busqueda de vecinos no
+    distingue los dos enunciados, y confundirlos hacia el lado comodo es lo que
+    convierte «no viaja el archivo» en «no viaja nada de lo que hay debajo».
+    """
+
+    if not isinstance(pagina, Pagina):
+        raise ContratoViolado("la consulta no se hace contra una Pagina", valor=type(pagina))
+    p = canonizar_prefijo(prefijo)
+    if pagina.redactadas:
+        return TestigoDePrefijo(
+            prefijo=p,
+            estado=VeredictoDeAusencia.NO_MEDIDA,
+            posicion=-1,
+            anterior=None,
+            siguiente=None,
+            digest_pagina=pagina.digest,
+            motivo="la pagina tiene %d filas redactadas: una exclusion no se prueba sobre un hueco"
+            % pagina.redactadas,
+        )
+    claves = [_clave(f.ruta) for f in pagina.filas]
+    cota = _clave(p)
+    i = bisect.bisect_left(claves, cota)
+    anterior = pagina.filas[i - 1] if i > 0 else None
+    siguiente = pagina.filas[i] if i < len(pagina.filas) else None
+    if siguiente is not None and _clave(siguiente.ruta).startswith(cota):
+        return TestigoDePrefijo(
+            prefijo=p,
+            estado=VeredictoDeAusencia.PRESENTE,
+            posicion=i,
+            anterior=anterior,
+            siguiente=siguiente,
+            digest_pagina=pagina.digest,
+            motivo="la fila %d cuelga del prefijo" % i,
+        )
+    if anterior is None:
+        motivo = "antes de la primera fila que sube de la cota"
+    elif siguiente is None:
+        motivo = "despues de la ultima fila"
+    else:
+        motivo = "entre las filas %d y %d" % (i - 1, i)
+    return TestigoDePrefijo(
+        prefijo=p,
+        estado=VeredictoDeAusencia.AUSENTE,
+        posicion=i,
+        anterior=anterior,
+        siguiente=siguiente,
+        digest_pagina=pagina.digest,
+        motivo=motivo,
+    )
+
+
+def verificar_prefijo(pagina: Pagina, testigo: TestigoDePrefijo) -> bool:
+    """Comprueba el testigo **sin buscar**: lee la cota y su vecino, nada mas.
+
+    Vuelve a medir las dos premisas del teorema en vez de creerse el estado
+    declarado. Que `siguiente` empiece o no por el prefijo **es** el veredicto: un
+    testigo que lo declare al reves se refuta aqui, y no hace falta recorrer la
+    pagina para saberlo.
+    """
+
+    if not isinstance(testigo, TestigoDePrefijo):
+        return False
+    if testigo.digest_pagina != pagina.digest:
+        return False
+    if pagina.redactadas:
+        return False
+    n = len(pagina.filas)
+    i = testigo.posicion
+    if not 0 <= i <= n:
+        return False
+    anterior = pagina.filas[i - 1] if i > 0 else None
+    siguiente = pagina.filas[i] if i < n else None
+    if anterior != testigo.anterior or siguiente != testigo.siguiente:
+        return False
+    cota = _clave(testigo.prefijo)
+    if anterior is not None and not _clave(anterior.ruta) < cota:
+        return False
+    cuelga = siguiente is not None and _clave(siguiente.ruta).startswith(cota)
+    if testigo.estado is VeredictoDeAusencia.PRESENTE:
+        return cuelga
+    if testigo.estado is not VeredictoDeAusencia.AUSENTE:
+        return False
+    return not cuelga
+
+
 def autenticar(pagina: Pagina) -> str:
     """El digest de la pagina, recalculado. Cuesta O(n) y se hace una vez.
 
