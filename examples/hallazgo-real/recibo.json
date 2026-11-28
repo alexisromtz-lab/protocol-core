@@ -1,0 +1,49 @@
+{
+  "destino": "B",
+  "formato": "recibo-de-composicion/2",
+  "frontera": null,
+  "frontera_vacua": false,
+  "origen": "A",
+  "sostiene": true,
+  "tramos": [
+    {
+      "destino": "B",
+      "digest_destino": "32d04b8e20ec07d50715d0420b0844810921406804ed3dbc192a914984b795c7",
+      "digest_origen": "fa77ecd6aa1f3509d3bb80c32ff5e5afa8833d691ba75219e9eb1ea4820cff84",
+      "origen": "A",
+      "pagina_destino": [
+        {
+          "digest": "da69123fe6735f2720abf6ca64eedc570e97a03972397b9862c2e26106709e7f",
+          "motivo": "",
+          "ruta": "closure.txt"
+        },
+        {
+          "digest": "a3b4b91d820f46dd927ad2ba0aa4a159d3475f508976e354d3e01eb8f7227830",
+          "motivo": "",
+          "ruta": "history.txt"
+        },
+        {
+          "digest": "c13288d33a2fdc90968106bf6cff47f681a3d25b201ee29ea52542714984938c",
+          "motivo": "",
+          "ruta": "partition.txt"
+        }
+      ],
+      "pagina_origen": [
+        {
+          "digest": "a8e2f62fe4fbc877efdaeb3e4b884cdad97dda3172f160a53dc47bb6048ae287",
+          "motivo": "",
+          "ruta": "odb-bruto.txt"
+        },
+        {
+          "digest": "1561db31beb69206a0238ca5d8485b9e27ae60fc8e572facce7f4ab261020785",
+          "motivo": "",
+          "ruta": "odb-recibo.json"
+        }
+      ],
+      "sha256_regla": "898eea233e7a5e34fc367ed3964bbeaadde7dca2b92563746b694bd3338c5cca",
+      "testigos": [],
+      "veredicto": "intacta"
+    }
+  ],
+  "veredicto": "intacta"
+}

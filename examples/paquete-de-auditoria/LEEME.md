@@ -56,6 +56,9 @@ Y eso imprime, RC 0:
     alcance | motivos | 2 de 2 exclusiones justificadas | se atribuye, no se mide
     alcance | ruta | informe-interno.txt | ausente | motivo: informe interno, no se entrega
     alcance | prefijo | borradores/ | ausente | motivo: borradores sin publicar
+    limite | el verificador comprueba que las paginas encadenadas son las mismas; no que B hiciera su trabajo
+    limite | la regla ata 2 tramo(s) a un artefacto declarado fuera; no prueba que B aplicara esa regla
+    limite | la firma dice quien emitio estos bytes; no que el emisor dijera la verdad ni que la cadena mida lo que afirma medir
     -> cierra
 
 Las paginas **no viajan**: viajan dentro del recibo, fila por fila, con su digest.

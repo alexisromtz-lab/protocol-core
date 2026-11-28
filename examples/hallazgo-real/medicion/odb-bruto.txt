@@ -1,0 +1,35 @@
+SCOPE     head=cd98c92b6b37 object-format=sha1 refs=13 worktrees=1 commits-outside-head=4
+INCLUDED  all refs except HEAD; worktree HEADs; every path of each ref tip; unreachable objects
+UNIVERSE  paths-outside-head=26 blobs=26 bytes=388782
+HISTORY   blobs-outside-head=461 named=0 unnamed=461 scan=on
+CLOSURE   odb-blobs=594 = head=107 + complement=487 + uncovered=0
+CLASSES   MOVED=0 · ORPHAN_CODE=0 · ORPHAN_SECRET_RISK=0 · ORPHAN_DOC=0 · RESIDUE=26 · HISTORY_SECRET_RISK=0 · EXEMPT_SECRET=0
+PARTICION SUELTO=24 · ARBOL_SIN_COMMIT=0 · ARBOL_CON_COMMIT=2 · total=26 · solo-reflog=0 · reflog-holds=1 · sin-clasificar=0 of 26 blob(s) no ref reaches
+REFS      live<=30d=11 · recent31-90d=2 · stale>90d=0 of 13 ref(s)
+  RESIDUE                 3134 B  @unreachable/05c7128034afe7d92aa64ebe21591dc47942bc93  [unreachable]
+  RESIDUE                 3524 B  @unreachable/0b3080b14169fd341c75fa51252bbc4f0b97a080  [unreachable]
+  RESIDUE                 9260 B  @unreachable/0e2f2b060f18570394df5dd6dab47c30fa7a30a8  [unreachable]
+  RESIDUE                18962 B  @unreachable/21ce21c79f5ec63f7281843de7ec76f26eb59be9  [unreachable]
+  RESIDUE                27231 B  @unreachable/2add6d6d9b35ff39de64986fe48b6aa354b9a0f9  [unreachable]
+  RESIDUE                 4508 B  @unreachable/3d42904acacd29baa6feb7a3f1480f2ab44bce7c  [unreachable]
+  RESIDUE                30361 B  @unreachable/3dc08821cff08fd66fa9168dec5253fd428cca75  [unreachable]
+  RESIDUE                44409 B  @unreachable/45514789a85f6632f2662c08a6aff6cac177c134  [unreachable]
+  RESIDUE                 9684 B  @unreachable/48f0cbc133dd7529e2dcd3213472c60dd394325f  [unreachable]
+  RESIDUE                15860 B  @unreachable/4cad730e1bef32311800d99a7e8a438aeea87d0d  [unreachable]
+  RESIDUE                15838 B  @unreachable/5781f1fa2714f3d68c181d42e501f49f34b0b89c  [unreachable]
+  RESIDUE                 6973 B  @unreachable/610feee6eec53d50978acd5aaabc57a3ed5c2922  [unreachable]
+  RESIDUE                 9445 B  @unreachable/675cef4789221ea7ceb439a3036b6e690b90e236  [unreachable]
+  RESIDUE                 8697 B  @unreachable/7bd41aaf1587c7bcc741132a487f3b12f28a021f  [unreachable]
+  RESIDUE                20380 B  @unreachable/8be532347b0b7839b3c86c86406481c308d3b90e  [unreachable]
+  RESIDUE                 4218 B  @unreachable/8e1a4a76a7a7d1887e3572349588fc237d4aa6e2  [unreachable]
+  RESIDUE                10468 B  @unreachable/9f25028e7e38d67bf023b5615bbe61dd4d75956a  [unreachable]
+  RESIDUE                19492 B  @unreachable/a13bede32cb53921be15aaddbe5c7d7cac1dbb1a  [unreachable]
+  RESIDUE                16037 B  @unreachable/ad9face37405a94cdfc1be1b69d749702f64624f  [unreachable]
+  RESIDUE                11918 B  @unreachable/b036c88eecaac0d1e13bdf8fc3263c3c246457a5  [unreachable]
+  RESIDUE                33828 B  @unreachable/b532c24f977c98b236e1ba916a50e011c8bb83da  [unreachable]
+  RESIDUE                16178 B  @unreachable/c0f8df32ff0af99aed4d07d8b47e01eef06b9222  [unreachable]
+  RESIDUE                 8355 B  @unreachable/e15eb088cb61099a0913f1e54a517df89310051e  [unreachable]
+  RESIDUE                11607 B  @unreachable/e7d1adce1d33171dd80906c0bf155418f604d958  [unreachable]
+  RESIDUE                26342 B  @unreachable/ea855504ded142af63334dbb3f569f4afa298db0  [unreachable]
+  RESIDUE                 2073 B  @unreachable/f857326ee83804914145f98fd183f5036b043b4e  [unreachable]
+VERDICT   RC 0 — no path outside HEAD needs a rescue

@@ -14,6 +14,63 @@ red, sin credenciales, sin re-sellar nada).
   `<expediente-de-custodia>/DECLARACION_DE_LICENCIA_DUAL_20261009.md`
   (85 líneas · 3 704 B · sha256 `48252c8b92e17d421a13e8a5a06ab2649250a4ad0c417623ad38ab77f9c17594`).
 
+## El escaparate: seis archivos, un comando
+
+`examples/paquete-de-auditoria/` es una cápsula de auditoría completa: un sujeto en tres
+versiones, un recibo `/2` firmado con Ed25519 que ata las tres, y dos superficies retiradas cuya
+exclusión y **motivo** viajan dentro de la carga firmada. El comprador no instala este repositorio,
+ni `pip`, ni ninguna dependencia: se lleva seis archivos —el verificador y las cinco piezas del
+paquete— y ejecuta una línea.
+
+```
+cp examples/verificar_recibo_externo.py examples/paquete-de-auditoria/recibo.* \
+   examples/paquete-de-auditoria/regla-*.txt /tmp/auditor/
+cd /tmp/auditor
+env -i PATH="$PATH" python3 -B verificar_recibo_externo.py \
+    --recibo recibo.json --firma recibo.firma --clave recibo.pub \
+    --regla regla-A-B.txt --regla regla-B-C.txt
+```
+
+```
+firma | valida | clave d75a980182b1 | 2303 bytes firmados
+regla | A->B | ata la transformacion a 118d6e090c3d
+tramo | A->B | intacta | 2 filas | 1cf813700b96
+regla | B->C | ata la transformacion a ed3bc3aaed41
+tramo | B->C | intacta | 3 filas | 5434c3b13584
+veredicto | intacta | recalculado sobre 2 tramos | sostiene si
+alcance | el recibo declara 1 ruta(s) y 1 prefijo(s) excluidos
+alcance | motivos | 2 de 2 exclusiones justificadas | se atribuye, no se mide
+alcance | ruta | informe-interno.txt | ausente | motivo: informe interno, no se entrega
+alcance | prefijo | borradores/ | ausente | motivo: borradores sin publicar
+limite | el verificador comprueba que las paginas encadenadas son las mismas; no que B hiciera su trabajo
+limite | la regla ata 2 tramo(s) a un artefacto declarado fuera; no prueba que B aplicara esa regla
+limite | la firma dice quien emitio estos bytes; no que el emisor dijera la verdad ni que la cadena mida lo que afirma medir
+-> cierra                                                    # RC 0
+```
+
+**Un byte de más y no cierra.** Cambiar un carácter del motivo de una exclusión en el `recibo.json`
+ya firmado da `firma | REFUTA` y RC 1; cambiar un dígito de un digest de tramo da además
+`tramo | divergente` y `veredicto | alterado`. Las dos lecturas son distintas a propósito: **el
+veredicto mide continuidad de bytes; la firma mide autoría.** Un motivo editado deja la continuidad
+intacta y la autoría rota, así que `veredicto | intacta` no se lee nunca solo.
+
+**La cápsula no envejece.** `python3 -B examples/paquete-de-auditoria/reemitir.py` reconstruye las
+cinco piezas derivadas con los mismos bytes —el recibo no lleva reloj, las filas van en orden
+canónico y Ed25519 es determinista (RFC 8032 §5.1.6)— y `tests/test_paquete.py` compara byte a byte
+contra lo commiteado. Un ejemplo que solo se mira envejece; este se ejecuta.
+
+**Y hay un hallazgo real, no de entrenamiento.** `examples/hallazgo-real/` sella una medición del ODB
+de este mismo repositorio en `cd98c92` con `git-complement-audit 1.6.0` y las tres capas leídas:
+`594 = 107 + 487 + 0` (cierre exacto, cero blobs sin cubrir), **461 blobs fuera de `HEAD` leídos uno
+por uno y cero con forma de secreto**, y **26** objetos que ningún `ref` alcanza, particionados
+`24 + 0 + 2`. Es un recibo de **un solo tramo** a propósito: el caso donde el veredicto podía
+imprimirse `intacta` junto a `firma | REFUTA`.
+
+Los límites de cada paquete —qué no prueba la firma, qué no sobrevive a un `git clone`, qué caduca
+con el tiempo— están escritos al pie de
+[`examples/paquete-de-auditoria/LEEME.md`](examples/paquete-de-auditoria/LEEME.md) y
+[`examples/hallazgo-real/LEEME.md`](examples/hallazgo-real/LEEME.md).
+
 ## Las 17 piezas
 
 ```
@@ -47,7 +104,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 369 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 373 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos

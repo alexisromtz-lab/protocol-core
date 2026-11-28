@@ -39,7 +39,7 @@
     },
     {
       "ruta": "tests/test_paquete.py",
-      "sha256": "66c4f8695b4975d2c69b4b91ba05ab586617b2f434d66d5376d3ca3e87ce6e48"
+      "sha256": "d2d69ab744a90fb266bcdd8384f7080adf23127a118012ae96bd3a590dcdb964"
     },
     {
       "ruta": "tests/test_portador.py",
@@ -63,7 +63,7 @@
     },
     {
       "ruta": "tests/test_version.py",
-      "sha256": "73a1195c2121d73bbf84306e38610695c506f81d552da4b01b20264c3491ab8a"
+      "sha256": "ced69f796817cc08e77a0f35ba53176b8db66b645b4d5277ad2f5353e0eef1dd"
     }
   ],
   "codigo": [
@@ -134,7 +134,7 @@
   },
   "salida": {
     "ruta": "examples/veredicto-suite.txt",
-    "sha256": "c6173f915709a7fe12ec52b26105a9f1fbc34166f968cfa67b656da38a1def3b"
+    "sha256": "c00df73092c784afa3840eff05548e0a5c3b01fa7ca03876ec8c73100cb7908d"
   },
   "veredicto": "conforme",
   "h_prev": null
