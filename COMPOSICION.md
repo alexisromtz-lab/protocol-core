@@ -457,6 +457,19 @@ digests que el auditor recalcula. **El emisor no cambia**: una cadena es el
 mismo pliegue emitido salto a salto, y el nodo compartido es el mismo archivo,
 así que su digest coincide por construcción.
 
+**El punto ciego de la frontera, acotado en vez de confesado.** El enlace se
+decide sobre **nombre y bytes**, y las dos condiciones acotan lo que se le
+escapa. Renombrar no lava: un eslabón que se declara `B → C` pero arranca en la
+página de `C` sigue saliendo `ROTA`, porque los digests recalculados discrepan
+aunque la etiqueta encaje (P-119a). Y los nombres que discrepan se publican
+`NO ENLAZA` aunque la página sea la misma (P-119b, primera mitad). Queda sin
+medir un solo caso: **la misma página y el mismo nombre**. Ahí los dos nodos
+son el mismo objeto, y el único testigo del nombre es el emisor; ninguna
+medición sobre bytes puede sostener una distinción que no existe en los bytes.
+La línea `limite` de cada corrida lo imprime, y el par P-119a/b es lo que impide
+que el límite se lea como una excusa: el instrumento refuta todo lo que cambió
+y publica, con nombre y caso, lo único que no puede refutar.
+
 Las guardas de entrada gastan RC 2, que es «no me pediste una cadena»: menos de
 dos eslabones; reglas cuyo número no es el total de saltos de todos los
 eslabones; `--clave`/`--firma` sin pareja o con longitud distinta al número de
@@ -581,3 +594,5 @@ son preguntas de un recibo suelto y en cadena se contestan eslabón a eslabón
 | un enlace sin página se declara `sin medir` y gasta RC 3 | P-118d |
 | una cadena exige dos eslabones y una regla por salto (RC 2) | P-118e |
 | la cadena pliega lo concluido y no lo declarado | P-118f |
+| renombrar un eslabón no lava el salto que cambió bytes (`ROTA`) | P-119a |
+| el punto ciego es página y nombre a la vez: lo demás se refuta | P-119b |
