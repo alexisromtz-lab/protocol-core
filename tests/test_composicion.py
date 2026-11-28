@@ -604,7 +604,7 @@ class TestPreguntaNegativaDelTercero(_unittest.TestCase):
         recibo = modulo._demo()
         recibo["tramos"][0]["testigos"] = []
         recibo["tramos"][0]["pagina_destino"][0]["motivo"] = "redactada"
-        codigo, lineas = modulo.verificar(recibo, None, None, prefijo="node_modules/")
+        codigo, lineas, _ = modulo.verificar(recibo, None, None, prefijo="node_modules/")
         self.assertEqual(codigo, 3)
         self.assertIn("prefijo | node_modules/ | no_medida", "\n".join(lineas))
 
@@ -1296,3 +1296,281 @@ class TestMotivoAtribuido(_unittest.TestCase):
                     self.assertEqual(codigo, 2, salida)
                     self.assertIn(esperado, salida)
                     self.assertFalse(_os.path.exists(_os.path.join(directorio, "recibo.json")))
+
+
+class TestVeredictoMonotono(_unittest.TestCase):
+    """P-117 · la etiqueta la dicta la medicion, no la declaracion del recibo.
+
+    QUE MIDE. Que un recibo que discrepa de si mismo no pueda imprimir
+    `veredicto | intacta` y `sostiene si` tres lineas despues de haber dicho que
+    un digest no cuadra. Con un solo tramo no hay frontera interior que arrastre
+    el estado, de modo que el falso verde no era un caso raro: era el caso
+    normal del recibo de un tramo, que es la entrega minima de una cadena. El
+    invariante es monotono —si el recibo se degrada, la etiqueta se degrada con
+    el— y vale para 1 tramo y para k sin dos reglas distintas.
+    """
+
+    def _recibo(self, directorio: str, *mutaciones: object) -> str:
+        especificacion = _importlib_util.spec_from_file_location("_externo", _EXTERNO)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)  # type: ignore[union-attr]
+        recibo = modulo._demo()
+        for mutacion in mutaciones:
+            mutacion(recibo)  # type: ignore[operator]
+        ruta = _os.path.join(directorio, "un-tramo.json")
+        with _io.open(ruta, "w", encoding="utf-8") as flujo:
+            _json.dump(recibo, flujo)
+        return ruta
+
+    def test_p117a_un_tramo_intacto_conserva_su_etiqueta(self) -> None:
+        """El invariante no puede pagarse degradando lo que si se midio."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            codigo, salida = _verificador("--recibo", self._recibo(directorio))
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("tramo | A->B | intacta |", salida)
+            self.assertIn("veredicto | intacta | recalculado sobre 1 tramos | sostiene si", salida)
+
+    def test_p117b_un_destino_alterado_no_deja_la_etiqueta_en_intacta(self) -> None:
+        """El falso verde medido: un byte del destino y el acto decia `sostiene si`."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            ruta = self._recibo(
+                directorio,
+                lambda recibo: recibo["tramos"][0].__setitem__("digest_destino", "0" * 64),
+            )
+            codigo, salida = _verificador("--recibo", ruta)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("digest de destino alterado", salida)
+            self.assertIn("tramo | A->B | divergente |", salida)
+            self.assertIn("veredicto | alterado | declarado intacta | recalculado divergente", salida)
+            self.assertNotIn("veredicto | intacta", salida)
+            self.assertIn("-> no cierra", salida)
+
+    def test_p117c_un_origen_alterado_degrada_igual_que_un_destino(self) -> None:
+        """Las dos puntas del tramo son la misma pregunta y no pueden tener dos suertes."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            ruta = self._recibo(
+                directorio,
+                lambda recibo: recibo["tramos"][0].__setitem__("digest_origen", "1" * 64),
+            )
+            codigo, salida = _verificador("--recibo", ruta)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("digest de origen alterado", salida)
+            self.assertIn("tramo | A->B | divergente |", salida)
+            self.assertNotIn("veredicto | intacta", salida)
+
+    def test_p117d_el_agregado_se_toma_sobre_los_degradados(self) -> None:
+        """Dos tramos: el maximo de los declarados tapaba al que la medicion degradaba."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            pagina = _pagina("cita-09.tsv", "cita-10.tsv", "cita-11.tsv")
+            compuesto = componer(
+                _salto("A", "B", pagina),
+                _salto("B", "C", pagina, veredicto=_V.REUBICADA),
+            )
+            datos = a_dict(compuesto)
+            datos["tramos"][1]["digest_destino"] = "0" * 64
+            ruta = _os.path.join(directorio, "dos-tramos.json")
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                _json.dump(datos, flujo)
+            codigo, salida = _verificador("--recibo", ruta)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("tramo | A->B | intacta |", salida)
+            self.assertIn("tramo | B->C | divergente |", salida)
+            self.assertIn("veredicto | alterado |", salida)
+            self.assertNotIn("veredicto | reubicada", salida)
+
+
+class TestCadenaDeRecibos(_unittest.TestCase):
+    """P-118 · componer es asociativo a n saltos; auditar una cadena, tambien.
+
+    QUE MIDE. Que `R1.destino == R2.origen` se pueda preguntar con un comando y
+    que la respuesta se mida sobre los digests **recalculados** de las dos
+    paginas. Comparar los declarados seria comparar dos afirmaciones que el
+    firmante escribe en los dos archivos que el mismo entrega: la version debil
+    de lo que ya se puede recalcular. Cada eslabon se audita entero por
+    separado —regla, firma, testigos, alcance— y la cadena no hereda veredictos:
+    un eslabon intacto no absuelve al anterior.
+
+    QUE NO MIDE. Que las entregas ocurrieran, ni que no falte una intermedia si
+    el emisor nombra los nodos de modo que encajen. Se publica, no se calla.
+    """
+
+    _agendas = TestEmisorDeRecibo._agendas
+
+    def _eslabon(
+        self, directorio: str, tramo: str, paginas: str, regla: str, salida: str, *extra: str
+    ) -> Tuple[int, str]:
+        return _acto(
+            _EMISOR,
+            "--tramo", tramo,
+            "--paginas", paginas,
+            "--regla", regla,
+            *extra,
+            "--salida", salida,
+            cwd=directorio,
+            limpio=True,
+        )
+
+    def _dos_eslabones(self, directorio: str, *extra: str) -> None:
+        """`A -> B` y `B -> C` emitidos por separado, compartiendo la pagina de `B`."""
+
+        codigo, salida = self._eslabon(
+            directorio, "A=B", "agenda-A.txt,agenda-B.txt", "regla-AB.txt", "r1.json", *extra
+        )
+        self.assertEqual(codigo, 0, salida)
+        codigo, salida = self._eslabon(
+            directorio, "B=C", "agenda-B.txt,agenda-C.txt", "regla-BC.txt", "r2.json", *extra
+        )
+        self.assertEqual(codigo, 0, salida)
+
+    def _cadena(self, directorio: str, *extra: str) -> Tuple[int, str]:
+        return _acto(
+            _EXTERNO, "--cadena", "r1.json,r2.json", *extra, cwd=directorio, limpio=True
+        )
+
+    def _semilla(self, directorio: str) -> str:
+        with _io.open(_os.path.join(directorio, "semilla.txt"), "w", encoding="utf-8") as flujo:
+            flujo.write(_SEMILLA + "\n")
+        return "semilla.txt"
+
+    def _mutar(self, directorio: str, nombre: str, mutacion: object) -> None:
+        ruta = _os.path.join(directorio, nombre)
+        with _io.open(ruta, encoding="utf-8") as flujo:
+            datos = _json.load(flujo)
+        mutacion(datos)  # type: ignore[operator]
+        with _io.open(ruta, "w", encoding="utf-8") as flujo:
+            _json.dump(datos, flujo)
+
+    def test_p118a_dos_entregas_que_comparten_nodo_cierran_bajo_env_i(self) -> None:
+        """Un comando, dos eslabones auditados enteros y un enlace medido."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones(directorio, "--semilla", self._semilla(directorio))
+            codigo, salida = self._cadena(
+                directorio,
+                "--regla", "regla-AB.txt", "--regla", "regla-BC.txt",
+                "--clave", "r1.pub,r2.pub", "--firma", "r1.firma,r2.firma",
+            )
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("eslabon | 1 de 2 | A -> B | 1 tramo(s) | cierra", salida)
+            self.assertIn("eslabon | 2 de 2 | B -> C | 1 tramo(s) | cierra", salida)
+            self.assertEqual(salida.count("firma | valida"), 2, salida)
+            self.assertIn("frontera de cadena | continua | B |", salida)
+            self.assertIn(
+                "cadena | 2 eslabones | 1 enlace(s) | 0 sin medir | veredicto intacta | sostiene si",
+                salida,
+            )
+            self.assertIn(
+                "limite | la cadena mide que el nodo compartido trae los mismos bytes", salida
+            )
+            self.assertIn("-> cierra", salida)
+
+    def test_p118b_dos_eslabones_coherentes_que_no_enlazan_no_cierran(self) -> None:
+        """Cada recibo se sostiene solo; lo que miente es el enlace entre los dos."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones(directorio)
+
+            def ajena(datos: Dict[str, object]) -> None:
+                ruta = "cita-99.tsv"
+                filas = [{"ruta": ruta, "digest": _hashlib.sha256(ruta.encode()).hexdigest(), "motivo": ""}]
+                tramo = datos["tramos"][0]  # type: ignore[index]
+                tramo["pagina_origen"] = filas
+                tramo["digest_origen"] = _hashlib.sha256(
+                    ("%s  %s\n" % (filas[0]["digest"], ruta)).encode("utf-8")
+                ).hexdigest()
+
+            self._mutar(directorio, "r2.json", ajena)
+            codigo, salida = self._cadena(
+                directorio, "--regla", "regla-AB.txt", "--regla", "regla-BC.txt"
+            )
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("eslabon | 1 de 2 | A -> B | 1 tramo(s) | cierra", salida)
+            self.assertIn("eslabon | 2 de 2 | B -> C | 1 tramo(s) | cierra", salida)
+            self.assertIn("frontera de cadena | ROTA | B |", salida)
+            self.assertIn("veredicto frontera_rota | sostiene no", salida)
+
+    def test_p118f_la_cadena_pliega_lo_concluido_y_no_lo_declarado(self) -> None:
+        """La etiqueta escrita a mano no puede ablandar el agregado de la cadena.
+
+        El eslabon 2 se declara `intercambiada` y la medicion lo concluye
+        `intacta`: plegar los declarados devolveria la etiqueta del firmante —la
+        que el propio recibo acaba de desmentir— y la cadena publicaria un
+        veredicto que nadie midio.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones(directorio)
+            self._mutar(
+                directorio,
+                "r2.json",
+                lambda datos: datos.__setitem__("veredicto", "intercambiada"),
+            )
+            codigo, salida = self._cadena(
+                directorio, "--regla", "regla-AB.txt", "--regla", "regla-BC.txt"
+            )
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "veredicto | alterado | declarado intercambiada | recalculado intacta", salida
+            )
+            self.assertIn(
+                "cadena | 2 eslabones | 1 enlace(s) | 0 sin medir | veredicto divergente | sostiene no",
+                salida,
+            )
+            self.assertNotIn("veredicto intercambiada", salida)
+
+    def test_p118c_una_entrega_omitida_no_enlaza(self) -> None:
+        """`A->B` seguido de `C->D`: los dos cierran y no son la misma cadena."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones(directorio)
+            self._mutar(
+                directorio,
+                "r2.json",
+                lambda datos: datos["tramos"][0].__setitem__("origen", "Z"),
+            )
+            codigo, salida = self._cadena(
+                directorio, "--regla", "regla-AB.txt", "--regla", "regla-BC.txt"
+            )
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("frontera de cadena | NO ENLAZA | el eslabon 1 acaba en B y el 2 empieza en Z", salida)
+            self.assertIn("veredicto frontera_rota | sostiene no", salida)
+
+    def test_p118d_un_enlace_al_que_le_falta_una_pagina_no_se_mide(self) -> None:
+        """No poder medir el enlace no es haberlo refutado: gasta su propio numero."""
+
+        especificacion = _importlib_util.spec_from_file_location("_externo", _EXTERNO)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)  # type: ignore[union-attr]
+        uno = modulo._demo()
+        dos = modulo._demo()
+        dos["tramos"][0]["origen"] = "B"
+        del dos["tramos"][0]["pagina_origen"]
+        del dos["tramos"][0]["digest_origen"]
+        codigo, lineas = modulo.verificar_cadena([uno, dos], (), [None, None], [None, None])
+        self.assertEqual(codigo, 3, "\n".join(lineas))
+        self.assertIn("frontera de cadena | sin medir | B", "\n".join(lineas))
+        self.assertIn("cadena | 2 eslabones | 1 enlace(s) | 1 sin medir | veredicto no_medida", "\n".join(lineas))
+        self.assertIn("limite | cadena sin firmas | la continuidad se midio; la autoria no", "\n".join(lineas))
+
+    def test_p118e_una_cadena_se_audita_con_una_regla_por_salto(self) -> None:
+        """Dos guardas de entrada: menos de dos eslabones no es una cadena, y las reglas cuadran."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones(directorio)
+            codigo, salida = _acto(
+                _EXTERNO, "--cadena", "r1.json", cwd=directorio, limpio=True
+            )
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("una cadena son al menos dos recibos y se traen 1", salida)
+            codigo, salida = self._cadena(directorio, "--regla", "regla-AB.txt")
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("se aportaron 1 reglas para 2 tramos en 2 eslabones", salida)
