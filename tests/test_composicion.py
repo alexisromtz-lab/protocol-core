@@ -905,3 +905,203 @@ class TestEmisorDeRecibo(_unittest.TestCase):
             self.assertIn("solo se firma un recibo recibo-de-composicion/2", salida)
             self.assertIn("firma | no se firmo", salida)
             self.assertFalse(_os.path.exists(_os.path.join(directorio, "uno.pub")))
+
+
+class TestAlcanceFirmado(_unittest.TestCase):
+    """P-115 · el alcance viaja dentro: el tercero contesta lo que el emisor declaro.
+
+    QUE MIDE. Que las exclusiones dejen de ser una pregunta que el cliente puede
+    olvidar y pasen a ser un bloque `alcance` dentro de la carga firmada, que el
+    auditor contesta **entero** en el mismo acto. Lo que autentica el bloque no
+    es un digest del bloque —un numero derivado de la lista no puede
+    contradecirla— sino la firma sobre el canon, que ya cubre hasta las llaves
+    que el verificador no conoce: medido, quitar o tocar el bloque rompe la
+    firma. P-115e mide lo contrario, que el pasado no se rompa.
+    """
+
+    _agendas = TestEmisorDeRecibo._agendas
+
+    def _emitir(self, directorio: str, *extra: str, salida: str = "recibo.json") -> Tuple[int, str]:
+        return _acto(
+            _EMISOR,
+            "--tramo", "A=B", "--paginas", "agenda-A.txt,agenda-B.txt",
+            "--tramo", "B=C", "--paginas", "agenda-B.txt,agenda-C.txt",
+            "--regla", "regla-AB.txt", "--regla", "regla-BC.txt",
+            *extra,
+            "--salida", salida,
+            cwd=directorio,
+            limpio=True,
+        )
+
+    _AUDITA = (
+        "--recibo", "recibo.json",
+        "--regla", "regla-AB.txt", "--regla", "regla-BC.txt",
+        "--clave", "recibo.pub", "--firma", "recibo.firma",
+    )
+
+    def test_p115a_el_alcance_declarado_se_firma_y_el_tercero_lo_contesta(self) -> None:
+        """Un bloque firmado, tres preguntas y un solo comando para el tercero."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(
+                directorio,
+                "--excluir-ruta", "cita-99.tsv",
+                "--excluir-prefijo", "node_modules/",
+                "--semilla", self._semilla(directorio),
+            )
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn(
+                "alcance | el recibo declara 1 ruta(s) y 1 prefijo(s) excluidos | medidos contra la pagina final",
+                salida,
+            )
+            self.assertIn("alcance | ruta | cita-99.tsv | ausente", salida)
+            self.assertIn("alcance | prefijo | node_modules/ | ausente", salida)
+            with _io.open(_os.path.join(directorio, "recibo.json"), encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            self.assertEqual(
+                datos["alcance"],
+                {"rutas_excluidas": ["cita-99.tsv"], "prefijos_excluidos": ["node_modules/"]},
+            )
+            veredicto, salida = _acto(_EXTERNO, *self._AUDITA, cwd=directorio, limpio=True)
+            self.assertEqual(veredicto, 0, salida)
+            self.assertIn("alcance | el recibo declara 1 ruta(s) y 1 prefijo(s) excluidos", salida)
+            self.assertIn("alcance | ruta | cita-99.tsv | ausente", salida)
+            self.assertIn("alcance | prefijo | node_modules/ | ausente", salida)
+
+    def _semilla(self, directorio: str) -> str:
+        with _io.open(_os.path.join(directorio, "semilla.txt"), "w", encoding="utf-8") as flujo:
+            flujo.write(_SEMILLA + "\n")
+        return "semilla.txt"
+
+    def test_p115b_una_exclusion_que_no_se_sostiene_no_sale_en_cero(self) -> None:
+        """`cita-12.tsv` viaja en la pagina final: declararla excluida es un fallo, no un informe.
+
+        El emisor emite igual —el hallazgo viaja dentro del archivo, como una
+        frontera rota— y el tercero lo refuta sin que haya que avisarle.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(
+                directorio, "--excluir-ruta", "cita-12.tsv", "--excluir-prefijo", "cita-1"
+            )
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "alcance | ruta | cita-12.tsv | presente | la pagina final declara la ruta: la exclusion no se sostiene",
+                salida,
+            )
+            self.assertIn(
+                "alcance | prefijo | cita-1 | presente | cita-11.tsv cuelga del prefijo: la exclusion no se sostiene",
+                salida,
+            )
+            veredicto, salida = _acto(
+                _EXTERNO, "--recibo", "recibo.json",
+                "--regla", "regla-AB.txt", "--regla", "regla-BC.txt",
+                cwd=directorio, limpio=True,
+            )
+            self.assertEqual(veredicto, 1, salida)
+            self.assertIn("alcance | ruta | cita-12.tsv | presente", salida)
+            self.assertIn("alcance | prefijo | cita-1 | presente | cita-11.tsv cuelga del prefijo", salida)
+            self.assertIn("-> no cierra", salida)
+
+    def test_p115c_el_alcance_es_un_conjunto_no_una_lista(self) -> None:
+        """Mismo conjunto, mismo orden de tecleo distinto: los mismos bytes y la misma firma."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            semilla = self._semilla(directorio)
+            primero, salida = self._emitir(
+                directorio,
+                "--excluir-ruta", "cita-99.tsv", "--excluir-ruta", "cita-98.tsv",
+                "--excluir-prefijo", "node_modules/",
+                "--semilla", semilla, salida="uno.json",
+            )
+            self.assertEqual(primero, 0, salida)
+            segundo, salida = self._emitir(
+                directorio,
+                "--excluir-prefijo", "node_modules/",
+                "--excluir-ruta", "cita-98.tsv", "--excluir-ruta", "cita-98.tsv",
+                "--excluir-ruta", "cita-99.tsv",
+                "--semilla", semilla, salida="dos.json",
+            )
+            self.assertEqual(segundo, 0, salida)
+            for sufijo in ("json", "firma"):
+                with self.subTest(sufijo=sufijo):
+                    with _io.open(_os.path.join(directorio, "uno." + sufijo), "rb") as flujo:
+                        uno = flujo.read()
+                    with _io.open(_os.path.join(directorio, "dos." + sufijo), "rb") as flujo:
+                        dos = flujo.read()
+                    self.assertEqual(uno, dos)
+
+    def test_p115d_un_byte_en_el_alcance_rompe_la_firma(self) -> None:
+        """El bloque esta dentro de la carga firmada: tocarlo no es un matiz, es una refutacion."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(
+                directorio,
+                "--excluir-ruta", "cita-99.tsv", "--excluir-prefijo", "node_modules/",
+                "--semilla", self._semilla(directorio),
+            )
+            self.assertEqual(codigo, 0, salida)
+            ruta = _os.path.join(directorio, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            datos["alcance"]["prefijos_excluidos"] = ["node_modulez/"]
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                _json.dump(datos, flujo, ensure_ascii=False, indent=2, sort_keys=True)
+                flujo.write("\n")
+            veredicto, salida = _acto(_EXTERNO, *self._AUDITA, cwd=directorio, limpio=True)
+            self.assertEqual(veredicto, 1, salida)
+            self.assertIn("firma | REFUTA", salida)
+
+    def test_p115e_el_pasado_no_se_rompe_ni_se_le_exige_lo_que_no_prometio(self) -> None:
+        """Un `/2` sin bloque de alcance sigue cerrando, y no imprime una linea que no midio."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(directorio, "--semilla", self._semilla(directorio))
+            self.assertEqual(codigo, 0, salida)
+            self.assertNotIn("alcance |", salida)
+            with _io.open(_os.path.join(directorio, "recibo.json"), encoding="utf-8") as flujo:
+                self.assertNotIn("alcance", _json.load(flujo))
+            veredicto, salida = _acto(_EXTERNO, *self._AUDITA, cwd=directorio, limpio=True)
+            self.assertEqual(veredicto, 0, salida)
+            self.assertNotIn("alcance |", salida)
+
+    def test_p115f_una_pagina_con_huecos_declara_no_medida(self) -> None:
+        """Ni cero ni uno: una exclusion que no se pudo medir gasta el 3, igual que la pregunta suelta."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            with _io.open(_os.path.join(directorio, "agenda-R.txt"), "w", encoding="utf-8") as flujo:
+                for ruta in ("<redactada>", "cita-11.tsv", "cita-12.tsv"):
+                    flujo.write("%s  %s\n" % (_hashlib.sha256(ruta.encode()).hexdigest(), ruta))
+            codigo, salida = _acto(
+                _EMISOR,
+                "--tramo", "A=B", "--paginas", "agenda-A.txt,agenda-B.txt",
+                "--tramo", "B=C", "--paginas", "agenda-B.txt,agenda-R.txt",
+                "--excluir-ruta", "cita-99.tsv",
+                "--salida", "hueco.json",
+                cwd=directorio, limpio=True,
+            )
+            self.assertEqual(codigo, 3, salida)
+            self.assertIn("alcance | ruta | cita-99.tsv | no_medida", salida)
+            veredicto, salida = _acto(
+                _EXTERNO, "--recibo", "hueco.json", cwd=directorio, limpio=True
+            )
+            self.assertEqual(veredicto, 3, salida)
+            self.assertIn("alcance | ruta | cita-99.tsv | no_medida | huecos:", salida)
+
+    def test_p115g_una_llave_que_nadie_mide_se_acusa(self) -> None:
+        """`alcance` con una llave desconocida no se ignora: se acusa con RC 2."""
+
+        especificacion = _importlib_util.spec_from_file_location("_externo", _EXTERNO)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)  # type: ignore[union-attr]
+        recibo = modulo._demo()
+        recibo["alcance"] = {"rutas_excluidas": [], "vencimientos": []}
+        with self.assertRaises(modulo.EntradaInvalida) as caso:
+            modulo.verificar(recibo, None, None)
+        self.assertIn("llaves que nadie mide: vencimientos", str(caso.exception))

@@ -310,6 +310,44 @@ modo que una compuerta de CI construida sobre esa línea fallaba abierta en el
 la escalera de `UBICACION.md` §6.2: no poder medir no es haber refutado, y
 gastar el mismo número en dos estados distintos obliga al cliente a adivinar.
 
+### El alcance viaja dentro: la exclusión deja de ser una pregunta que se olvida
+
+**Una pregunta pasada por CLI vive en la línea de órdenes de quien la escribe.**
+Si el cliente no la pasa, el verde no dice «no hay nada excluido»: dice «nadie
+preguntó», y las dos frases se leen igual en el registro. El emisor escribe, con
+`--excluir-ruta` y `--excluir-prefijo`, un bloque `alcance` **dentro** de la carga
+firmada; el auditor lo contesta **entero** —todas las preguntas declaradas, sobre
+la página final— sin que nadie las repita.
+
+```bash
+python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt \
+    --regla R-AB.txt --excluir-ruta cita-99.tsv --excluir-prefijo node_modules/ \
+    --semilla semilla.hex --salida R.json
+python3 -B examples/verificar_recibo_externo.py --recibo R.json --regla R-AB.txt \
+    --clave R.pub --firma R.firma      # autoria + alcance + hallazgos, en un acto
+```
+
+**Lo que autentica el bloque no es un digest del bloque.** `sha256_alcance` sería
+un número derivado de la lista que nunca puede contradecirla —la misma
+autorreferencia que se rechazó para `sha256_entrada`—; lo que lo autentica es la
+firma Ed25519 sobre el canon entero, que ya cubre **hasta las llaves que el
+verificador no conoce**. Medido el 2026-11-27: inyectar o alterar el bloque en un
+recibo firmado devuelve `firma | REFUTA` (RC 1) sin que ninguna otra comprobación
+lo note.
+
+**La lista se lee como conjunto.** El bloque se deduplica y se ordena por bytes
+antes de firmarse, de modo que los mismos elementos producen los mismos bytes y
+la misma firma con independencia del orden en que se teclearon (P-115c). Al
+auditar se lee igual: una lista desordenada o repetida no se rechaza, se
+resuelve; el veredicto no depende de la representación.
+
+**El pasado no se rompe.** Un recibo `/2` anterior al bloque no lo declara y
+cierra igual (P-115e): no se le exige lo que no prometió. Una llave ajena dentro
+de `alcance` **no se ignora** —una marca declarada que nadie mide es una
+afirmación sin lector— y sale con RC 2. Una página final con huecos devuelve
+`3`, el mismo `NO_MEDIDO` de la pregunta suelta, y el emisor lo devuelve también
+en vez de salir en cero sobre algo que no midió (P-115f).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -342,7 +380,15 @@ gastar el mismo número en dos estados distintos obliga al cliente a adivinar.
    la secuencia, y el testigo de prefijo se responde hoy sobre la **página final**
    del recibo, no contra una raíz y `n` hojas. Es construible —la
    consecutividad de dos índices ya codifica la adyacencia— y no está hecho: se
-   publica como techo medido, no como cero.
+   publica como techo medido, no como cero. El bloque `alcance` (§6) traslada la
+   pregunta **dentro** de la carga firmada, de modo que ya no se puede olvidar;
+   no la abarata: sigue costando O(página) y sigue sin ser una prueba Merkle.
+7. **El alcance declarado no se rellena solo.** El bloque cubre lo que el emisor
+   declaró excluido; no prueba que esas sean **todas** las exclusiones del
+   trabajo, ni que la lista la acordara el cliente. Una exclusión que nadie
+   declara no viaja firmada, y omitirla no rompe nada. El auditor contesta lo
+   declarado y publica cuántas preguntas declaró el recibo: leer ese número como
+   el universo es el falso verde que queda.
 
 ## 8. Falsadores
 
@@ -392,3 +438,10 @@ gastar el mismo número en dos estados distintos obliga al cliente a adivinar.
 | el prefijo que cuelga no cierra y el que no, sí | P-114g |
 | el acto y el núcleo contestan lo mismo sobre seis prefijos | P-114h |
 | no se pudo medir es `3`, y no `1` ni `0` | P-114i |
+| el alcance declarado se firma y el tercero lo contesta entero | P-115a |
+| una exclusión que no se sostiene no sale en cero | P-115b |
+| el alcance es un conjunto: mismos bytes y misma firma | P-115c |
+| un byte en el alcance rompe la firma | P-115d |
+| el pasado sin bloque de alcance sigue cerrando | P-115e |
+| una página con huecos declara `no_medida`, no verde | P-115f |
+| una llave de alcance que nadie mide se acusa | P-115g |
