@@ -66,9 +66,44 @@ por uno y cero con forma de secreto**, y **26** objetos que ningún `ref` alcanz
 `24 + 0 + 2`. Es un recibo de **un solo tramo** a propósito: el caso donde el veredicto podía
 imprimirse `intacta` junto a `firma | REFUTA`.
 
+## La cadena: dos actos separados que componen
+
+Una auditoría recurrente no es un recibo más largo: son dos actos **separados** que tienen que
+encajar. `examples/cadena-asociativa/` trae dos recibos ya emitidos y firmados por separado —`R1`
+cubre `A -> B`, `R2` cubre `B -> C`— y un comando que además **mide el nodo donde se tocan**:
+
+```
+env -i PATH="$PATH" python3 -B verificar_recibo_externo.py \
+    --cadena R1.json,R2.json --clave R1.pub,R2.pub --firma R1.firma,R2.firma \
+    --regla regla-A-B.txt --regla regla-B-C.txt
+```
+
+```
+eslabon | 1 de 2 | A -> B | 1 tramo(s) | cierra
+  firma | valida | clave d75a980182b1 | 1205 bytes firmados
+  tramo | A->B | intacta | 2 filas | 1cf813700b96
+eslabon | 2 de 2 | B -> C | 1 tramo(s) | cierra
+  firma | valida | clave d75a980182b1 | 1076 bytes firmados
+  tramo | B->C | intacta | 3 filas | 5434c3b13584
+frontera de cadena | continua | B | 1cf813700b96
+cadena | 2 eslabones | 1 enlace(s) | 0 sin medir | veredicto intacta | sostiene si
+```
+
+(salida abreviada: aquí se omiten las líneas `regla` y `limite` de cada eslabón)
+
+**Por qué no es el mismo recibo con un tramo más.** Un eslabón de un tramo declara `frontera: None`
+porque no tiene empalmes interiores, así que el nodo donde dos recibos se tocan **no existe como
+campo de ningún recibo**: sólo puede recalcularse juntándolos. Y la asociatividad está medida, no
+afirmada: el tramo `A->B` de `R1` es el mismo objeto que el primer tramo del recibo único de al lado
+(mismo digest `1cf813700b96`), y `tests/test_cadena_asociativa.py` falla si dejan de coincidir.
+Saltarse un acto da `NO ENLAZA | el eslabon 1 acaba en B y el 2 empieza en A` y `veredicto
+frontera_rota` con RC 1; un byte en la firma del segundo eslabón da `divergente` y RC 1 **mientras el
+primero sigue cerrando**.
+
 Los límites de cada paquete —qué no prueba la firma, qué no sobrevive a un `git clone`, qué caduca
 con el tiempo— están escritos al pie de
-[`examples/paquete-de-auditoria/LEEME.md`](examples/paquete-de-auditoria/LEEME.md) y
+[`examples/paquete-de-auditoria/LEEME.md`](examples/paquete-de-auditoria/LEEME.md),
+[`examples/cadena-asociativa/LEEME.md`](examples/cadena-asociativa/LEEME.md) y
 [`examples/hallazgo-real/LEEME.md`](examples/hallazgo-real/LEEME.md).
 
 ## Las 17 piezas
@@ -104,7 +139,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 373 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 378 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -116,7 +151,8 @@ PYTHONPATH=src python3 -B -c "import protocol; print(protocol.__version__)"   # 
 python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt --regla REGLA.md --semilla S.hex --salida RUTA --excluir-prefijo node_modules/   # el emisor: pliega, declara el alcance y firma en un acto
 python3 -B examples/firmar_recibo.py --recibo RUTA --semilla ARCHIVO          # anillo 8: firma el /2 en RUTA.firma y RUTA.pub
 python3 -B examples/verificar_recibo_externo.py RUTA --clave RUTA.pub --firma RUTA.firma   # el auditor coteja firma y alcance declarado
-python3 -B examples/verificar_recibo_externo.py --cadena R1.json,R2.json --regla AB.md --regla BC.md   # la cadena de entregas: cada eslabon entero y el enlace medido
+python3 -B examples/verificar_recibo_externo.py --cadena R1.json,R2.json --clave R1.pub,R2.pub --firma R1.firma,R2.firma --regla AB.md --regla BC.md   # la cadena: cada eslabon entero, su autoria y el nodo compartido medido
+
 ```
 
 **Motor único: `unittest` de la biblioteca estándar.** Los 5 archivos de `tests/` hacen
