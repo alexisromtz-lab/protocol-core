@@ -43,7 +43,7 @@ import bisect
 import hashlib
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .types import ContratoViolado, RutaRelativa
 from .ubicacion import EntradaDeclarada, Manifiesto
@@ -323,14 +323,33 @@ def canonizar_prefijo(prefijo: str) -> str:
     return cuerpo + "/" if barra else cuerpo
 
 
-#: Las dos llaves del bloque de alcance. Se declaran aqui porque el bloque es un
-#: objeto del protocolo, no una convencion del acto que lo escribe.
-LLAVES_DEL_ALCANCE = ("rutas_excluidas", "prefijos_excluidos")
+#: Las llaves del bloque de alcance. Se declaran aqui porque el bloque es un
+#: objeto del protocolo, no una convencion del acto que lo escribe. `motivos` es
+#: opcional: sin el, el bloque es el de siempre y los recibos ya firmados siguen
+#: cerrando.
+LLAVES_DEL_ALCANCE = ("rutas_excluidas", "prefijos_excluidos", "motivos")
+
+
+def _canonizar_exclusion(valor: str) -> str:
+    """La forma canonica de un elemento del alcance sin saber de que lista es.
+
+    Ruta y prefijo se distinguen por la barra final —`canonizar_prefijo` la admite
+    y `canonizar` no—, asi que se intenta primero como ruta y despues como
+    prefijo. Dos formas de escribir lo mismo tienen que dar la misma llave, o el
+    motivo de `./node_modules/` no justificaria a `node_modules/`.
+    """
+
+    try:
+        return canonizar(valor)[0]
+    except ContratoViolado:
+        return canonizar_prefijo(valor)
 
 
 def canonizar_alcance(
-    rutas: Sequence[str] = (), prefijos: Sequence[str] = ()
-) -> Dict[str, List[str]]:
+    rutas: Sequence[str] = (),
+    prefijos: Sequence[str] = (),
+    motivos: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
     """El alcance como **conjunto**: sin repetidos y en el orden declarado del protocolo.
 
     «Nada bajo `node_modules/`» no es una fila, es un enunciado sobre un conjunto,
@@ -346,16 +365,50 @@ def canonizar_alcance(
     si mismo que `sha256_entrada` fue descartado por ser—. Lo que ata el alcance
     es la firma del recibo entero, que ya cubre hasta las llaves que el nucleo no
     conoce.
+
+    `motivos` —opcional— es una **funcion total** del conjunto de exclusiones a un
+    texto no vacio: ni una exclusion anonima ni un motivo huerfano. Lo que eso
+    mide es la forma, no el fondo. La firma no afirma que el motivo sea cierto;
+    afirma que quien firma no puede negar haberlo escrito. La diferencia importa:
+    una auditoria sin motivos deja agujeros que nadie reclama, y un motivo firmado
+    convierte cada agujero en una atribucion.
     """
 
     def ordenadas(valores: Sequence[str], canonizar_uno) -> List[str]:
         limpios = {canonizar_uno(valor) for valor in valores}
         return sorted(limpios, key=lambda valor: valor.encode("utf-8"))
 
-    return {
-        "rutas_excluidas": ordenadas(rutas, lambda ruta: canonizar(ruta)[0]),
-        "prefijos_excluidos": ordenadas(prefijos, canonizar_prefijo),
+    excluidas = ordenadas(rutas, lambda ruta: canonizar(ruta)[0])
+    prefijadas = ordenadas(prefijos, canonizar_prefijo)
+    bloque: Dict[str, Any] = {"rutas_excluidas": excluidas, "prefijos_excluidos": prefijadas}
+    if not motivos:
+        return bloque
+
+    universo = set(excluidas) | set(prefijadas)
+    justificadas: Dict[str, str] = {}
+    for declarada, texto in motivos.items():
+        clave = _canonizar_exclusion(declarada)
+        if clave not in universo:
+            raise ContratoViolado(
+                "el motivo justifica lo que no se excluyo: %s" % declarada, valor=declarada
+            )
+        if clave in justificadas:
+            raise ContratoViolado("dos motivos para la misma exclusion: %s" % clave, valor=declarada)
+        if not isinstance(texto, str) or texto.strip() == "":
+            raise ContratoViolado("el motivo de %s esta vacio" % clave, valor=texto)
+        justificadas[clave] = texto.strip()
+    anonimas = sorted(universo - set(justificadas), key=lambda valor: valor.encode("utf-8"))
+    if anonimas:
+        raise ContratoViolado(
+            "el alcance excluye sin motivo: %s | o se justifica el conjunto o no se declara"
+            % ", ".join(anonimas),
+            valor=anonimas[0],
+        )
+    bloque["motivos"] = {
+        clave: justificadas[clave]
+        for clave in sorted(justificadas, key=lambda valor: valor.encode("utf-8"))
     }
+    return bloque
 
 
 def consultar_prefijo(pagina: Pagina, prefijo: str) -> TestigoDePrefijo:

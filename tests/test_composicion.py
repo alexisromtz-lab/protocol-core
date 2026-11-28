@@ -1105,3 +1105,194 @@ class TestAlcanceFirmado(_unittest.TestCase):
         with self.assertRaises(modulo.EntradaInvalida) as caso:
             modulo.verificar(recibo, None, None)
         self.assertIn("llaves que nadie mide: vencimientos", str(caso.exception))
+
+
+class TestMotivoAtribuido(_unittest.TestCase):
+    """P-116 · el motivo de la exclusion: se firma, se atribuye, no se mide.
+
+    QUE MIDE. Que una exclusion deje de ser anonima. El bloque `alcance` admite
+    una tercera llave `motivos`, y cuando la admite tiene que ser **total** sobre
+    lo excluido —ni una exclusion sin motivo, ni un motivo sin sujeto—, porque
+    una lista de justificaciones a medias no es un `/2` antiguo: es un recibo
+    que finge haberse justificado. Lo que la firma compra aqui es
+    **imputacion**, no verdad: ata el texto a la clave que lo emitio, y por eso
+    P-116c mide lo contrario de una absolucion, que el motivo mas firme no
+    salva una exclusion que la pagina final desmiente.
+    """
+
+    _agendas = TestEmisorDeRecibo._agendas
+    _semilla = TestAlcanceFirmado._semilla
+    _AUDITA = TestAlcanceFirmado._AUDITA
+    _emitir = TestAlcanceFirmado._emitir
+
+    def test_p116a_el_motivo_se_firma_y_el_tercero_lo_atribuye(self) -> None:
+        """Dos exclusiones justificadas: el emisor las declara y el auditor las imputa."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(
+                directorio,
+                "--excluir-ruta", "cita-99.tsv", "--motivo", "fuera del contrato",
+                "--excluir-prefijo", "node_modules/", "--motivo", "no es entregable",
+                "--semilla", self._semilla(directorio),
+            )
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn(
+                "alcance | motivos | 2 de 2 exclusiones justificadas | el motivo se atribuye, no se mide",
+                salida,
+            )
+            with _io.open(_os.path.join(directorio, "recibo.json"), encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            self.assertEqual(
+                datos["alcance"]["motivos"],
+                {"cita-99.tsv": "fuera del contrato", "node_modules/": "no es entregable"},
+            )
+            veredicto, salida = _acto(_EXTERNO, *self._AUDITA, cwd=directorio, limpio=True)
+            self.assertEqual(veredicto, 0, salida)
+            self.assertIn("alcance | motivos | 2 de 2 exclusiones justificadas", salida)
+            self.assertIn("alcance | ruta | cita-99.tsv | ausente | motivo: fuera del contrato", salida)
+            self.assertIn("alcance | prefijo | node_modules/ | ausente | motivo: no es entregable", salida)
+
+    def test_p116b_un_byte_en_el_motivo_rompe_la_firma(self) -> None:
+        """El motivo no gasta digest propio: lo cubre la misma firma que el resto del canon."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(
+                directorio,
+                "--excluir-ruta", "cita-99.tsv", "--motivo", "fuera del contrato",
+                "--semilla", self._semilla(directorio),
+            )
+            self.assertEqual(codigo, 0, salida)
+            ruta = _os.path.join(directorio, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            datos["alcance"]["motivos"]["cita-99.tsv"] = "fuera del contrato."
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                _json.dump(datos, flujo, ensure_ascii=False, indent=2, sort_keys=True)
+                flujo.write("\n")
+            veredicto, salida = _acto(_EXTERNO, *self._AUDITA, cwd=directorio, limpio=True)
+            self.assertEqual(veredicto, 1, salida)
+            self.assertIn("firma | REFUTA", salida)
+
+    def test_p116c_el_motivo_no_salva_la_exclusion(self) -> None:
+        """`cita-12.tsv` viaja en la pagina final: el motivo se imprime y no absuelve."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(
+                directorio, "--excluir-ruta", "cita-12.tsv", "--motivo", "no la revisamos"
+            )
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "alcance | ruta | cita-12.tsv | presente | la pagina final declara la ruta: "
+                "la exclusion no se sostiene | motivo: no la revisamos",
+                salida,
+            )
+
+    def _con_alcance(self, directorio: str, alcance: Dict[str, object]) -> str:
+        """Un recibo valido con un alcance injertado: la forma se mide antes que la firma."""
+
+        especificacion = _importlib_util.spec_from_file_location("_externo", _EXTERNO)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)  # type: ignore[union-attr]
+        recibo = modulo._demo()
+        recibo["alcance"] = alcance
+        ruta = _os.path.join(directorio, "injerto.json")
+        with _io.open(ruta, "w", encoding="utf-8") as flujo:
+            _json.dump(recibo, flujo, ensure_ascii=False)
+        return ruta
+
+    def test_p116d_un_motivo_huerfano_se_acusa(self) -> None:
+        """Justificar lo que no se excluyo es una segunda lista de la verdad, y se acusa."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            ruta = self._con_alcance(
+                directorio,
+                {"rutas_excluidas": ["cita-99.tsv"], "motivos": {"cita-77.tsv": "inventado"}},
+            )
+            codigo, salida = _verificador("--recibo", ruta)
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("el alcance justifica lo que no excluye: cita-77.tsv", salida)
+
+    def test_p116e_una_exclusion_anonima_se_acusa(self) -> None:
+        """Con `motivos` declarado, media justificacion no es un `/2` antiguo: es un fraude formal."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            ruta = self._con_alcance(
+                directorio,
+                {
+                    "rutas_excluidas": ["cita-98.tsv", "cita-99.tsv"],
+                    "motivos": {"cita-99.tsv": "fuera del contrato"},
+                },
+            )
+            codigo, salida = _verificador("--recibo", ruta)
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("el alcance excluye sin motivo: cita-98.tsv", salida)
+
+    def test_p116f_el_motivo_es_un_mapa_y_no_una_lista(self) -> None:
+        """Mismo conjunto justificado, otro orden de tecleo: los mismos bytes y la misma firma."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            semilla = self._semilla(directorio)
+            primero, salida = self._emitir(
+                directorio,
+                "--excluir-ruta", "cita-99.tsv", "--motivo", "fuera del contrato",
+                "--excluir-prefijo", "node_modules/", "--motivo", "no es entregable",
+                "--semilla", semilla, salida="uno.json",
+            )
+            self.assertEqual(primero, 0, salida)
+            segundo, salida = self._emitir(
+                directorio,
+                "--excluir-prefijo", "node_modules/", "--motivo", "no es entregable",
+                "--excluir-ruta", "cita-99.tsv", "--motivo", "fuera del contrato",
+                "--semilla", semilla, salida="dos.json",
+            )
+            self.assertEqual(segundo, 0, salida)
+            for sufijo in ("json", "firma"):
+                with self.subTest(sufijo=sufijo):
+                    with _io.open(_os.path.join(directorio, "uno." + sufijo), "rb") as flujo:
+                        uno = flujo.read()
+                    with _io.open(_os.path.join(directorio, "dos." + sufijo), "rb") as flujo:
+                        dos = flujo.read()
+                    self.assertEqual(uno, dos)
+
+    def test_p116g_el_pasado_no_se_justifica_solo(self) -> None:
+        """Un `/2` sin `motivos` cierra, y declara que no mide lo que no prometio."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(
+                directorio,
+                "--excluir-ruta", "cita-99.tsv",
+                "--semilla", self._semilla(directorio),
+            )
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn(
+                "alcance | motivos no declarados | la firma dice quien excluyo, no por que", salida
+            )
+            veredicto, salida = _acto(_EXTERNO, *self._AUDITA, cwd=directorio, limpio=True)
+            self.assertEqual(veredicto, 0, salida)
+            self.assertIn("alcance | motivos no declarados", salida)
+            self.assertNotIn("0 de 1", salida)
+
+    def test_p116h_un_motivo_mal_atado_se_rechaza_antes_de_escribir(self) -> None:
+        """Suelto, vacio o repetido: tres formas de escribir una justificacion que no lo es."""
+
+        casos = (
+            (("--motivo", "suelto"), "un motivo suelto es un adorno"),
+            (("--excluir-ruta", "cita-99.tsv", "--motivo", "   "), "el motivo de cita-99.tsv esta vacio"),
+            (
+                ("--excluir-ruta", "cita-99.tsv", "--motivo", "uno", "--motivo", "dos"),
+                "--motivo repetido para cita-99.tsv",
+            ),
+        )
+        for extra, esperado in casos:
+            with self.subTest(esperado=esperado):
+                with _tempfile.TemporaryDirectory() as directorio:
+                    self._agendas(directorio)
+                    codigo, salida = self._emitir(directorio, *extra)
+                    self.assertEqual(codigo, 2, salida)
+                    self.assertIn(esperado, salida)
+                    self.assertFalse(_os.path.exists(_os.path.join(directorio, "recibo.json")))

@@ -58,10 +58,18 @@ recibo que sale no afirma lo que quien lo emite no midio— y si alguna no se
 sostiene lo publica y devuelve RC 1, con el hallazgo dentro del archivo igual
 que una frontera rota.
 
+EL MOTIVO SE ATRIBUYE, NO SE MIDE. `--motivo` no es una bandera suelta: califica
+a la exclusion anterior, y el bloque es o todo justificado o nada. Una auditoria
+con la mitad de las exclusiones justificadas finge una revision que no hizo, y
+una exclusion sin motivo es un agujero que nadie reclama. Lo que la firma
+garantiza del motivo es solo esto: quien lo escribio no puede negarlo despues. No
+garantiza que sea cierto, y el recibo no lo pretende.
+
 RC:   0 emite, la frontera cierra y —si se pidio— la firma se publica · 1 emite
       con la frontera rota, el recibo que no sostiene o una exclusion declarada
       que la pagina final desmiente (el hallazgo viaja en el archivo) · 2
-      argumentos, entrada, o la firma no se pudo emitir · 3 emite pero una
+      argumentos, entrada, un alcance con exclusiones anonimas o motivos
+      huerfanos, o la firma no se pudo emitir · 3 emite pero una
       exclusion declarada no se pudo medir (pagina con huecos): no poder medir
       no es haber refutado
 """
@@ -72,7 +80,7 @@ import hashlib as _hashlib
 import json as _json
 import os as _os
 import sys as _sys
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.join(RAIZ, "src"))
@@ -98,6 +106,7 @@ USO = (
     "uso: emitir_recibo.py --tramo A=B --paginas ORIGEN.txt,DESTINO.txt"
     " [--tramo ... --paginas ...] [--regla ARCHIVO ...] --salida RECIBO.json"
     " [--excluir-ruta RUTA ...] [--excluir-prefijo PREFIJO ...]"
+    " [--motivo TEXTO ...]"
     " [--semilla SEMILLA.hex [--firma-salida R.firma] [--clave-salida R.pub]]"
 )
 
@@ -125,6 +134,47 @@ def _uno(argv: List[str], nombre: str) -> Optional[str]:
     if len(valores) > 1:
         raise ContratoViolado("%s se declara una vez" % nombre)
     return valores[0] if valores else None
+
+
+def _declaradas(argv: List[str]) -> Tuple[List[str], List[str], Dict[str, str]]:
+    """Las exclusiones en el orden en que se teclearon, con el motivo que las sigue.
+
+    El emparejamiento vive aqui y no en `canonizar_alcance` porque el canon es un
+    conjunto —donde el orden no existe— y `--motivo` es un acto de la linea de
+    ordenes: califica a la exclusion que tiene delante. Una bandera que admite
+    `--` como valor se rechaza: `--excluir-ruta --motivo x` no declara una ruta
+    llamada `--motivo`, declara una bandera a la que le falta el valor.
+    """
+
+    rutas: List[str] = []
+    prefijos: List[str] = []
+    motivos: Dict[str, str] = {}
+    ultima: Optional[str] = None
+    posicion = 0
+    while posicion < len(argv):
+        bandera = argv[posicion]
+        if bandera not in ("--excluir-ruta", "--excluir-prefijo", "--motivo"):
+            posicion += 1
+            continue
+        if posicion + 1 >= len(argv) or argv[posicion + 1].startswith("--"):
+            raise ContratoViolado("%s sin valor" % bandera)
+        valor = argv[posicion + 1]
+        if bandera == "--motivo":
+            if ultima is None:
+                raise ContratoViolado(
+                    "--motivo justifica a la exclusion anterior y no hay ninguna: "
+                    "un motivo suelto es un adorno"
+                )
+            if ultima in motivos:
+                raise ContratoViolado(
+                    "--motivo repetido para %s: dos justificaciones son dos intenciones" % ultima
+                )
+            motivos[ultima] = valor
+        else:
+            (rutas if bandera == "--excluir-ruta" else prefijos).append(valor)
+            ultima = valor
+        posicion += 2
+    return rutas, prefijos, motivos
 
 
 def _arista(declaracion: str) -> Tuple[str, str]:
@@ -194,10 +244,8 @@ def main(argv: List[str]) -> int:
                 % (len(reglas), len(aristas))
             )
         leidas = [(_ruta, _pagina(_ruta)) for par in pares for _ruta in par]
-        alcance = canonizar_alcance(
-            _valores(argumentos, "--excluir-ruta"),
-            _valores(argumentos, "--excluir-prefijo"),
-        )
+        rutas_excluidas, prefijos_excluidos, motivos = _declaradas(argumentos)
+        alcance = canonizar_alcance(rutas_excluidas, prefijos_excluidos, motivos)
         if not any(alcance.values()):
             alcance = None
         semilla = _uno(argumentos, "--semilla")
@@ -242,16 +290,26 @@ def main(argv: List[str]) -> int:
     sin_medir = 0
     preguntas: List[str] = []
 
-    def _pregunta(etiqueta: str, valor: str, estado: VeredictoDeAusencia, motivo: str) -> None:
+    def _pregunta(
+        etiqueta: str, valor: str, estado: VeredictoDeAusencia, motivo: str, justificado: str = ""
+    ) -> None:
         """Una pregunta declarada, contestada: lo que el emisor no midio no lo afirma."""
 
         nonlocal violadas, sin_medir
         violadas += 1 if estado is VeredictoDeAusencia.PRESENTE else 0
         sin_medir += 1 if estado is VeredictoDeAusencia.NO_MEDIDA else 0
         preguntas.append(
-            "alcance | %s | %s | %s%s"
-            % (etiqueta, valor, estado.value, " | %s" % motivo if motivo else "")
+            "alcance | %s | %s | %s%s%s"
+            % (
+                etiqueta,
+                valor,
+                estado.value,
+                " | %s" % motivo if motivo else "",
+                " | motivo: %s" % justificado if justificado else "",
+            )
         )
+
+    motivos = (alcance or {}).get("motivos") or {}
 
     final = leidas[-1][1]
     if alcance is not None:
@@ -265,6 +323,7 @@ def main(argv: List[str]) -> int:
                 "la pagina final declara la ruta: la exclusion no se sostiene"
                 if testigo.estado is VeredictoDeAusencia.PRESENTE
                 else (testigo.motivo if testigo.estado is VeredictoDeAusencia.NO_MEDIDA else ""),
+                motivos.get(ruta, ""),
             )
         for prefijo in alcance["prefijos_excluidos"]:
             testigo_prefijo = consultar_prefijo(final, prefijo)
@@ -275,6 +334,7 @@ def main(argv: List[str]) -> int:
                 "%s cuelga del prefijo: la exclusion no se sostiene" % testigo_prefijo.siguiente.ruta
                 if testigo_prefijo.estado is VeredictoDeAusencia.PRESENTE
                 else (testigo_prefijo.motivo if testigo_prefijo.estado is VeredictoDeAusencia.NO_MEDIDA else ""),
+                motivos.get(prefijo, ""),
             )
     texto = _json.dumps(datos, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     with open(salida, "w", encoding="utf-8") as flujo:
@@ -319,6 +379,18 @@ def main(argv: List[str]) -> int:
             "alcance | el recibo declara %d ruta(s) y %d prefijo(s) excluidos | medidos contra la pagina final"
             % (len(alcance["rutas_excluidas"]), len(alcance["prefijos_excluidos"]))
         )
+        if motivos:
+            print(
+                "alcance | motivos | %d de %d exclusiones justificadas | el motivo se atribuye, no se mide"
+                % (
+                    len(alcance["motivos"]),
+                    len(alcance["rutas_excluidas"]) + len(alcance["prefijos_excluidos"]),
+                )
+            )
+        elif alcance["rutas_excluidas"] or alcance["prefijos_excluidos"]:
+            print(
+                "alcance | motivos no declarados | la firma dice quien excluyo, no por que"
+            )
         for linea in preguntas:
             print(linea)
         if not reglas:

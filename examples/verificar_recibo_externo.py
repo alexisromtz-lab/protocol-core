@@ -92,6 +92,17 @@ cierra igual: no se le exige al pasado lo que no prometio. Una llave ajena dentr
 de `alcance` no se ignora, se acusa (`EntradaInvalida`): una marca declarada que
 nadie mide es una afirmacion sin lector.
 
+EL MOTIVO NO SE MIDE: SE ATRIBUYE. Si el bloque trae `motivos`, la declaracion es
+**total**: cada exclusion con su texto y ningun texto sin exclusion. Una
+exclusion anonima es un agujero que nadie reclama y un motivo huerfano es una
+justificacion sin sujeto; las dos se acusan con `EntradaInvalida` en vez de
+ignorarse, porque el recibo que las trae no es mas debil que uno sin motivos:
+pretende una revision que no hizo. Lo que la firma garantiza de cada texto es
+solo la atribucion —quien lo escribio no puede negarlo despues—, no que sea
+cierto, y este acto no imprime ninguna linea que sugiera lo contrario. Si el
+bloque no trae `motivos` y hay exclusiones, se publica `motivos no declarados`:
+lo que el recibo calla tambien se lee.
+
 QUE QUEDA FUERA, y se publica. Comprueba que las paginas encadenadas son las
 mismas de punta a punta; **no comprueba que el nodo intermedio hiciera su
 trabajo**. Un recibo certifica continuidad de bytes, no correccion de la
@@ -118,7 +129,8 @@ Codigo de salida:
   dentro del recibo que la pagina final no respeta): la exclusion no se sostiene.
 - `2` la entrada no se puede leer (JSON roto, pagina desordenada, falta un
   campo obligatorio, firma o clave mal formadas, alcance con llaves que nadie
-  mide).
+  mide, o un bloque `motivos` que deja una exclusion anonima o justifica lo que
+  no se excluyo).
 - `3` no se pudo medir la pregunta negativa (pagina con filas redactadas, o
   recibo sin pagina final). No es lo mismo que refutar: se declara.
 """
@@ -430,9 +442,9 @@ def _prefijo(filas: Sequence[Tuple[str, str, str]], prefijo: str) -> Dict[str, o
     return {"estado": "ausente", "anterior": anterior, "siguiente": siguiente}
 
 
-#: Las dos llaves que el bloque de alcance puede declarar. Cualquier otra se
-#: acusa: una marca declarada sin lector es una afirmacion que nadie mide.
-LLAVES_DEL_ALCANCE = ("rutas_excluidas", "prefijos_excluidos")
+#: Las llaves que el bloque de alcance puede declarar. Cualquier otra se acusa:
+#: una marca declarada sin lector es una afirmacion que nadie mide.
+LLAVES_DEL_ALCANCE = ("rutas_excluidas", "prefijos_excluidos", "motivos")
 
 
 def _alcance(
@@ -447,6 +459,13 @@ def _alcance(
     pregunta suelta. La respuesta contraria —`presente`— es un fallo, no un
     informe: es el mismo falso verde en la direccion peligrosa que la exclusion
     por CLI ya cerro.
+
+    `motivos` es el otro extremo del mismo cierre: sin el, el recibo dice que
+    excluyo y no por que, y cada exclusion es un agujero sin dueno. Con el, la
+    declaracion tiene que ser total y sin huerfanos —se acusa con
+    `EntradaInvalida`— y cada linea publica su atribucion. El texto no se juzga:
+    no hay forma de medir si un motivo es cierto, y fingir que la hay seria el
+    defecto que este acto existe para no tener.
     """
 
     if not isinstance(declarado, dict):
@@ -467,16 +486,53 @@ def _alcance(
             )
         for valor in sorted(set(crudas), key=lambda v: v.encode("utf-8")):
             preguntas.append((etiqueta, valor))
+    motivos = declarado.get("motivos")
+    justificados: Dict[str, str] = {}
+    if motivos is not None:
+        if not isinstance(motivos, dict):
+            raise EntradaInvalida("el alcance declara motivos que no son un objeto")
+        universo = {valor for _, valor in preguntas}
+        for clave in sorted(motivos, key=lambda v: str(v).encode("utf-8")):
+            texto = motivos[clave]
+            if not isinstance(texto, str) or texto.strip() == "":
+                raise EntradaInvalida(
+                    "el alcance justifica con un motivo vacio: %s | un motivo sin texto no justifica" % clave
+                )
+            if clave not in universo:
+                raise EntradaInvalida(
+                    "el alcance justifica lo que no excluye: %s | un motivo huerfano no tiene sujeto" % clave
+                )
+            justificados[clave] = texto.strip()
+        anonimas = sorted(universo - set(justificados), key=lambda v: v.encode("utf-8"))
+        if anonimas:
+            raise EntradaInvalida(
+                "el alcance excluye sin motivo: %s | o se justifica el conjunto o no se declara"
+                % ", ".join(anonimas)
+            )
     lineas = [
         "alcance | el recibo declara %d ruta(s) y %d prefijo(s) excluidos"
         % (sum(1 for e, _ in preguntas if e == "ruta"), sum(1 for e, _ in preguntas if e == "prefijo"))
     ]
+    if preguntas:
+        if motivos is None:
+            lineas.append(
+                "alcance | motivos no declarados | la firma dice quien excluyo, no por que"
+            )
+        else:
+            lineas.append(
+                "alcance | motivos | %d de %d exclusiones justificadas | se atribuye, no se mide"
+                % (len(justificados), len(preguntas))
+            )
     fallos = 0
     sin_medir = 0
     for etiqueta, valor in preguntas:
+        atribucion = " | motivo: %s" % justificados[valor] if valor in justificados else ""
         if not ultima:
             sin_medir += 1
-            lineas.append("alcance | %s | %s | no_medida | el recibo no trae pagina final" % (etiqueta, valor))
+            lineas.append(
+                "alcance | %s | %s | no_medida | el recibo no trae pagina final%s"
+                % (etiqueta, valor, atribucion)
+            )
             continue
         respuesta = _vecinos(ultima, valor) if etiqueta == "ruta" else _prefijo(ultima, valor)
         estado = str(respuesta.get("estado", ""))
@@ -488,15 +544,16 @@ def _alcance(
                 else "%s cuelga del prefijo" % respuesta.get("siguiente")
             )
             lineas.append(
-                "alcance | %s | %s | presente | %s: la exclusion declarada no se sostiene"
-                % (etiqueta, valor, cuelga)
+                "alcance | %s | %s | presente | %s: la exclusion declarada no se sostiene%s"
+                % (etiqueta, valor, cuelga, atribucion)
             )
         elif estado == "ausente":
-            lineas.append("alcance | %s | %s | ausente" % (etiqueta, valor))
+            lineas.append("alcance | %s | %s | ausente%s" % (etiqueta, valor, atribucion))
         else:
             sin_medir += 1
             lineas.append(
-                "alcance | %s | %s | no_medida | %s" % (etiqueta, valor, respuesta.get("motivo", ""))
+                "alcance | %s | %s | no_medida | %s%s"
+                % (etiqueta, valor, respuesta.get("motivo", ""), atribucion)
             )
     return lineas, fallos, sin_medir
 
