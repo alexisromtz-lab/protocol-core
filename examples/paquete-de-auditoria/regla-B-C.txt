@@ -1,0 +1,1 @@
+Regla B->C: notas.md gana el anexo de precios y entra anexo.txt; catalogo.csv no cambia.

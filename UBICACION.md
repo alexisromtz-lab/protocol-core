@@ -567,3 +567,35 @@ no necesite el árbol, y un verificador que hiciera
 `sys.path.insert(0, <su dir>/src)` habría pasado todas. Es la diferencia entre
 medir la ausencia de una dependencia y medir su ausencia **desde donde el
 comprador la va a sufrir**.
+
+## 8. La capsula: el paquete que el tercero se lleva entero
+
+§7 mide cuantos archivos necesita cada puerta. Este apartado es el acto: un sujeto
+de tres versiones (`examples/paquete-de-auditoria/v1|v2|v3`), dos reglas declaradas
+y un recibo `/2` firmado con dos tramos, dos superficies excluidas y sus motivos
+**dentro de la carga firmada**. El comprador se lleva **seis** archivos
+(`verificar_recibo_externo.py`, `recibo.json`, `recibo.firma`, `recibo.pub` y las
+dos reglas) y cierra con **un** comando bajo `env -i`, Python 3.9 o posterior, sin
+red: `-> cierra`, RC 0. Las paginas no viajan: viajan dentro del recibo, fila por
+fila, con su digest.
+
+La receta `examples/paquete-de-auditoria/reemitir.py` **deriva** el paquete del
+sujeto; no lo guarda. El recibo no lleva reloj, las filas van en orden canonico y
+Ed25519 es determinista (§5.1.6 de RFC 8032), asi que reemitir produce los mismos
+bytes y no «otro recibo equivalente». Instrucciones, tabla de digests y limites:
+`examples/paquete-de-auditoria/LEEME.md`.
+
+Falsadores: **P-122a** copia las seis piezas a un directorio ajeno al arbol y exige
+RC 0 con `-> cierra`; **P-122b** cambia un punto del motivo de una exclusion en ese
+mismo directorio y exige `firma | REFUTA` con RC 1 —la mutacion del alcance se cae
+por autoria, no por bytes: el veredicto sigue diciendo `intacta`, y esa separacion
+es el hallazgo—; **P-122c** reemite el paquete en un directorio temporal y compara
+las seis piezas byte a byte con las commiteadas, de modo que un cambio en el
+serializador o en la firma nombra la pieza que se movio en vez de dejar el ejemplo
+envejecer en verde; **P-122d** altera un caracter del digest de una fila y exige
+`divergente`, `veredicto | alterado` y RC 1.
+
+Y el limite, que es del acto y no del instrumento: la firma autentica **quien**
+emitio estos bytes, no que el emisor dijera la verdad, y los motivos de exclusion
+se atribuyen, no se miden. Vale igual para la capsula que para cualquier recibo
+`/2` que se venda.

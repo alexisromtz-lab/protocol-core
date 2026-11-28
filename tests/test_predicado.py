@@ -171,8 +171,16 @@ from protocol.types import (  # noqa: E402
 #: predicción de líneas acertó y la de bytes se declaró sólo como «más»: el acto
 #: escribió 4 485 y el archivo pesa 4 486 con su salto final, que es lo que este
 #: test mide. La cota se queda en la cifra del archivo.
-COPTA_LINEAS = 137
-COPTA_BYTES = 4486
+#: SUBIDO 2026-11-27 a 141 líneas y 4 621 bytes por `tests/test_paquete.py`, una
+#: entrada más del bloque de código. La cota saltó **antes** de la edición: P-17
+#: midió 141 > 137 al reemitir la página, así que tampoco aquí hay pronóstico que
+#: declarar y la cifra es medición. La entrada costó 4 líneas y 135 B medidos
+#: (4 621 − 4 486), y el acto imprimió las mismas 141 líneas: 4 620 bytes de
+#: página y 4 621 de archivo con su salto final. Lo que esta entrada deja
+#: pre-registrado para la siguiente: 145 líneas y 4 756 B ± 40, porque el coste
+#: de una entrada lo fija la longitud de su ruta, no la del archivo que describe.
+COPTA_LINEAS = 141
+COPTA_BYTES = 4621
 #: Cota del acto de censo. Es más ancha que la de la suite porque lleva 12
 #: referencias vivas en vez de 10; se declara aparte para que una cota no mida
 #: el acto que la escribió (§medición con unidad: cada acto, su número).

@@ -1,0 +1,1 @@
+Regla A->B: se retira borradores/ e informe-interno.txt; se corrige el precio de la pieza 2 (1200 -> 1150).

@@ -38,12 +38,16 @@
       "sha256": "076b93a6a6ab48e0674f8ad346ae0094a3dfb39e8f5b6c60caceb1570c35bdbf"
     },
     {
+      "ruta": "tests/test_paquete.py",
+      "sha256": "66c4f8695b4975d2c69b4b91ba05ab586617b2f434d66d5376d3ca3e87ce6e48"
+    },
+    {
       "ruta": "tests/test_portador.py",
       "sha256": "b4efa7f9bae66985c692d5b4367de49b370e16c0b8adcc10067ce7b77fbd3f4f"
     },
     {
       "ruta": "tests/test_predicado.py",
-      "sha256": "ecb17651ef577654154cf29235ac9c903f00c5eb22910a99fca8d32afb587f76"
+      "sha256": "c63d3dcb80379dc97091be62227f6a29bd725bd7681780b20438ae4be67b36a4"
     },
     {
       "ruta": "tests/test_sobre.py",
@@ -130,7 +134,7 @@
   },
   "salida": {
     "ruta": "examples/veredicto-suite.txt",
-    "sha256": "5ae0b79f60af11fb27957075aeeae951b7ba30f957efaca518f3f7c0b4a4a531"
+    "sha256": "c6173f915709a7fe12ec52b26105a9f1fbc34166f968cfa67b656da38a1def3b"
   },
   "veredicto": "conforme",
   "h_prev": null
