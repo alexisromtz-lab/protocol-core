@@ -28,6 +28,13 @@ manifiesto. Se elige así y se publica siempre en la salida:
   versionadas y 104 316 archivos en disco: la caminata sin exclusiones mide el
   entorno del observador, no el corpus.
 
+`--universo` admite tres valores y se comprueban **antes** de adjudicar: `auto`
+(prefiere `git ls-files`, cae a caminata), `git` (exige raíz de árbol git) y
+`disco` (caminata). Un cuarto valor sale `64` con la línea `CONTRATO` aunque el
+árbol esté intacto: la errata es de quien llamó, y no puede esperar a que el
+sujeto diverja para aparecer. `64` y no `2` porque `2` significa RANCIO bajo
+`--check`, y una errata no se arregla re-emitiendo la página.
+
 El universo es una **continuación, no un peaje**. `intacta` se decide con las
 rutas que el manifiesto declara; recorrer el universo sólo hace falta cuando una
 ruta declarada dejó de sostenerse, porque sólo entonces hay que nombrar un
@@ -95,6 +102,11 @@ EJEMPLOS = _os.path.join(RAIZ, "examples")
 MUESTRA = _os.path.join(EJEMPLOS, "sello-de-muestra")
 SALIDA = _os.path.join(EJEMPLOS, "veredicto-sello.txt")
 PAGINA = _os.path.join(EJEMPLOS, "predicado-sello.json")
+
+#: Los valores que el argumento `--universo` admite. `disco` es el nombre de la
+#: interfaz para el régimen que `_regimen` llama `caminata` por dentro; una sola
+#: lista para que la gramática del argumento no viva en dos sitios.
+_UNIVERSOS = ("auto", "git", "disco")
 
 _sys.path.insert(0, _os.path.join(RAIZ, "src"))
 
@@ -195,7 +207,11 @@ def _universo_git(raiz: str) -> tuple:
 
 
 def _regimen(raiz: str, modo: str) -> str:
-    """Qué universo se barrería, sin barrerlo: `git` o `caminata`."""
+    """Qué universo se barrería, sin barrerlo: `git` o `caminata`.
+
+    Son nombres de régimen, no de argumento: en la interfaz `caminata` se pide
+    como `--universo disco`, y `disco` es lo que se teclea.
+    """
 
     if modo in ("auto", "git"):
         if _raiz_git(raiz) is not None:
@@ -255,8 +271,8 @@ def _universo(raiz: str, modo: str = "auto") -> tuple:
     el árbol tiene, versionado o no.
     """
 
-    if modo not in ("auto", "git", "disco"):
-        _contrato("--universo admite auto, git o disco")
+    if modo not in _UNIVERSOS:
+        _contrato("--universo admite %s" % ", ".join(_UNIVERSOS))
     if _regimen(raiz, modo) == "git":
         por_git = _universo_git(raiz)
         if por_git is not None:
@@ -358,6 +374,14 @@ def main(argv: tuple) -> int:
     ruta_manifiesto = _argumento(argv, "--manifiesto", _os.path.join(MUESTRA, "MANIFIESTO.txt"))
     raiz = _argumento(argv, "--raiz", MUESTRA)
     modo = _argumento(argv, "--universo", "auto")
+    # La gramática del argumento se comprueba aquí y no donde se usa. `_universo`
+    # sólo corre cuando hay algo que barrer, así que un árbol intacto —la vía
+    # rápida— contestaba `0` a un `--universo` que el acto no admite y publicaba
+    # `universo | N rutas` afirmando un modo que nunca resolvió; el `64` llegaba
+    # justo cuando el árbol divergía, que es cuando el operador necesita la
+    # lectura. Un valor mal tecleado no puede depender del sujeto para salir.
+    if modo not in _UNIVERSOS:
+        _contrato("--universo admite %s" % ", ".join(_UNIVERSOS))
 
     # La entrada es de quien pide el acto, así que un manifiesto ilegible o en un
     # dialecto que no se admite sale 2 con su motivo, no con una traza: un acto

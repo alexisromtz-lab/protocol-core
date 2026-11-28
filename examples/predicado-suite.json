@@ -55,7 +55,7 @@
     },
     {
       "ruta": "tests/test_ubicacion.py",
-      "sha256": "88ddeae3b187284670d9eb20c0201a8162f55aba597ef3f49b8cff4298dbbc23"
+      "sha256": "22fe5692c8571bbb214bc731782913623178d1bf13bff51320297d613ae5f33d"
     },
     {
       "ruta": "tests/test_version.py",
@@ -130,7 +130,7 @@
   },
   "salida": {
     "ruta": "examples/veredicto-suite.txt",
-    "sha256": "a0c0b55e14ed9f7bee2a94af71f837047b5cb29f1de592d18816836a24248f49"
+    "sha256": "a8840d3f276da0918f8f10f9d45853d8826aefca7eda0289454bae4354807d14"
   },
   "veredicto": "conforme",
   "h_prev": null

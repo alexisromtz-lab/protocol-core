@@ -493,3 +493,66 @@ contradecir a su lector.
 El sello real de `platino-labs` se mide por comando (`--manifiesto … --raiz …`)
 y se reporta en prosa: una prueba que se salta cuando el árbol vecino no está
 enseña a saltarse la puerta.
+
+## 7. Portabilidad medida: qué se entrega a un tercero y con cuántos archivos
+
+Un acto se vende por acto. La pregunta comercial no es cuántas líneas tiene el
+corpus, sino **cuántos archivos necesita el comprador para verificar sin
+instalar nada**. Medido el 2026-11-28 con `env -i` sobre copias fuera del árbol,
+sin `PYTHONPATH` y con `/usr/bin/python3` 3.9.6 —el intérprete más viejo de la
+máquina, no el de CI—:
+
+| puerta | líneas | imports de `protocol` | git | veredicto medido |
+|---|---:|---:|---|---|
+| `examples/verificar_recibo_externo.py` | 1356 | 0 | no | **un archivo, `env -i`, RC 0** |
+| `examples/verificar_conservacion.py` | 304 | 0 | no | **un archivo, `env -i`, RC 0** |
+| `examples/verificar_ausencia.py` | 815 | 0 | opcional | **un archivo, `env -i`, RC 0** |
+| `examples/verificar_sello.py` | 558 | 3 | no | **cuatro rutas nombradas o el árbol `src/`** |
+
+`verificar_ausencia.py` usa git cuando lo hay y cae a caminata con `--universo
+disco`: el régimen no cambia el código que se entrega, sólo el coste. Las otras
+tres no tocan git en ningún camino.
+
+La cuarta puerta es la única que importa el núcleo —`protocol.predicado`,
+`protocol.types`, `protocol.ubicacion`— y eso **no es un acoplamiento que se
+pueda quitar sin romper el acto**: `_codigo()` hashea sus propias cuatro fuentes,
+y una de ellas es `examples/verificar_sello.py`. Un predicado que se pudiera
+editar libremente no sería un predicado. La consecuencia tiene forma exacta:
+
+- la cuarta puerta **no es un archivo**, es un **acto de árbol**: cuatro rutas
+  nombradas, o el árbol `src/` más el ejemplo.
+- copiada sola a otro directorio, `RAIZ` resuelve al padre del directorio del
+  script y el acto falla nombrando `<RAIZ>/examples/verificar_sello.py`. Es el
+  guardián negándose a guardar lo que no puede hashear, no un defecto.
+
+Lo que evita el peaje de instalar el corpus: `src/protocol` son **13 módulos,
+7 017 líneas, 284 715 bytes**, y sus importaciones externas son todas de la
+biblioteca estándar —`__future__`, `bisect`, `dataclasses`, `datetime`, `enum`,
+`errno`, `hashlib`, `json`, `os`, `re`, `stat`, `time`, `typing`,
+`unicodedata`—. Cero dependencias de terceros: se copia el árbol y corre.
+
+Censo: **3 de 4 puertas con un solo archivo; 4 de 4 con cuatro rutas
+nombradas.** El techo «3/4» con el que se planificaba era una predicción, no una
+medición, y quedó refutada hacia arriba al correrla: el mismo `env -i` que
+descubrió los tres imports de la cuarta puerta probó que sus cuatro fuentes
+viajan.
+
+Reproducción de la parte que no necesita el árbol, desde un directorio ajeno:
+
+    printf 'uno\n' > a.md
+    shasum -a 256 a.md > SHA256SUMS
+    env -i /usr/bin/python3 -B verificar_conservacion.py --paginas a.md,a.md,a.md --medida filas
+    env -i /usr/bin/python3 -B verificar_ausencia.py --manifiesto SHA256SUMS --ausente no-esta.txt
+
+Y la cuarta, que necesita las cuatro rutas:
+
+    env -i PYTHONPATH=<raiz>/src /usr/bin/python3 -B <raiz>/examples/verificar_sello.py \
+        --manifiesto SHA256SUMS --raiz . --universo disco
+
+Falsadores: P-120a (un `--universo` que el acto no admite sale `64` sobre un
+árbol **intacto**, sin esperar a que el sujeto diverja) y P-120b (validar al
+entrar no cobra el barrido: el valor admitido sigue decidiendo sin universo). El
+defecto que P-120a fija lo encontró esta misma medición: la comprobación del
+argumento vivía dentro de `_universo()`, que sólo corre cuando hay algo que
+barrer, así que la vía rápida contestaba `0` a un valor que el acto rechaza y
+publicaba `universo | N rutas` afirmando un modo que nunca resolvió.

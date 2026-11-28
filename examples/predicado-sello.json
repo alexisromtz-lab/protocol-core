@@ -25,7 +25,7 @@
   "codigo": [
     {
       "ruta": "examples/verificar_sello.py",
-      "sha256": "e5f43b548161ef359d8020a3b48b96e2b605f5955928e5cc3b6d13445e573135"
+      "sha256": "96de7f585143ad6b322612f9a53e2d0345b008c7f01f0dc135d737f964ecefd1"
     },
     {
       "ruta": "src/protocol/predicado.py",
