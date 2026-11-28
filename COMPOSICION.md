@@ -246,6 +246,35 @@ una forma que su propio auditor no entiende, el defecto no sería del cliente.
 Sin `--regla` el recibo es `/1`, y lo dice antes de que el cliente descubra que
 [`examples/firmar_recibo.py`](examples/firmar_recibo.py) se niega a firmarlo.
 
+**Dos comandos, y ninguno más.** Vender esto tiene dos partes —el emisor produce
+el recibo firmado, el auditor lo abre— así que `--semilla` vive en el emisor: sin
+ella el cliente aprendería dos sintaxis y ejecutaría tres pasos para un acto.
+
+```bash
+# emisor: pliega, escribe y firma
+python3 -B examples/emitir_recibo.py --tramo MASTER=ENTREGA \
+    --paginas p-master.txt,p-entrega.txt --regla masterizacion.md \
+    --salida R.json --semilla semilla.hex
+# auditor: otro directorio, sin entorno, sin este repositorio
+env -i python3 -B verificar_recibo_externo.py --recibo R.json \
+    --regla masterizacion.md --clave R.pub --firma R.firma
+```
+
+La firma **no** se reimplementa en el emisor: se delega en `firmar_recibo.py`,
+dueño único de esa regla —incluida la de no reescribir en silencio una clave ya
+publicada—, porque dos copias divergen y la que envejece es la que firma. Se
+firma el archivo **ya escrito**, releído del disco: la firma cubre los bytes que
+el tercero va a leer. Y se firma también el recibo que no sostiene: un acto
+fallido necesita autor, y su veredicto viaja dentro del archivo.
+
+**Una fila basta**, y ése es el ancho del catálogo: un `.mp4`, un `.pdf` o un
+build son entregables de una fila. Medido el 28-Nov-2026 sobre
+`reel-euclides-720x1280.mp4`: el `sha256` que publica el recibo de entrega de la
+fábrica de video (`335c0b2c8e12…`) coincide con el del archivo en disco
+(29 148 529 bytes), y ese digest entra como una fila de la página que la cadena
+firmada cubre. Del lado del auditor no se instala nada: dos scripts, cero
+paquetes, cero árbol.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -309,3 +338,7 @@ Sin `--regla` el recibo es `/1`, y lo dice antes de que el cliente descubra que
 | un byte en la regla aportada rompe el atajo | P-112c |
 | un nibble en la firma refuta | P-112d |
 | sin regla el recibo es `/1` y el firmador lo rechaza | P-112e |
+| el emisor firma en un solo acto y el tercero cierra con dos comandos | P-113a |
+| el emisor firma el archivo que escribe, no un objeto en memoria | P-113b |
+| una salida de firma pedida sin semilla no se emite | P-113c |
+| el emisor no firma un `/1` ni teniendo semilla | P-113d |

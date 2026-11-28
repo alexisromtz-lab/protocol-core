@@ -6,7 +6,7 @@ Uso:
         --tramo A=B --paginas agenda-A.txt,agenda-B.txt \\
         --tramo B=C --paginas agenda-B.txt,agenda-C.txt \\
         --regla regla-A-B.txt --regla regla-B-C.txt \\
-        --salida recibo.json
+        --salida recibo.json [--semilla semilla.hex]
 
 QUE HACE. Lee **dos paginas por tramo** (`sha256sum`, la de origen y la de
 destino), encadena los tramos en el orden en que se declaran y los pliega con
@@ -32,8 +32,22 @@ FORMATO DE SALIDA. `a_dict()` del nucleo, sin inventar campos: el JSON es el que
 que su propio tercero no entienda, porque entonces el defecto no seria del
 cliente.
 
-RC:   0 emite y la frontera cierra · 1 emite con la frontera rota o el recibo no
-      sostiene (el hallazgo viaja en el archivo) · 2 argumentos o entrada
+DOS COMANDOS, Y NINGUNO MAS. El acto de vender esto a un tercero es: el emisor
+produce el recibo firmado, el auditor lo abre y lo coteja. Eso son **dos**
+comandos, y por eso `--semilla` vive aqui: sin el, el cliente tendria que
+ejecutar `emitir_recibo.py`, luego `firmar_recibo.py`, y aprender dos sintaxis
+para un solo acto. La firma **no se reimplementa aqui**: se delega en
+`firmar_recibo.py`, que es su dueño unico —con su regla de no reescribir en
+silencio una clave ya publicada— porque dos copias de esa regla divergen y la
+que se queda vieja es la que firma. Se firma el archivo **ya escrito**, releido
+del disco: la firma cubre los bytes que el tercero va a leer, no un objeto en
+memoria que podria serializarse distinto. Se firma tambien el recibo que **no**
+sostiene: un acto fallido necesita autor, y su veredicto viaja dentro del
+archivo, donde el tercero lo lee.
+
+RC:   0 emite, la frontera cierra y —si se pidio— la firma se publica · 1 emite
+      con la frontera rota o el recibo no sostiene (el hallazgo viaja en el
+      archivo) · 2 argumentos, entrada, o la firma no se pudo emitir
 """
 
 from __future__ import annotations
@@ -42,7 +56,7 @@ import hashlib as _hashlib
 import json as _json
 import os as _os
 import sys as _sys
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.join(RAIZ, "src"))
@@ -61,6 +75,7 @@ from protocol.ubicacion import leer_manifiesto  # noqa: E402
 USO = (
     "uso: emitir_recibo.py --tramo A=B --paginas ORIGEN.txt,DESTINO.txt"
     " [--tramo ... --paginas ...] [--regla ARCHIVO ...] --salida RECIBO.json"
+    " [--semilla SEMILLA.hex [--firma-salida R.firma] [--clave-salida R.pub]]"
 )
 
 
@@ -78,6 +93,15 @@ def _valores(argv: List[str], nombre: str) -> List[str]:
         else:
             posicion += 1
     return valores
+
+
+def _uno(argv: List[str], nombre: str) -> Optional[str]:
+    """Una bandera que no se repite: dos valores son dos intenciones distintas."""
+
+    valores = _valores(argv, nombre)
+    if len(valores) > 1:
+        raise ContratoViolado("%s se declara una vez" % nombre)
+    return valores[0] if valores else None
 
 
 def _arista(declaracion: str) -> Tuple[str, str]:
@@ -147,6 +171,14 @@ def main(argv: List[str]) -> int:
                 % (len(reglas), len(aristas))
             )
         leidas = [(_ruta, _pagina(_ruta)) for par in pares for _ruta in par]
+        semilla = _uno(argumentos, "--semilla")
+        firma_salida = _uno(argumentos, "--firma-salida")
+        clave_salida = _uno(argumentos, "--clave-salida")
+        if (firma_salida or clave_salida) and not semilla:
+            raise ContratoViolado(
+                "--firma-salida y --clave-salida no hacen nada sin --semilla: "
+                "una salida de firma pedida y no emitida se lee como firmado"
+            )
     except ContratoViolado as fallo:
         print("entrada-invalida | %s" % fallo)
         return 2
@@ -220,6 +252,21 @@ def main(argv: List[str]) -> int:
             _hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12],
         )
     )
+    if semilla:
+        # La firma tiene un solo dueño: `firmar_recibo.py`. Reimplementarla aqui
+        # seria la segunda copia de su regla de custodia de clave.
+        _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+        import firmar_recibo as _firmador
+
+        orden = ["--recibo", salida, "--semilla", semilla]
+        if firma_salida:
+            orden += ["--firma-salida", firma_salida]
+        if clave_salida:
+            orden += ["--clave-salida", clave_salida]
+        rc_firma = _firmador.main(tuple(orden))
+        if rc_firma:
+            print("firma | no se firmo | el acto de la firma devolvio RC %d" % rc_firma)
+            return 2
     return 0 if recibo.frontera is None and recibo.sostiene else 1
 
 
