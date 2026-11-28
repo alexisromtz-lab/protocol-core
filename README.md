@@ -171,7 +171,11 @@ atador «esta página es la que el árbol tiene».
 **Los falsificadores muerden.** Un `R2` emitido sobre `v2.32.0=v2.32.2` —el salto omitido que se
 saltó la versión auditada— da `frontera de cadena | NO ENLAZA` y RC 1 **mientras el eslabón 1 sigue
 cerrando**; los números del salto («1 de 18 archivos», «2 de 18») se comprueban restando las páginas,
-no se creen de la prosa. Y lo que **no** sella esta cápsula es la estructura: `platino-scan==1.5.8`
+no se creen de la prosa. El punto ciego que la última línea `limite |` declara también tiene prueba:
+un falsificador que controla los dos archivos y forja la página compartida igual en las dos puntas
+consigue que la frontera imprima `continua` —es ciega, exactamente donde dice— pero no consigue un
+veredicto verde: las dos firmas dan `REFUTA` y el agregado `divergente | sostiene no`, RC 1. Y lo que
+**no** sella esta cápsula es la estructura: `platino-scan==1.5.8`
 sobre el mismo universo devuelve RC 1 con cinco avisos `ACOPLAMIENTO ALTO SIN CICLOS` y 0 ciclos;
 eso mide el grafo de imports, no los bytes, y se mide aparte.
 
@@ -208,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 390 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 392 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
