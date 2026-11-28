@@ -755,3 +755,90 @@ class TestEmisorDeRecibo(_unittest.TestCase):
             )
             self.assertEqual(rechazo, 2, salida)
             self.assertIn("solo se firma un recibo recibo-de-composicion/2", salida)
+
+    def test_p113a_un_comando_emite_y_firma_y_el_tercero_cierra(self) -> None:
+        """El acto de vender esto son dos comandos: el emisor firma, el auditor coteja."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            with _io.open(_os.path.join(directorio, "semilla.txt"), "w", encoding="utf-8") as flujo:
+                flujo.write(_SEMILLA + "\n")
+            codigo, salida = self._emitir(
+                directorio,
+                "--semilla", "semilla.txt",
+                "--firma-salida", "R.firma",
+                "--clave-salida", "R.pub",
+            )
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("-> firmado", salida)
+            self.assertIn("clave | d75a980182b1", salida)
+            for pieza in ("R.firma", "R.pub"):
+                self.assertTrue(_os.path.exists(_os.path.join(directorio, pieza)), pieza)
+            veredicto, salida = _acto(
+                _EXTERNO,
+                "--recibo", "recibo.json",
+                "--regla", "regla-AB.txt", "--regla", "regla-BC.txt",
+                "--clave", "R.pub", "--firma", "R.firma",
+                cwd=directorio,
+                limpio=True,
+            )
+            self.assertEqual(veredicto, 0, salida)
+            self.assertIn("firma | valida", salida)
+            self.assertIn("veredicto | intacta", salida)
+
+    def test_p113b_la_firma_cubre_el_archivo_y_hasta_lo_que_nadie_coteja(self) -> None:
+        """Se firma el archivo releido del disco: una llave que ninguna otra puerta mira la rompe."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            with _io.open(_os.path.join(directorio, "semilla.txt"), "w", encoding="utf-8") as flujo:
+                flujo.write(_SEMILLA + "\n")
+            codigo, salida = self._emitir(directorio, "--semilla", "semilla.txt")
+            self.assertEqual(codigo, 0, salida)
+            ruta = _os.path.join(directorio, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            datos["nota"] = "un campo que el verificador no conoce ni comprueba"
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(_json.dumps(datos, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+            veredicto, salida = _acto(
+                _EXTERNO,
+                "--recibo", "recibo.json",
+                "--regla", "regla-AB.txt", "--regla", "regla-BC.txt",
+                "--clave", "recibo.pub", "--firma", "recibo.firma",
+                cwd=directorio,
+                limpio=True,
+            )
+            self.assertEqual(veredicto, 1, salida)
+            self.assertIn("REFUTA", salida)
+            self.assertIn("-> no cierra", salida)
+
+    def test_p113c_una_salida_de_firma_sin_semilla_no_se_emite(self) -> None:
+        """Una firma pedida y no emitida se lee como firmado: se acusa antes de escribir."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            codigo, salida = self._emitir(directorio, "--firma-salida", "R.firma")
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("no hacen nada sin --semilla", salida)
+            self.assertFalse(_os.path.exists(_os.path.join(directorio, "R.firma")))
+
+    def test_p113d_el_emisor_no_firma_un_uno_ni_con_semilla(self) -> None:
+        """Sin regla no hay `/2`, y el acto se niega en vez de publicar una firma inutil."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            with _io.open(_os.path.join(directorio, "semilla.txt"), "w", encoding="utf-8") as flujo:
+                flujo.write(_SEMILLA + "\n")
+            codigo, salida = _acto(
+                _EMISOR,
+                "--tramo", "A=B", "--paginas", "agenda-A.txt,agenda-B.txt",
+                "--salida", "uno.json",
+                "--semilla", "semilla.txt",
+                cwd=directorio,
+                limpio=True,
+            )
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("solo se firma un recibo recibo-de-composicion/2", salida)
+            self.assertIn("firma | no se firmo", salida)
+            self.assertFalse(_os.path.exists(_os.path.join(directorio, "uno.pub")))
