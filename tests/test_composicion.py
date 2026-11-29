@@ -1477,6 +1477,11 @@ class TestCadenaDeRecibos(_unittest.TestCase):
             with _io.open(_os.path.join(directorio, "r1.pub"), encoding="utf-8") as uno, \
                     _io.open(_os.path.join(directorio, "r2.pub"), encoding="utf-8") as dos:
                 self.assertEqual(uno.read(), dos.read(), "la premisa es una sola clave")
+            # Y el informe lo cuenta en lugar de suponerlo: una clave, dos
+            # eslabones. El veredicto no cambia —un auditor firmando dos veces
+            # es una bitacora valida—, pero deja de leerse como dos manos.
+            self.assertIn("autoria | 1 clave en 2 eslabones | ", salida)
+            self.assertNotIn("2 claves", salida)
 
     def test_p118b_dos_eslabones_coherentes_que_no_enlazan_no_cierran(self) -> None:
         """Cada recibo se sostiene solo; lo que miente es el enlace entre los dos."""
@@ -1583,6 +1588,43 @@ class TestCadenaDeRecibos(_unittest.TestCase):
             codigo, salida = self._cadena(directorio, "--regla", "regla-AB.txt")
             self.assertEqual(codigo, 2, salida)
             self.assertIn("se aportaron 1 reglas para 2 tramos en 2 eslabones", salida)
+
+    def test_p118g_el_formato_de_la_clave_no_compra_una_segunda_mano(self) -> None:
+        """La misma clave publica, tecleada de otra forma, sigue siendo una sola identidad.
+
+        QUE MIDE. Que el conteo de autoria se haga sobre los bytes que el
+        verificador canonicaliza —sin `#` ni espacios— y no sobre el archivo. Si
+        contara el archivo, cambiar el formato simularia una mano nueva sin
+        cambiar la llave, y `autoria | 1 clave` se volveria `2 claves` con un
+        `sed`. La cadena sigue cerrando en RC 0 porque la firma se coteja contra
+        los mismos 32 bytes de siempre.
+
+        QUE NO MIDE. Que dos claves de verdad distintas esten en dos manos
+        distintas: eso no lo puede medir un verificador que solo ve bytes.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            self._agendas(directorio)
+            self._dos_eslabones(directorio, "--semilla", self._semilla(directorio))
+            with _io.open(_os.path.join(directorio, "r2.pub"), encoding="utf-8") as flujo:
+                hexa = "".join(flujo.read().split())
+            with _io.open(
+                _os.path.join(directorio, "r2-espaciado.pub"), "w", encoding="utf-8"
+            ) as flujo:
+                # Comentario, sangria y salto de linea a mitad de la clave: el
+                # mismo material, otro archivo.
+                flujo.write("# la misma llave, tecleada de otra forma\n  %s\n%s  \n" % (hexa[:32], hexa[32:]))
+            codigo, salida = self._cadena(
+                directorio,
+                "--regla", "regla-AB.txt", "--regla", "regla-BC.txt",
+                "--clave", "r1.pub,r2-espaciado.pub", "--firma", "r1.firma,r2.firma",
+            )
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn("autoria | 1 clave en 2 eslabones | ", salida)
+            self.assertNotIn("2 claves", salida)
+            _sys.stderr.write(
+                "MEDICION | P-118g | el formato no crea una clave | 1 clave en 2 eslabones | 0\n"
+            )
 
     def _renombrar_origen(self, directorio: str, nombre: str, pagina: str, etiqueta: str) -> None:
         """Reescribe el origen del tramo con otra etiqueta y otra pagina, coherente.

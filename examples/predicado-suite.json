@@ -19,11 +19,11 @@
     },
     {
       "ruta": "tests/test_cadena_real.py",
-      "sha256": "277df0bac7deb8b1f2f796daccb44876cf47705161a9704ed933da2af739ff80"
+      "sha256": "0fc977c4fe15b8f17280c15efcc2c688ddb375c836ba488bda9c0cd1ddb1ff2a"
     },
     {
       "ruta": "tests/test_composicion.py",
-      "sha256": "93b106137f06f41e55ba7073efcb00f5dcc52b7036f9abba4ff8a3e07cdd7c1d"
+      "sha256": "2ab64deb02ee24126aaf19ecf33915dc575150cc0c238d94e0e48791fccc702e"
     },
     {
       "ruta": "tests/test_conservacion.py",
@@ -142,7 +142,7 @@
   },
   "salida": {
     "ruta": "examples/veredicto-suite.txt",
-    "sha256": "ab2a2b692a76281106ba5eb250edd48a6f1a6266b5ff536006385ceba78ce0ed"
+    "sha256": "09c5a398f39c63043438e5a846884ba6da04a37a686b35e819dbc49f16e61fdb"
   },
   "veredicto": "conforme",
   "h_prev": null

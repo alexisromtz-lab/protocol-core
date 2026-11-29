@@ -34,6 +34,13 @@ prueba de que la forma no era un dibujo es que mide bytes ajenos.
   * **el nombre igual no compra el enlace** (P-125j): la misma pagina tocada en
     una sola punta, con el nombre intacto, da `ROTA` y RC 1 — el empalme se mide
     sobre bytes recalculados, no sobre la etiqueta que el emisor escribio.
+  * **la autoria se cuenta, no se supone** (P-125l): la cadena publica
+    `autoria | 2 claves en 2 eslabones` con las mismas etiquetas que imprime cada
+    eslabon, para que una firma se pueda seguir de una linea a otra. Dos firmas
+    validas no son dos partes; que aqui las claves sean dos es lo que la linea
+    mide. El complemento —una sola clave en dos eslabones— lo mide P-118a sobre
+    su cadena de semilla unica, y el formato del archivo de clave no compra una
+    segunda mano.
 
 LO QUE ESTAS PRUEBAS NO MIDEN. Que las paginas commiteadas sean de verdad las de
 `psf/requests` en esas etiquetas: eso exige el arbol de tercero y aqui no viaja
@@ -545,6 +552,38 @@ class TestAtadorDePaginaAArbol(_unittest.TestCase):
             self.assertEqual(salida, commiteada,
                              "la pagina impresa y la que se firmo no son el mismo texto")
             _sys.stderr.write("MEDICION | P-125h | reemitir estable y sin escrituras | 18 filas | 0\n")
+
+    def test_p125l_la_cadena_cuenta_las_manos_que_la_firman(self) -> None:
+        """Dos firmas validas no son dos partes: la cadena publica cuantas claves hay.
+
+        QUE MIDE. Que el resumen agregado cuente **identidades** en lugar de dar
+        por hecho que cada eslabon firmado es una mano. Sobre la cadena real son
+        dos claves, y la linea las nombra con la misma etiqueta que imprime cada
+        eslabon, para que una firma se pueda seguir de una linea a otra sin
+        volver a calcular digests a mano.
+
+        QUE NO MIDE. Que esas dos claves esten en dos manos distintas: eso no lo
+        puede medir un verificador que solo ve bytes, y por eso la linea dice
+        `claves` y no `partes`. El conteo tampoco cambia el veredicto: una cadena
+        firmada dos veces por el mismo auditor es una bitacora valida —el
+        complemento lo mide P-118a—.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            codigo, salida = _verificar(directorio)
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn(
+                "autoria | 2 claves en 2 eslabones | d75a980182b1, 3d4017c3e843", salida
+            )
+            self.assertNotIn("autoria | 1 clave", salida, salida)
+            # Las dos etiquetas de la linea de autoria son las de los eslabones:
+            # el comprador puede unir las tres lineas sin recalcular nada.
+            for etiqueta in ("d75a980182b1", "3d4017c3e843"):
+                self.assertIn("firma | valida | clave %s" % etiqueta, salida)
+            _sys.stderr.write(
+                "MEDICION | P-125l | autoria de la cadena real | 2 claves en 2 eslabones | 0\n"
+            )
 
 
 if __name__ == "__main__":
