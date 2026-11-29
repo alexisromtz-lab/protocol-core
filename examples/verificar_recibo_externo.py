@@ -1409,7 +1409,11 @@ def verificar_cadena(
         # escalon ya existe en `UBICACION.md` §4 y no se inventa uno nuevo.
         if rotaciones_rotas and _rango(peor) < _rango("suplantada"):
             peor = "suplantada"
-        if 1 in codigos and peor in SOSTIENEN:
+        # Los dos escalones se aplican por rango y no por pertenencia: un veredicto
+        # leve que tape uno peor es el falso verde en la direccion peligrosa. Un
+        # eslabon refutado (RC 1) sube el agregado hasta `divergente` aunque la
+        # rotacion ya lo hubiera dejado en `suplantada`.
+        if 1 in codigos and _rango(peor) < _rango("divergente"):
             peor = "divergente"
     lineas.append(
         "cadena | %d eslabones | %d enlace(s) | %d sin medir | veredicto %s | sostiene %s"
