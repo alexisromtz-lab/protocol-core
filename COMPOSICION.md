@@ -503,6 +503,14 @@ el primero declara relevo. Sin la bandera el informe es byte a byte el de antes
 El certificado no cambia ninguna etiqueta de veredicto: añade una línea propia,
 `rotacion | declarada`, y su `limite`.
 
+**El agregado manda por rango, no por orden de escritura.** Una corrida puede
+tener dos rojos a la vez —las dos firmas refutadas por una forja consistente
+*del* frontera y el relevo roto porque ata una frontera que ya no es la del
+enlace—, y el veredicto que se imprime es el peor de los dos en el orden
+declarado de `UBICACION.md` §4: `divergente`, no `suplantada`. Que el relevo
+rompa la frontera no absuelve al eslabón refutado; un veredicto leve que tape uno
+peor es el falso verde en la dirección peligrosa (P-126g).
+
 **La fecha es un dato declarado.** Los recibos no traen reloj, así que el
 certificado se fecha a sí mismo y el verificador lo imprime como declarado. Un
 relevo fechado antes de la entrega que dice relevar no se puede detectar aquí, y
@@ -645,3 +653,4 @@ mide 64 bytes.
 | el relevo no se muda a otra frontera | P-126d |
 | sin certificado el informe es el de antes | P-126e |
 | un certificado por enlace y bien formado, o RC 2 | P-126f |
+| dos rojos a la vez: el agregado imprime el peor del orden | P-126g |

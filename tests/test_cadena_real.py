@@ -684,6 +684,31 @@ class TestRotacionDeClave(_unittest.TestCase):
             self.assertIn("firma ilegible", salida)
             _sys.stderr.write("MEDICION | P-126f RC | certificado de mas y firma corta | 2/2\n")
 
+    def test_p126g_el_relevo_roto_no_tapa_el_eslabon_refutado(self) -> None:
+        """Dos rojos a la vez: manda el peor del orden declarado, no el ultimo escrito.
+
+        La forja consistente de P-125i —las dos puntas tocadas, la frontera ciega—
+        deja las dos firmas en `REFUTA` y el agregado en `divergente`. Con el
+        relevo declarado, esa misma forja rompe tambien el certificado —ata una
+        frontera que ya no es la del enlace—, y el agregado no puede bajar a
+        `suplantada`: `divergente` es peor en `UBICACION.md` §4, y un veredicto
+        leve que tape uno peor es el falso verde en la direccion peligrosa.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            forjado = _forja_consistente(directorio, "v2.32.1")
+            codigo, salida = _verificar(directorio, rotacion=_ROTACION)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("frontera de cadena | continua | v2.32.1 | %s" % forjado[:12], salida)
+            self.assertIn("rotacion | REFUTA |", salida)
+            self.assertEqual(2, salida.count("firma | REFUTA"), salida)
+            self.assertIn("veredicto divergente | sostiene no", salida)
+            self.assertNotIn("veredicto suplantada", salida)
+            _sys.stderr.write(
+                "MEDICION | P-126g | dos rojos, manda divergente | %d\n" % codigo
+            )
+
 
 class TestAtadorDePaginaAArbol(_unittest.TestCase):
     """P-125g — `comprobar.py`: el unico acto que mira bytes de tercero.
