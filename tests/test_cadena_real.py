@@ -9,7 +9,8 @@ prueba de que la forma no era un dibujo es que mide bytes ajenos.
   * **viaja y cierra** (P-125a): trece archivos —el verificador, dos trios
     firmados, dos reglas, las tres paginas y el atador— copiados a un directorio
     ajeno contestan `-> cierra` con RC 0 y `frontera de cadena | continua`, con
-    dos claves publicas **distintas**.
+    dos claves publicas **distintas**. El tercer `limite |` —la firma dice quien
+    emitio, no que dijera la verdad— viaja una vez por eslabon, y se cuenta.
   * **el nodo compartido se recalcula desde la pagina que viaja** (P-125b): el
     `sha256` del archivo `v2.32.1.txt` es el `digest_destino` del eslabon 1 y el
     `digest_origen` del eslabon 2. El empalme no se cree de ningun campo: se
@@ -219,6 +220,10 @@ class TestCadenaReal(_unittest.TestCase):
             # Dos emisores distintos: es lo que una auditoria recurrente necesita.
             self.assertIn("firma | valida | clave d75a980182b1", salida)
             self.assertIn("firma | valida | clave 3d4017c3e843", salida)
+            # El tercer limite viaja en la cadena y en cada eslabon. Sin lector,
+            # un refactor que adelgace el informe lo borra y nada se pone rojo.
+            self.assertEqual(
+                salida.count("limite | la firma dice quien emitio estos bytes"), 2, salida)
             _sys.stderr.write("MEDICION | P-125a RC | cadena real de trece archivos | %d\n" % codigo)
 
     def test_p125b_el_nodo_compartido_se_recalcula_desde_la_pagina_que_viaja(self) -> None:

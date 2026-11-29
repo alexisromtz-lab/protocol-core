@@ -19,11 +19,11 @@
     },
     {
       "ruta": "tests/test_cadena_real.py",
-      "sha256": "4640c92ebd62f6a4affa66c4ecd3c9e1a7d6e9f554aac289d96b088d1c865570"
+      "sha256": "277df0bac7deb8b1f2f796daccb44876cf47705161a9704ed933da2af739ff80"
     },
     {
       "ruta": "tests/test_composicion.py",
-      "sha256": "439a02f6d15dd3f83486c03940924d928e9a199d037ab4183548332cc3c0fade"
+      "sha256": "93b106137f06f41e55ba7073efcb00f5dcc52b7036f9abba4ff8a3e07cdd7c1d"
     },
     {
       "ruta": "tests/test_conservacion.py",

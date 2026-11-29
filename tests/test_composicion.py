@@ -1471,6 +1471,12 @@ class TestCadenaDeRecibos(_unittest.TestCase):
                 "limite | la cadena mide el nodo compartido", salida
             )
             self.assertIn("-> cierra", salida)
+            # Una sola semilla firmo los dos eslabones: dos firmas validas no
+            # prueban dos partes. El verificador no inventa un rojo por eso; la
+            # falta de independencia viaja como limite impreso, no como veredicto.
+            with _io.open(_os.path.join(directorio, "r1.pub"), encoding="utf-8") as uno, \
+                    _io.open(_os.path.join(directorio, "r2.pub"), encoding="utf-8") as dos:
+                self.assertEqual(uno.read(), dos.read(), "la premisa es una sola clave")
 
     def test_p118b_dos_eslabones_coherentes_que_no_enlazan_no_cierran(self) -> None:
         """Cada recibo se sostiene solo; lo que miente es el enlace entre los dos."""
