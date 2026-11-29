@@ -8,7 +8,15 @@ QUE HACE. Emite los dos eslabones —`R1.json`, `R1.firma`, `R1.pub`, `R2.json`,
 `R2.firma`, `R2.pub`— sobre las tres paginas de `psf/requests` que viajan en
 esta carpeta (`v2.32.0.txt`, `v2.32.1.txt`, `v2.32.2.txt`) y las dos reglas que
 declaran el universo de cada salto. Cada eslabon se emite y se firma en un acto
-propio.
+propio. Y emite un tercer acto, `rotacion-v2.32.1.json`: la clave del primer
+eslabon declara el relevo a la del segundo, atado al nodo y a la pagina que los
+dos comparten.
+
+POR QUE HAY RELEVO QUE DECLARAR. Los dos eslabones ya demuestran que las paginas
+encadenan, y `autoria |` cuenta que son dos claves. Nada de eso dice que la
+segunda clave **relevara** a la primera: sin el certificado, una tercera clave
+cualquiera puede anadir un eslabon y la cadena lo lee como continuacion. El
+relevo lo firma la clave que se va, y solo vale para esta frontera.
 
 POR QUE DOS SEMILLAS Y NO UNA. En `../cadena-asociativa/` los dos eslabones
 firman con la misma semilla publica porque el objeto es la forma del acto. Aqui
@@ -49,6 +57,10 @@ _SEMILLAS = (
     "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
 )
 
+#: La fecha del relevo es un dato **declarado**, no un reloj: si se leyera del
+#: sistema, reemitir dejaria de reproducir los mismos bytes manana.
+_FECHA_ROTACION = "2026-11-28"
+
 #: Los dos eslabones en el orden de la cadena: nombre, tramo, paginas, regla.
 _ESLABONES = (
     ("R1", "v2.32.0=v2.32.1", ("v2.32.0.txt", "v2.32.1.txt"), "regla-v2.32.0-v2.32.1.txt"),
@@ -70,6 +82,22 @@ def _emitir(nombre: str, tramo: str, paginas: Tuple[str, str], regla: str,
         "--semilla", semilla,
         "--firma-salida", _os.path.join(destino, nombre + ".firma"),
         "--clave-salida", _os.path.join(destino, nombre + ".pub"),
+    ]
+    entorno = dict(_os.environ)
+    entorno["PYTHONPATH"] = _os.path.join(RAIZ, "src")
+    entorno["PYTHONDONTWRITEBYTECODE"] = "1"
+    return _subprocess.run(orden, cwd=RAIZ, env=entorno, check=False).returncode
+
+
+def _rotar(destino: str, semilla: str) -> int:
+    orden = [
+        _sys.executable, "-B", _os.path.join(RAIZ, "examples", "firmar_rotacion.py"),
+        "--recibo", _os.path.join(destino, "R1.json"),
+        "--desde", _os.path.join(destino, "R1.pub"),
+        "--hacia", _os.path.join(destino, "R2.pub"),
+        "--semilla", semilla,
+        "--fecha", _FECHA_ROTACION,
+        "--salida", _os.path.join(destino, "rotacion-v2.32.1.json"),
     ]
     entorno = dict(_os.environ)
     entorno["PYTHONPATH"] = _os.path.join(RAIZ, "src")
@@ -104,6 +132,12 @@ def main(argv: List[str]) -> int:
         codigo = _emitir(_ESLABONES[1][0], _ESLABONES[1][1], _ESLABONES[1][2],
                          _ESLABONES[1][3], destino, archivo)
         print("eslabon | %s | %s | RC %d" % (_ESLABONES[1][0], _ESLABONES[1][1], codigo))
+        if codigo != 0:
+            return codigo
+        with open(archivo, "w", encoding="utf-8") as flujo:
+            flujo.write(_SEMILLAS[0] + "\n")
+        codigo = _rotar(destino, archivo)
+        print("rotacion | R1 -> R2 | fecha %s | RC %d" % (_FECHA_ROTACION, codigo))
     finally:
         _os.unlink(archivo)
     return codigo

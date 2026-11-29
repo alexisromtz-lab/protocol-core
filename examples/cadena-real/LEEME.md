@@ -13,7 +13,7 @@ carpeta demuestra lo mismo sobre un sujeto ajeno: tres etiquetas consecutivas de
 
 ## Lo que viaja
 
-Trece archivos, ninguno más. El árbol de `psf/requests` **no** viaja: pesa y
+Catorce archivos, ninguno más. El árbol de `psf/requests` **no** viaja: pesa y
 caduca. Lo que viaja son los digests, y atarlos al árbol es el acto de
 `comprobar.py`.
 
@@ -22,6 +22,7 @@ verificar_recibo_externo.py       # verifica recibos y la frontera entre ellos
 comprobar.py                      # ata una página a un árbol real (lo único que mira bytes de tercero)
 R1.json  R1.firma  R1.pub        # el acto 1: v2.32.0 -> v2.32.1, firmado solo
 R2.json  R2.firma  R2.pub        # el acto 2: v2.32.1 -> v2.32.2, firmado solo
+rotacion-v2.32.1.json             # el relevo: la clave del acto 1 declara a la del acto 2
 regla-v2.32.0-v2.32.1.txt  regla-v2.32.1-v2.32.2.txt
 v2.32.0.txt  v2.32.1.txt  v2.32.2.txt     # 18 filas / 1 629 B cada una
 ```
@@ -34,7 +35,8 @@ Primero se juntan los dos actos:
 env -i PATH="$PATH" python3 -B verificar_recibo_externo.py \
     --cadena R1.json,R2.json \
     --clave R1.pub,R2.pub --firma R1.firma,R2.firma \
-    --regla regla-v2.32.0-v2.32.1.txt --regla regla-v2.32.1-v2.32.2.txt
+    --regla regla-v2.32.0-v2.32.1.txt --regla regla-v2.32.1-v2.32.2.txt \
+    --rotacion rotacion-v2.32.1.json
 ```
 
 ```
@@ -49,9 +51,20 @@ eslabon | 2 de 2 | v2.32.1 -> v2.32.2 | 1 tramo(s) | cierra
   tramo | v2.32.1->v2.32.2 | intacta | 18 filas | 372de2cb4608
   veredicto | intacta | recalculado sobre 1 tramos | sostiene si
 frontera de cadena | continua | v2.32.1 | 73588f1c1f46
+rotacion | declarada | d75a980182b1 -> 3d4017c3e843 | nodo v2.32.1 | frontera 73588f1c1f46 | fecha 2026-11-28
 cadena | 2 eslabones | 1 enlace(s) | 0 sin medir | veredicto intacta | sostiene si
+autoria | 2 claves en 2 eslabones | d75a980182b1, 3d4017c3e843
+limite | la rotacion la firma la clave que se va y ata la frontera de su enlace: acredita quien releva a quien, no que la fecha declarada sea cierta —el recibo no trae reloj— ni que las dos claves esten en manos distintas
 -> cierra                                                    # RC 0
 ```
+
+Recortado: cada eslabón imprime además sus tres `limite |` y el informe acaba con
+uno más sobre lo que la frontera no ve. Los que se citan son los que cambian.
+
+La bandera `--rotacion` es **opcional** y va con una entrada por enlace: sin ella
+la salida es la misma menos la línea `rotacion |` y su `limite |` —la `autoria |`
+sigue, porque cuenta claves y no relevos—. Una cadena que sólo quiere saber si los
+bytes encadenan no tiene por qué cargar con la pregunta del relevo.
 
 Después se ata cada página al árbol del que dice ser. Con un clon del sujeto
 delante —`git clone --depth 1 --branch v2.32.0 https://github.com/psf/requests`
@@ -105,6 +118,25 @@ recibo firmado dos veces por la misma clave prueba continuidad de bytes; dos
 claves distintas prueban lo que una auditoría recurrente necesita: que el
 segundo acto no lo firmó quien firmó el primero.
 
+## El relevo, que es la frase que faltaba
+
+Dos claves distintas dicen que hubo dos identidades. No dicen que la segunda
+**relevara** a la primera: cualquiera con una clave nueva puede añadir un eslabón
+y la cadena lo lee como continuación, porque el enlace de frontera sólo compara
+bytes. `rotacion-v2.32.1.json` es esa frase, y la firma **la clave que se va**
+sobre el nodo y la página que las dos comparten:
+
+```
+{"desde": "d75a980182b1…", "hacia": "3d4017c3e843…",
+ "nodo": "v2.32.1", "frontera": "73588f1c1f46…", "fecha": "2026-11-28"}
+```
+
+Sin la atadura a la frontera, el certificado se mudaría a otra cadena del mismo
+par de claves; sin exigir la firma de la clave saliente, una clave se coronaría a
+sí misma. Las dos forjas se recorren en `tests/test_cadena_real.py` (P-126b y
+P-126d) y las dos devuelven RC 1, igual que un carácter hexadecimal cambiado
+(P-126c).
+
 ## Falsificadores, y los tres muerden
 
 **El salto omitido.** Un `R2` emitido sobre `v2.32.0=v2.32.2` —saltarse la
@@ -147,6 +179,9 @@ un hecho del mismo tipo.
   instrumento dice `fuera` o `sobra`, no «coincide».
 - **La firma dice quién emitió los bytes**, no que el emisor dijera la verdad ni
   que la cadena mida lo que afirma medir.
+- **El relevo acredita quién releva a quién**, no cuándo ni que las dos claves
+  estén en manos distintas. La fecha del certificado la declara el firmante: el
+  recibo no trae reloj, así que no hay orden temporal que cotejar.
 - **Las semillas son públicas** (vectores de RFC 8032 §7.1), y viajan en
   `reemitir.py` porque el paquete demuestra la forma del acto. En un acto real
   cada eslabón lo firma quien lo emite y el comprador sólo recibe las claves
@@ -154,8 +189,8 @@ un hecho del mismo tipo.
 
 ## La cápsula no envejece
 
-`python3 -B examples/cadena-real/reemitir.py` reconstruye los seis archivos
-derivados con los mismos bytes —sin reloj, filas en orden canónico y Ed25519
+`python3 -B examples/cadena-real/reemitir.py` reconstruye las siete piezas
+derivadas con los mismos bytes —sin reloj, filas en orden canónico y Ed25519
 determinista (RFC 8032 §5.1.6)— y P-125d compara byte a byte contra lo
 commiteado. Las páginas se re-derivan del árbol, sin esta cápsula de por medio:
 
