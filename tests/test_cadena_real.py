@@ -6,11 +6,12 @@ compartido no lo fabricamos nosotros: son tres etiquetas consecutivas de
 `psf/requests` (`v2.32.0 -> v2.32.1 -> v2.32.2`), medidas fuera del arbol. La
 prueba de que la forma no era un dibujo es que mide bytes ajenos.
 
-  * **viaja y cierra** (P-125a): trece archivos —el verificador, dos trios
-    firmados, dos reglas, las tres paginas y el atador— copiados a un directorio
-    ajeno contestan `-> cierra` con RC 0 y `frontera de cadena | continua`, con
-    dos claves publicas **distintas**. El tercer `limite |` —la firma dice quien
-    emitio, no que dijera la verdad— viaja una vez por eslabon, y se cuenta.
+  * **viaja y cierra** (P-125a): catorce archivos —el verificador, dos trios
+    firmados, un certificado de relevo, dos reglas, las tres paginas y el
+    atador— copiados a un directorio ajeno contestan `-> cierra` con RC 0 y
+    `frontera de cadena | continua`, con dos claves publicas **distintas**. El
+    tercer `limite |` —la firma dice quien emitio, no que dijera la verdad—
+    viaja una vez por eslabon, y se cuenta.
   * **el nodo compartido se recalcula desde la pagina que viaja** (P-125b): el
     `sha256` del archivo `v2.32.1.txt` es el `digest_destino` del eslabon 1 y el
     `digest_origen` del eslabon 2. El empalme no se cree de ningun campo: se
@@ -42,6 +43,14 @@ prueba de que la forma no era un dibujo es que mide bytes ajenos.
     su cadena de semilla unica, y el formato del archivo de clave no compra una
     segunda mano.
 
+  * **el relevo se declara y se ata** (P-126a..f): la cadena publica
+    `rotacion | declarada | k1 -> k2 | nodo ... | frontera ... | fecha ...` con el
+    certificado que firma la clave **que se iba**, y refuta con RC 1 las tres
+    formas de falsearlo: que se firme a si misma la que llega (P-126b), que se
+    mude a la frontera de otro enlace (P-126d) y que se le cambie un caracter
+    hexadecimal (P-126c). Sin `--rotacion` el informe es byte a byte el de antes
+    (P-126e): la sucesion se anade, no se supone.
+
 LO QUE ESTAS PRUEBAS NO MIDEN. Que las paginas commiteadas sean de verdad las de
 `psf/requests` en esas etiquetas: eso exige el arbol de tercero y aqui no viaja
 —por eso existe `comprobar.py`, y por eso P-125g mide el instrumento, no el
@@ -60,26 +69,42 @@ import shutil as _shutil
 import subprocess as _subprocess
 import sys as _sys
 import tempfile as _tempfile
+import unicodedata as _unicodedata
 import unittest as _unittest
 from typing import Dict, Tuple
 
 _RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+_SRC = _os.path.join(_RAIZ, "src")
+if _SRC not in _sys.path:
+    _sys.path.insert(0, _SRC)
+
+from protocol.firma import firmar as _firmar  # noqa: E402
 _CADENA = _os.path.join(_RAIZ, "examples", "cadena-real")
 _VERIFICADOR = _os.path.join(_RAIZ, "examples", "verificar_recibo_externo.py")
 _EMISOR = _os.path.join(_RAIZ, "examples", "emitir_recibo.py")
 
-#: Lo que viaja al comprador: verificador, dos trios, dos reglas, tres paginas
-#: y el atador. El arbol de `psf/requests` no viaja.
+#: Lo que viaja al comprador: verificador, dos trios, el certificado de relevo,
+#: dos reglas, tres paginas y el atador. El arbol de `psf/requests` no viaja.
 _VIAJA = (
     "R1.json", "R1.firma", "R1.pub",
     "R2.json", "R2.firma", "R2.pub",
+    "rotacion-v2.32.1.json",
     "regla-v2.32.0-v2.32.1.txt", "regla-v2.32.1-v2.32.2.txt",
     "v2.32.0.txt", "v2.32.1.txt", "v2.32.2.txt",
     "comprobar.py",
 )
 
-#: Lo que la receta deriva: los dos trios, y nada mas.
-_DERIVA = ("R1.json", "R1.firma", "R1.pub", "R2.json", "R2.firma", "R2.pub")
+#: Lo que la receta deriva: los dos trios, el certificado de relevo, y nada mas.
+_DERIVA = ("R1.json", "R1.firma", "R1.pub", "R2.json", "R2.firma", "R2.pub",
+           "rotacion-v2.32.1.json")
+
+#: El certificado de relevo que firma la clave del primer eslabon.
+_ROTACION = "rotacion-v2.32.1.json"
+
+#: La semilla del primer eslabon (vector de prueba RFC 8032 §7.1): la unica que
+#: puede declarar el relevo. La segunda sirve para probar la auto-coronacion.
+_SEMILLA_1 = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+_SEMILLA_2 = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"
 
 #: Los dos eslabones, en el orden de la cadena.
 _REGLAS = ("regla-v2.32.0-v2.32.1.txt", "regla-v2.32.1-v2.32.2.txt")
@@ -111,11 +136,14 @@ def _recibido(directorio: str) -> str:
 
 def _verificar(directorio: str, *, cadena: str = "R1.json,R2.json",
                claves: str = "R1.pub,R2.pub",
-               firmas: str = "R1.firma,R2.firma") -> Tuple[int, str]:
+               firmas: str = "R1.firma,R2.firma",
+               rotacion: str = "") -> Tuple[int, str]:
     argumentos = ["verificar_recibo_externo.py", "--cadena", cadena, "--clave", claves,
                   "--firma", firmas]
     for regla in _REGLAS:
         argumentos.extend(["--regla", regla])
+    if rotacion:
+        argumentos.extend(["--rotacion", rotacion])
     return _correr(*argumentos, cwd=directorio)
 
 
@@ -202,16 +230,16 @@ def _forja_una_punta(directorio: str) -> None:
 class TestCadenaReal(_unittest.TestCase):
     """P-125 — dos actos sobre `psf/requests` y una frontera medida en bytes ajenos."""
 
-    def test_p125a_trece_archivos_bastan_para_cerrar_la_cadena(self) -> None:
-        """La cadena verifica con `env -i` lejos del arbol, y son trece archivos."""
+    def test_p125a_catorce_archivos_bastan_para_cerrar_la_cadena(self) -> None:
+        """La cadena verifica con `env -i` lejos del arbol, y son catorce archivos."""
 
         with _tempfile.TemporaryDirectory() as directorio:
             _recibido(directorio)
             self.assertEqual(
                 sorted(_os.listdir(directorio)),
                 sorted(list(_VIAJA) + ["verificar_recibo_externo.py"]),
-                "lo que viaja son trece archivos: verificador, dos trios, dos reglas, "
-                "tres paginas y el atador",
+                "lo que viaja son catorce archivos: verificador, dos trios, el "
+                "certificado de relevo, dos reglas, tres paginas y el atador",
             )
             self.assertFalse(
                 _os.path.exists(_os.path.join(directorio, "src")),
@@ -231,7 +259,7 @@ class TestCadenaReal(_unittest.TestCase):
             # un refactor que adelgace el informe lo borra y nada se pone rojo.
             self.assertEqual(
                 salida.count("limite | la firma dice quien emitio estos bytes"), 2, salida)
-            _sys.stderr.write("MEDICION | P-125a RC | cadena real de trece archivos | %d\n" % codigo)
+            _sys.stderr.write("MEDICION | P-125a RC | cadena real de catorce archivos | %d\n" % codigo)
 
     def test_p125b_el_nodo_compartido_se_recalcula_desde_la_pagina_que_viaja(self) -> None:
         """El empalme no se cree de ningun campo: es el `sha256` de `v2.32.1.txt`.
@@ -288,8 +316,12 @@ class TestCadenaReal(_unittest.TestCase):
             self.assertIn(frase, regla, "la regla %s ya no declara el cambio medido" % regla_nombre)
         _sys.stderr.write("MEDICION | P-125c | cambios por salto | 1 de 18 y 2 de 18\n")
 
-    def test_p125d_la_receta_reproduce_los_seis_archivos(self) -> None:
-        """Reemitir la cadena da los mismos seis archivos, byte a byte."""
+    def test_p125d_la_receta_reproduce_las_siete_piezas(self) -> None:
+        """Reemitir la cadena da las mismas siete piezas, byte a byte.
+
+        Las siete incluyen el certificado de relevo: si su fecha se leyera del
+        reloj, este falsador se pondria rojo manana.
+        """
 
         with _tempfile.TemporaryDirectory() as destino:
             codigo, salida = _correr(
@@ -441,6 +473,216 @@ class TestCadenaReal(_unittest.TestCase):
             _sys.stderr.write(
                 "MEDICION | P-125j RC | nombre igual, una punta tocada | %d\n" % codigo
             )
+
+
+class TestRotacionDeClave(_unittest.TestCase):
+    """P-126 — el relevo entre claves: lo declara la que se va, y solo vale aqui.
+
+    QUE MIDE. `autoria |` cuenta identidades; no dice que la segunda **relevara**
+    a la primera, y sin esa frase una tercera clave cualquiera puede anadir un
+    eslabon y la cadena lo lee como continuacion. El certificado
+    `rotacion-v2.32.1.json` es esa frase: la clave del primer eslabon firma el
+    nodo y la pagina que los dos comparten, y nombra como relevo a la clave del
+    segundo. El verificador la imprime como `rotacion | declarada`.
+
+    QUE NO MIDE. La fecha: los recibos no traen reloj, asi que el certificado se
+    fecha a si mismo y se publica como declarado. Ni que las dos claves esten en
+    manos distintas. Las dos cosas viajan en la linea `limite |` que se cuenta
+    aqui, para que un refactor que la borre ponga rojo algo.
+
+    La forja que si se puede: la del que tiene una llave. Las tres formas
+    —coronarse a si misma, mudarse a otra frontera y cambiar un caracter hex— se
+    recorren en P-126b, P-126d y P-126c, y las tres devuelven RC 1.
+    """
+
+    #: El dominio con el que se firma un relevo. Se reescribe aqui, no se importa
+    #: del verificador: dos modulos que leen la misma constante coinciden siempre
+    #: y la coincidencia no seria una medicion.
+    _DOMINIO_ROTACION = b"rotacion-de-clave/1\n"
+
+    def _canon(self, cuerpo: Dict[str, object]) -> bytes:
+        """El canon que se firma: claves ordenadas, sin espacios y sin el campo `firma`."""
+
+        texto = _json.dumps(cuerpo, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return _unicodedata.normalize("NFC", texto).encode("utf-8")
+
+    def _certificado(self, directorio: str, *, semilla: str = "", **cambios: object) -> str:
+        """Escribe `rotacion-forjada.json` desde el certificado que viaja.
+
+        Sin `semilla` el archivo sale con los campos cambiados y la firma
+        original: es la forja del que edita el JSON a mano. Con `semilla` se
+        vuelve a firmar el cuerpo, que es la forja del que tiene una llave —y la
+        unica interesante, porque la firma entonces coteja—.
+        """
+
+        with _io.open(_os.path.join(_CADENA, _ROTACION), encoding="utf-8") as flujo:
+            certificado = _json.load(flujo)
+        certificado.update(cambios)
+        if semilla:
+            cuerpo = {clave: valor for clave, valor in certificado.items() if clave != "firma"}
+            mensaje = self._DOMINIO_ROTACION + self._canon(cuerpo)
+            certificado["firma"] = _firmar(mensaje, bytes.fromhex(semilla)).hex()
+        ruta = _os.path.join(directorio, "rotacion-forjada.json")
+        with _io.open(ruta, "w", encoding="utf-8") as flujo:
+            _json.dump(certificado, flujo)
+        return ruta
+
+    def _mutar_un_hex(self, directorio: str) -> str:
+        """Cambia un caracter de la firma del certificado y no la vuelve a firmar."""
+
+        with _io.open(_os.path.join(_CADENA, _ROTACION), encoding="utf-8") as flujo:
+            certificado = _json.load(flujo)
+        firma = certificado["firma"]
+        ultimo = "0" if firma[-1] != "0" else "1"
+        certificado["firma"] = firma[:-1] + ultimo
+        ruta = _os.path.join(directorio, "rotacion-forjada.json")
+        with _io.open(ruta, "w", encoding="utf-8") as flujo:
+            _json.dump(certificado, flujo)
+        return ruta
+
+    def test_p126a_la_clave_que_se_va_declara_su_relevo(self) -> None:
+        """El certificado que viaja cierra: `rotacion | declarada` y RC 0."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            codigo, salida = _verificar(directorio, rotacion=_ROTACION)
+            self.assertEqual(codigo, 0, salida)
+            self.assertIn(
+                "rotacion | declarada | d75a980182b1 -> 3d4017c3e843 | nodo v2.32.1 | "
+                "frontera 73588f1c1f46 | fecha ",
+                salida,
+            )
+            self.assertIn("-> cierra", salida)
+            # La frontera del certificado es la que la cadena recalcula: si no
+            # coincidiera, la linea no seria `declarada` sino `REFUTA`.
+            self.assertIn("frontera de cadena | continua | v2.32.1 | 73588f1c1f46", salida)
+            # La clausula que acota lo que se acaba de comprar, contada.
+            self.assertEqual(salida.count("limite | la rotacion la firma la clave que se va"), 1, salida)
+            self.assertIn("no que la fecha declarada sea cierta", salida)
+            self.assertIn("ni que las dos claves esten en manos distintas", salida)
+            _sys.stderr.write(
+                "MEDICION | P-126a RC | relevo declarado por la clave que se va | %d\n" % codigo
+            )
+
+    def test_p126b_una_clave_no_se_corona_a_si_misma(self) -> None:
+        """Firmar el relevo con la clave que **llega** no compra la sucesion.
+
+        Es la forja obvia del que tiene una llave nueva: escribe el certificado
+        con su propia clave y el nombre del que se va en el campo `desde`. La
+        firma es valida —solo que de otra clave—, y el verificador lo nombra.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            forjada = self._certificado(directorio, semilla=_SEMILLA_2)
+            codigo, salida = _verificar(directorio, rotacion="rotacion-forjada.json")
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "rotacion | REFUTA | la firma la puso 3d4017c3e843, el relevo: "
+                "una clave no se corona a si misma",
+                salida,
+            )
+            self.assertIn("-> no cierra", salida)
+            # Los dos eslabones siguen cerrando: el rojo es del relevo, no de la cadena.
+            self.assertIn("eslabon | 1 de 2 | v2.32.0 -> v2.32.1 | 1 tramo(s) | cierra", salida)
+            self.assertIn("eslabon | 2 de 2 | v2.32.1 -> v2.32.2 | 1 tramo(s) | cierra", salida)
+            _sys.stderr.write(
+                "MEDICION | P-126b RC | relevo firmado por la clave que llega | %d\n" % codigo
+            )
+
+    def test_p126c_un_caracter_de_la_firma_del_relevo_no_coteja(self) -> None:
+        """Un caracter hexadecimal menos y el certificado deja de cotejar."""
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            self._mutar_un_hex(directorio)
+            codigo, salida = _verificar(directorio, rotacion="rotacion-forjada.json")
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("rotacion | REFUTA | la firma no coteja con d75a980182b1", salida)
+            self.assertIn("-> no cierra", salida)
+            _sys.stderr.write(
+                "MEDICION | P-126c RC | un caracter hex en la firma del relevo | %d\n" % codigo
+            )
+
+    def test_p126d_el_relevo_no_se_muda_a_otra_frontera(self) -> None:
+        """Re-firmar el relevo con la clave que se va no lo muda de enlace.
+
+        Es la forja que la firma sola no ataja: aqui **si** firma la clave que se
+        va —la firma coteja— y aun asi el certificado no vale, porque ata otra
+        pagina. Sin esta atadura, un certificado emitido para una transicion
+        serviria para cualquier otra cadena del mismo par de claves.
+        """
+
+        otra_pagina = _digest(_os.path.join(_CADENA, "v2.32.2.txt"))
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            self._certificado(directorio, semilla=_SEMILLA_1, frontera=otra_pagina)
+            codigo, salida = _verificar(directorio, rotacion="rotacion-forjada.json")
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "rotacion | REFUTA | ata la frontera %s y este enlace entrega 73588f1c1f46"
+                % otra_pagina[:12],
+                salida,
+            )
+            self.assertIn("-> no cierra", salida)
+
+            # El mismo corte por el nombre: nodo de otro salto, firma legitima.
+            self._certificado(directorio, semilla=_SEMILLA_1, nodo="v2.32.2")
+            codigo, salida = _verificar(directorio, rotacion="rotacion-forjada.json")
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn(
+                "rotacion | REFUTA | ata el nodo v2.32.2 y este enlace entrega v2.32.1", salida
+            )
+            _sys.stderr.write(
+                "MEDICION | P-126d RC | relevo mudado de frontera y de nodo | 1/1\n"
+            )
+
+    def test_p126e_sin_certificado_el_informe_es_el_de_antes(self) -> None:
+        """La ausencia de relevo no cambia una linea: se anade, no se supone.
+
+        Y el `-` explicito —«este enlace no declara relevo»— es la misma cosa, que
+        es lo que permite declararlo en una cadena de tres eslabones donde solo
+        uno rota.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            sin, salida_sin = _verificar(directorio)
+            guion, salida_guion = _verificar(directorio, rotacion="-")
+            self.assertEqual(sin, 0, salida_sin)
+            self.assertEqual(salida_guion, salida_sin, "el guion no es lo mismo que el silencio")
+            self.assertNotIn("rotacion |", salida_sin)
+            self.assertEqual(
+                salida_sin.count("limite | la firma dice quien emitio estos bytes"), 2, salida_sin)
+            self.assertIn("autoria | 2 claves en 2 eslabones", salida_sin)
+            _sys.stderr.write(
+                "MEDICION | P-126e | sin relevo el informe no cambia | %d lineas\n"
+                % len(salida_sin.splitlines())
+            )
+
+    def test_p126f_un_certificado_por_enlace_y_bien_formado(self) -> None:
+        """Un certificado de mas, o con la firma a medias, no se lee: RC 2.
+
+        No medir no es refutar: un archivo que no se puede leer se declara
+        `entrada-invalida`, nunca se cuenta como cero.
+        """
+
+        with _tempfile.TemporaryDirectory() as directorio:
+            _recibido(directorio)
+            codigo, salida = _verificar(directorio, rotacion="%s,-" % _ROTACION)
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("rotacion", salida)
+            self.assertIn("entrada-invalida", salida)
+
+            with _io.open(_os.path.join(directorio, _ROTACION), encoding="utf-8") as flujo:
+                certificado = _json.load(flujo)
+            certificado["firma"] = certificado["firma"][:64]
+            with _io.open(_os.path.join(directorio, "corta.json"), "w", encoding="utf-8") as flujo:
+                _json.dump(certificado, flujo)
+            codigo, salida = _verificar(directorio, rotacion="corta.json")
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("firma ilegible", salida)
+            _sys.stderr.write("MEDICION | P-126f RC | certificado de mas y firma corta | 2/2\n")
 
 
 class TestAtadorDePaginaAArbol(_unittest.TestCase):

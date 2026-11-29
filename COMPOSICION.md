@@ -470,12 +470,54 @@ La línea `limite` de cada corrida lo imprime, y el par P-119a/b es lo que impid
 que el límite se lea como una excusa: el instrumento refuta todo lo que cambió
 y publica, con nombre y caso, lo único que no puede refutar.
 
+**Cuántas manos firman, aunque la frontera ya cierre.** El enlace dice que los
+bytes continúan; no dice cuántas identidades hay detrás. El resumen agrega una
+línea `autoria | k claves en m eslabones`, que cuenta las claves públicas
+canonizadas —el mismo `.pub` reformateado no simula dos manos— y las nombra con
+la misma etiqueta de diez caracteres que imprime cada eslabón, para que el
+comprador una las líneas sin recalcular digests a mano. `k = 1` sobre `m > 1` es
+válido y se dice en voz alta: es la bitácora de un solo auditor. Lo que la línea
+**no** compra es independencia; que dos claves estén en dos manos no se ve en
+los bytes, y por eso dice `claves` y no `partes`.
+
+### El relevo entre claves: `--rotacion rot1.json[,-]`
+
+Una cadena con dos claves dice que hubo dos identidades. No dice que la segunda
+**relevara** a la primera: una clave nueva cualquiera puede añadir un eslabón y la
+cadena lo lee como continuación, porque el enlace de frontera sólo compara bytes.
+El certificado de relevo es esa frase que faltaba, y **la firma la clave que se
+va** —la que empezó el eslabón— sobre tres cosas juntas: qué clave llega, qué
+nodo, y qué página (el digest recalculado de la frontera). Las tres son
+necesarias y ninguna sobra:
+
+| si falta | qué compra el falsificador |
+|---|---|
+| la firma de la clave saliente | que una clave se corone a sí misma: escribe su propio relevo con el nombre del que se va en `desde` |
+| la atadura a la frontera | que el certificado se mude a otra cadena del mismo par de claves |
+| el nombre del relevo | nada: se lee del certificado, y el verificador lo coteja contra la clave del eslabón siguiente |
+
+Es **opcional, con una entrada por enlace**: `--rotacion rot1.json` en una cadena
+de dos recibos —un solo enlace—, y `--rotacion rot1.json,-` cuando hay dos y sólo
+el primero declara relevo. Sin la bandera el informe es byte a byte el de antes
+—la sucesión se añade, no se supone— y `-` es lo mismo que el silencio (P-126e).
+El certificado no cambia ninguna etiqueta de veredicto: añade una línea propia,
+`rotacion | declarada`, y su `limite`.
+
+**La fecha es un dato declarado.** Los recibos no traen reloj, así que el
+certificado se fecha a sí mismo y el verificador lo imprime como declarado. Un
+relevo fechado antes de la entrega que dice relevar no se puede detectar aquí, y
+tampoco que las dos claves estén en manos distintas: la rotación acredita **quién
+releva a quién**, no cuándo ni con qué independencia. Las dos cosas van en la
+línea `limite |` que acompaña al certificado.
+
 Las guardas de entrada gastan RC 2, que es «no me pediste una cadena»: menos de
 dos eslabones; reglas cuyo número no es el total de saltos de todos los
 eslabones; `--clave`/`--firma` sin pareja o con longitud distinta al número de
 eslabones; y `--recibo`, `--manifiesto`, `--ausente` o `--ausente-prefijo`, que
 son preguntas de un recibo suelto y en cadena se contestan eslabón a eslabón
-—cada uno las trae ya dentro de su propio bloque firmado.
+—cada uno las trae dentro de su propio bloque firmado—; y `--rotacion` con un
+número de certificados distinto al de enlaces, o con un archivo cuya firma no
+mide 64 bytes.
 
 ## 7. Lo que este objeto no hace — lista cerrada
 
@@ -596,3 +638,10 @@ son preguntas de un recibo suelto y en cadena se contestan eslabón a eslabón
 | la cadena pliega lo concluido y no lo declarado | P-118f |
 | renombrar un eslabón no lava el salto que cambió bytes (`ROTA`) | P-119a |
 | el punto ciego es página y nombre a la vez: lo demás se refuta | P-119b |
+| la cadena cuenta las claves que la firman, no los eslabones | P-125l |
+| la clave que se va declara su relevo, y el tercero lo lee | P-126a |
+| una clave no se corona a sí misma | P-126b |
+| un carácter de la firma del relevo no coteja | P-126c |
+| el relevo no se muda a otra frontera | P-126d |
+| sin certificado el informe es el de antes | P-126e |
+| un certificado por enlace y bien formado, o RC 2 | P-126f |
