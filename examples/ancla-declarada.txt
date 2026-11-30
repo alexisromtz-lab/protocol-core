@@ -20,6 +20,12 @@
 # del censo cambia de digest (86780de3… -> 89bbb197…) y el ancla anterior la
 # adjudica RANCIO, con razon. Se reancla en el commit que publica la pagina nueva,
 # por el mismo motivo que las dos veces anteriores.
+#
+# 2026-11-30, tercer acto: la compuerta `ceros` del PR #33 refuta el resumen de
+# `capsula.py` y la correccion cambia el digest del modulo, con el las dos paginas
+# y con ellas el ancla (86780de3… -> 89bbb197… -> 49672b59…). Se reancla en el
+# commit que publica esta ultima. Un ancla que sobreviviera a un cambio de bytes
+# no estaria atando nada.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=19f12d5eba0a1c2050ec9e9b5d9d3744741c11ba
+ancla=8635423b0db6e74826a49c49519aced969dabdc5
 ruta=examples/predicado-censo.json
