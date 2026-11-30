@@ -1,12 +1,12 @@
 # protocol-core
 
-**Protocolo de Custodia Determinista y Reserva de Ranuras — Versión 0.3.0**
+**Protocolo de Custodia Determinista y Reserva de Ranuras — Versión 0.3.1**
 
 Almacenamiento atómico y auditoría determinista: sustitución atómica de archivos, aislamiento de
 manifiestos por namespace, reserva determinista de ranuras y auditoría criptográfica **en frío** (sin
 red, sin credenciales, sin re-sellar nada).
 
-- **Versión**: `0.3.0` (congelada `2026-11-27T23:39:42Z`)
+- **Versión**: `0.3.1` (congelada `2026-11-30T04:15:00Z`)
 - **Python**: `>= 3.11` · **dependencias de ejecución**: ninguna
 - **Licencia dual**: el **código** bajo **AGPL-3.0** (`LICENSE`); el **SPEC** bajo
   **CC BY 4.0** (`LICENSE_SPEC_CC-BY-4.0.txt`). Resumen y terceros: `NOTICE`, en este repositorio.
@@ -220,7 +220,7 @@ python3 -B examples/emitir_predicado.py --check                   # REPRODUCE (R
 python3 -B examples/emitir_censo.py --check                       # REPRODUCE (RC 0) · REFUTA (RC 1) · RANCIO (RC 2) · NO_MEDIDO (RC 3)
 python3 -B examples/verificar_sello.py --check                    # REPRODUCE (RC 0) · REFUTA (RC 1) · RANCIO (RC 2) · NO_MEDIDO (RC 3)
 python3 -B examples/contrafirmar_censo.py --check                 # REPRODUCE (RC 0) · REFUTA (RC 1) · RANCIO (RC 2) · NO_MEDIDO (RC 3)
-PYTHONPATH=src python3 -B -c "import protocol; print(protocol.__version__)"   # 0.3.0
+PYTHONPATH=src python3 -B -c "import protocol; print(protocol.__version__)"   # 0.3.1
 python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt --regla REGLA.md --semilla S.hex --salida RUTA --excluir-prefijo node_modules/   # el emisor: pliega, declara el alcance y firma en un acto
 python3 -B examples/firmar_recibo.py --recibo RUTA --semilla ARCHIVO          # anillo 8: firma el /2 en RUTA.firma y RUTA.pub
 python3 -B examples/verificar_recibo_externo.py RUTA --clave RUTA.pub --firma RUTA.firma   # el auditor coteja firma y alcance declarado
@@ -254,7 +254,7 @@ el árbol desde un tag y corre el acto contra los recibos que le des — sin clo
 sin escribir un import:
 
 ```
-uvx --from git+https://github.com/alexisromtz-lab/protocol-core@v0.3.0 protocol-componer \
+uvx --from git+https://github.com/alexisromtz-lab/protocol-core@v0.3.1 protocol-componer \
     --recibo R1.json --recibo R2.json
 ```
 
@@ -266,33 +266,67 @@ desde un directorio limpio — idéntica, y también a `PYTHONPATH=src python3 -
 alcance | 2 recibo(s) -> 1 | 2 tramo(s)
 cadena | A -1cf813700b96-> B -5434c3b13584-> C
 tramos | 2 | peor | intacta
+atribucion | ausente · sin --firma este compuesto acredita continuidad, no autor
 limite | compone continuidad de bytes entre tramos; no que el nodo intermedio hiciera su trabajo
-limite | no coteja firmas ni reglas: componer no autentica quien emitio los eslabones
+limite | sin --firma y --clave no autentica quien emitio los eslabones; con ellas coteja la firma, no la verdad del emisor
 -> intacta
 ```
 
 El último renglón es el veredicto, y el código de salida lo repite para un CI: **0** compuesto y cada
-frontera conservada · **1** recibo inválido, frontera rota o cadena rasgada · **2** uso (archivo
-ilegible o que no es JSON) · **3** `NO_MEDIDA`, cuando algún eslabón declara que no midió. El 3 no es
-el 0: un eslabón que no midió no se lee como intacto. `--json RUTA` escribe además el compuesto en la
-forma canónica que un tercero vuelve a leer con `composicion.desde_dict`.
+frontera conservada · **1** recibo inválido, frontera rota, cadena rasgada o atribución que no coteja
+· **2** uso (archivo ilegible, que no es JSON, media pareja de firma/clave) · **3** `NO_MEDIDA`,
+cuando algún eslabón declara que no midió. El 3 no es el 0: un eslabón que no midió no se lee como
+intacto. `--json RUTA` escribe además el compuesto en la forma canónica que un tercero vuelve a leer
+con `composicion.desde_dict`.
 
-Las dos líneas `limite` viajan en **cada** corrida, también en la verde: componer compone bytes, no
-autentica autoría ni decide si el nodo intermedio hizo su trabajo. Quien necesita eso corre
+Las dos líneas `limite` viajan en **cada** corrida, también en la verde: la primera dice que componer
+no decide si el nodo intermedio hizo su trabajo; la segunda, que cotejar una firma no la convierte en
+verdad —dice **quién** emitió estos bytes, no si dijo la verdad—. Para lo primero,
 `examples/verificar_recibo_externo.py`, que a propósito no importa este paquete.
+
+### El tercer vértice: quién emitió estos bytes
+
+Un compuesto prueba continuidad; no prueba autoría: quien reescriba los dos tramos recalcula el
+compuesto entero y cuadra. La firma del emisor va **al lado** del recibo —nunca dentro, porque un
+recibo que se firma a sí mismo es un recibo que se autoriza solo— y la puerta la coteja sin red, sin
+llave privada y sin instalar nada más:
+
+```
+python3 -B examples/firmar_recibo.py --recibo compuesto.json --semilla emisor.hex   # el acto del emisor
+PYTHONPATH=src python3 -B -m protocol.cadena --recibo R1.json --recibo R2.json \
+    --firma compuesto.firma --clave compuesto.pub
+```
+
+```
+atribucion | coteja · ed25519 d04ab232742b
+-> intacta
+```
+
+**La puerta mide y nunca firma.** Firmar exige la semilla privada, y una puerta que puede firmar
+invita a la semilla a entrar al CI del comprador; por eso `--firma`/`--clave` sólo leen, y el acto de
+firmar vive en `examples/firmar_recibo.py`. Las dos afirmaciones se miden por separado y la peor
+manda: un carácter de la firma o una fila movida después de firmar dejan la cadena `intacta` y la
+atribución en `no_coteja` —**RC 1**, porque se midió y no sostiene—; media pareja o una clave que no
+mide lo que una clave gastan el **2**; y `--exigir-firma` sobre un compuesto sin firma gasta el
+**1** en vez de dejar pasar el silencio. Sin `--firma` ni exigencia, el compuesto sigue sosteniendo
+como antes: ningún consumidor anterior se rompe.
 
 ### En el workflow de un tercero, tres renglones
 
 ```yaml
-- uses: alexisromtz-lab/protocol-core@v0.3.0
+- uses: alexisromtz-lab/protocol-core@v0.3.1
   with:
     recibos: R1.json,R2.json
+    firma: compuesto.firma      # opcional: sin esto, la corrida acredita continuidad
+    clave: compuesto.pub        # opcional, y viaja con la firma o no viaja
+    exigir-firma: "true"        # opcional: convierte la ausencia de firma en RC 1
 ```
 
 La acción es **compuesta**: corre el árbol que el consumidor ya trajo (`github.action_path`), no
-descarga un artefacto, no pide secretos y no sale a la red. Sus salidas son `rc`, `veredicto` y
-`recibo`; publica el plan en la pestaña Summary y con `fallar: true` (el default) pone el paso en
-rojo cuando el código no es 0. La acción no fija versión: **el pin es el `uses:`** que escribas, así
+descarga un artefacto, no pide secretos y no sale a la red. Sus salidas son `rc`, `veredicto`,
+`recibo` y `firmado` (`true`/`false`, medido y nunca supuesto); publica el plan en la pestaña Summary
+y con `fallar: true` (el default) pone el paso en rojo cuando el código no es 0. La acción no fija
+versión: **el pin es el `uses:`** que escribas, así
 que un tag compone con la copia de ese tag y `@main` compone con `main` — sin trampa de tag circular.
 
 Que la acción **se pueda** usar y que un tercero **la use** son dos afirmaciones distintas: la

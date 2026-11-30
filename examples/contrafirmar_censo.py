@@ -24,6 +24,7 @@ RC:   0 ancla vigente · 1 refuta · 2 rancio · 3 no medida · 64 contrato ·
 
 from __future__ import annotations
 
+import datetime as _datetime
 import json as _json
 import pathlib as _pathlib
 import subprocess as _subprocess
@@ -84,10 +85,23 @@ def _git(*argumentos):
 
 
 def _fecha_de_la_ancla(ancla):
-    sello = _git("show", "-s", "--format=%cI", ancla).strip()
-    if not sello:
+    """El instante del ancla en forma canónica, calculado aquí y no por `git`.
+
+    `git show --format=%cI` no es un reloj: es un formateador, y para el mismo
+    instante su salida depende del binario. Medido el 2026-11-30 en
+    `ci-fail-closed`: la misma ancla se rindió `…T04:15:00+00:00` con el git de
+    macOS y `…T04:15:00Z` en el runner, y esa diferencia entró a la página. Los
+    digests de `entradas` y `codigo` cotejaban y el acto salía `REFUTA`: el
+    observador había vuelto a entrar al acto, esta vez por el formato de fecha.
+    `%ct` es lo contrario —segundos desde la época, un número, no una cadena— y
+    el formato lo pone este acto.
+    """
+
+    sello = _git("show", "-s", "--format=%ct", ancla).strip()
+    if not sello.isdigit():
         raise ContratoViolado("la ancla no declara fecha", ancla=ancla)
-    return sello
+    instante = _datetime.datetime.fromtimestamp(int(sello), _datetime.timezone.utc)
+    return instante.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _acto(decl):
