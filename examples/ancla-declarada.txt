@@ -8,6 +8,11 @@
 # contrafirma se emite sobre el —nunca sobre el archivo de enfrente—: si la
 # contrafirma se emitiera sobre la mesa, una pagina manipulada produciria su
 # propia contrafirma y el verificador no tendria contra que divergir.
+#
+# 2026-11-30: el anillo 4 gana la atribucion del compuesto y la version sube a
+# 0.3.1; la pagina del censo cambia de digest (9f396dbd… -> 86780de3…) y el ancla
+# anterior la adjudica RANCIO, con razon. Se reancla en el commit que publica la
+# pagina nueva, por el mismo motivo que la vez anterior.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=deed15ab06a622c57b690ebf6e4027bb8aa5d370
+ancla=e7442d6248b3e4bf457eda120b28ba7f79f03178
 ruta=examples/predicado-censo.json
