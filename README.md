@@ -1,12 +1,12 @@
 # protocol-core
 
-**Protocolo de Custodia Determinista y Reserva de Ranuras — Versión 0.3.1**
+**Protocolo de Custodia Determinista y Reserva de Ranuras — Versión 0.3.2**
 
 Almacenamiento atómico y auditoría determinista: sustitución atómica de archivos, aislamiento de
 manifiestos por namespace, reserva determinista de ranuras y auditoría criptográfica **en frío** (sin
 red, sin credenciales, sin re-sellar nada).
 
-- **Versión**: `0.3.1` (congelada `2026-11-30T04:15:00Z`)
+- **Versión**: `0.3.2` (congelada `2026-11-30T15:40:00Z`)
 - **Python**: `>= 3.11` · **dependencias de ejecución**: ninguna
 - **Licencia dual**: el **código** bajo **AGPL-3.0** (`LICENSE`); el **SPEC** bajo
   **CC BY 4.0** (`LICENSE_SPEC_CC-BY-4.0.txt`). Resumen y terceros: `NOTICE`, en este repositorio.
@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 410 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 427 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -220,7 +220,7 @@ python3 -B examples/emitir_predicado.py --check                   # REPRODUCE (R
 python3 -B examples/emitir_censo.py --check                       # REPRODUCE (RC 0) · REFUTA (RC 1) · RANCIO (RC 2) · NO_MEDIDO (RC 3)
 python3 -B examples/verificar_sello.py --check                    # REPRODUCE (RC 0) · REFUTA (RC 1) · RANCIO (RC 2) · NO_MEDIDO (RC 3)
 python3 -B examples/contrafirmar_censo.py --check                 # REPRODUCE (RC 0) · REFUTA (RC 1) · RANCIO (RC 2) · NO_MEDIDO (RC 3)
-PYTHONPATH=src python3 -B -c "import protocol; print(protocol.__version__)"   # 0.3.1
+PYTHONPATH=src python3 -B -c "import protocol; print(protocol.__version__)"   # 0.3.2
 python3 -B examples/emitir_recibo.py --tramo A=B --paginas A.txt,B.txt --regla REGLA.md --semilla S.hex --salida RUTA --excluir-prefijo node_modules/   # el emisor: pliega, declara el alcance y firma en un acto
 python3 -B examples/firmar_recibo.py --recibo RUTA --semilla ARCHIVO          # anillo 8: firma el /2 en RUTA.firma y RUTA.pub
 python3 -B examples/verificar_recibo_externo.py RUTA --clave RUTA.pub --firma RUTA.firma   # el auditor coteja firma y alcance declarado
@@ -229,7 +229,7 @@ python3 -B examples/cadena-real/comprobar.py --arbol DIR --pagina v2.32.0.txt   
 
 ```
 
-**Motor único: `unittest` de la biblioteca estándar.** Los 19 archivos de `tests/` hacen
+**Motor único: `unittest` de la biblioteca estándar.** Los 20 archivos de `tests/` hacen
 `import unittest`; 0 de los 12 `.py` rastreados hacen `import pytest`. Lo que el aparato de CI corre es
 esa misma suite con `python -m pytest -q --junitxml=/tmp/junit.xml`, donde `pytest` es el **colector**
 y el productor del junitxml, no un segundo motor de aserciones. `pytest` lo instala el runner y este
@@ -254,7 +254,7 @@ el árbol desde un tag y corre el acto contra los recibos que le des — sin clo
 sin escribir un import:
 
 ```
-uvx --from git+https://github.com/alexisromtz-lab/protocol-core@v0.3.1 protocol-componer \
+uvx --from git+https://github.com/alexisromtz-lab/protocol-core@v0.3.2 protocol-componer \
     --recibo R1.json --recibo R2.json
 ```
 
@@ -314,7 +314,7 @@ como antes: ningún consumidor anterior se rompe.
 ### En el workflow de un tercero, tres renglones
 
 ```yaml
-- uses: alexisromtz-lab/protocol-core@v0.3.1
+- uses: alexisromtz-lab/protocol-core@v0.3.2
   with:
     recibos: R1.json,R2.json
     firma: compuesto.firma      # opcional: sin esto, la corrida acredita continuidad
@@ -340,6 +340,48 @@ la atribución sobre un compuesto firmado de 2 904 B: la firma que coteja (`rc=0
 un carácter cambiado en la firma (`rc=1` con la cadena todavía `intacta`) y media pareja de firma y
 clave (`rc=2`). Corrido el 2026-11-30 en `ubuntu-latest`: 10 s de pared el conjunto, 5–8 s por
 trabajo, sin secretos y con `permissions: contents: read`.
+
+### La cápsula: ocho piezas que se verifican sin nosotros
+
+Componer y firmar todavía deja al comprador armando una carpeta a mano: el verificador por un lado,
+el compuesto por otro, la clave, una regla por tramo. `--capsula DIR` emite esa carpeta entera en un
+solo acto, y lo que queda dentro se verifica **sin red, sin secretos y sin instalar este paquete**:
+
+```
+uvx --from git+https://github.com/alexisromtz-lab/protocol-core@v0.3.2 protocol-componer \
+    --compuesto compuesto.json --firma compuesto.firma --clave compuesto.pub \
+    --regla regla-A-B.txt --regla regla-B-C.txt --capsula capsula/
+cd capsula/ && env -i /usr/bin/python3 -B verificar.py --recibo compuesto.json \
+    --firma compuesto.firma --clave compuesto.pub \
+    --regla regla-1-A-B.txt --regla regla-2-B-C.txt
+```
+
+La cápsula lleva ocho piezas: `verificar.py` (el verificador, autocontenido y sin importar este
+paquete), `compuesto.json`, `compuesto.firma`, `compuesto.pub`, una `regla-<i>-<origen>-<destino>.txt`
+por tramo, `LEEME.txt` con el comando exacto de verificación tal como se emitió, y `MANIFIESTO.txt`
+con el `sha256` de cada pieza. El `LEEME.txt` no parafrasea el veredicto: copia las líneas `-> …` y
+`limite | …` del acto que emitió el sobre, porque un resumen del veredicto es un segundo sujeto. El
+primer renglón de la corrida (`firma | valida`) y el último (`-> cierra`, **RC 0**) son la respuesta;
+un byte cambiado en el compuesto o en una regla da `-> no cierra`, **RC 1**.
+
+**Transportar no es recomponer.** `--compuesto` copia los bytes que viajaron, y por eso su veredicto
+de atribución puede cotejar: `--recibo` en cambio vuelve a plegar la cadena, y plegar escribe otro
+artículo —uno que ya no es el que se firmó—. Las dos puertas son honestas y dicen cosas distintas;
+por eso `--capsula` **exige** `--compuesto`: emitir una cápsula con un compuesto recién plegado
+entregaría una firma que no cubre lo entregado. La prueba está en `tests/test_capsula.py`: el mismo
+archivo por las dos puertas da `coteja`/RC 0 y `no_coteja`/RC 1, y la segunda deja en stderr
+`aviso | alcance |` nombrando lo que el plegado no puede devolver.
+
+Tres negativas que la puerta gasta antes de escribir nada: **2** si `DIR` existe y no está vacío
+(sin `--forzar`, y nombra `entradas=N` en vez de borrar evidencia ajena), **1** con
+`REGLA_NO_APORTADA` si falta la regla de algún tramo —emitir media cápsula es peor que no emitirla—,
+y **2** si se declara un `--verificador` que no existe: una ruta declarada que no se encuentra no cae
+al default, porque caer al default convierte un error de dedo en una cápsula verde.
+
+Que el verificador **viaje** es parte del producto: vive en `src/protocol/_datos/verificar.py` y sale
+en el wheel por `package-data`, así que quien instala el paquete tiene la cápsula; `examples/`
+es un enlace al mismo archivo, no una copia (P-129i, `tests/test_capsula.py`). Un verificador que
+sólo existe en el árbol del generador no sirve al tercero que lo necesita.
 
 ## El recibo de un acto (Anillo 0)
 

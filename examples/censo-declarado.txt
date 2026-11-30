@@ -60,7 +60,16 @@ ruta=src/protocol
 universo=protocol-core.src.protocol
 unidad=archivo
 motor=python3 -B examples/emitir_censo.py
-t_utc=2026-11-25T15:50:00Z
+t_utc=2026-11-30T16:10:00Z
 ventana=no medida: el censo declara movimiento del conjunto, no duracion
 umbral=ninguno: el censo no aplica umbral
-declarado=14
+declarado=16
+
+# 2026-11-30: entra la puerta de la capsula con dos archivos, `capsula.py` —el
+# transporte— y `_datos/verificar.py`, que hasta hoy vivia en `examples/` y por
+# eso no viajaba en el wheel: quien instalaba el paquete recibia una puerta que
+# no podia abrir. El acto midio declarado 14 contra observado 16 con
+# discrepancia 2 (pagina afa70fcee526). Se declara el 16, que es el numero
+# medido. Se deja dicho que el segundo archivo no es un anillo nuevo: es el
+# mismo verificador de siempre entrando al universo que lo cuenta, porque un
+# verificador que solo existe en el arbol del generador no sirve a un tercero.

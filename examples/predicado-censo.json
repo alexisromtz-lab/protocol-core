@@ -1,9 +1,13 @@
 {
-  "afirmacion": "el universo protocol-core.src.protocol cuenta 14 (archivo); la declaracion vigente dice 14; la discrepancia es 0",
+  "afirmacion": "el universo protocol-core.src.protocol cuenta 16 (archivo); la declaracion vigente dice 16; la discrepancia es 0",
   "entradas": [
     {
       "ruta": "src/protocol/__init__.py",
-      "sha256": "6cc08c624d1c160ef0fbb217138eaa197598d0e3964da06c00e7871fcd5686a9"
+      "sha256": "922ab06121ce85bd760662df91153e383772db2d004789085b1b1812b7a62dd3"
+    },
+    {
+      "ruta": "src/protocol/_datos/verificar.py",
+      "sha256": "96edf5ab2a074dfe60c69edc16cf2cabdb48139b2aa9f1bf62d6ad31e6a1f333"
     },
     {
       "ruta": "src/protocol/atomic.py",
@@ -19,7 +23,11 @@
     },
     {
       "ruta": "src/protocol/cadena.py",
-      "sha256": "3418a4f9c776c0bb6c997e697394a7a95a6aed8175f9eef3026698582d23bd0d"
+      "sha256": "e0759aaf95156145c009d934517749b9e56075b7b90f96059936cde059c75b8e"
+    },
+    {
+      "ruta": "src/protocol/capsula.py",
+      "sha256": "974290c23dd0f6545d5fd4c7489f91b89ca1f530b7b3ffe78ff4f809da19ffcf"
     },
     {
       "ruta": "src/protocol/composicion.py",
@@ -87,7 +95,7 @@
   },
   "salida": {
     "ruta": "examples/censo-vigente.txt",
-    "sha256": "f9c51d088669a0c4753a99a0b3d7b001e3abeb2006b9068fba7f0255bc71603c"
+    "sha256": "36e8642a34e76e6dd6303002b29ad0f3532ebe41bfb8bbec0e0660587c72a289"
   },
   "veredicto": "conforme",
   "h_prev": null
