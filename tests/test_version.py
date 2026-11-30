@@ -65,6 +65,7 @@ _DECLARACIONES: Tuple[Tuple[str, int, str], ...] = (
     # apunta a un tag que no existe; aqui ese olvido es rojo.
     ("README.md", 257, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
     ("README.md", 317, r"^- uses: alexisromtz-lab/protocol-core@v(\S+)$"),
+    ("README.md", 351, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
 )
 
 _SEMVER = _re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -141,7 +142,7 @@ class TestUnaSolaVersion(_unittest.TestCase):
         rutas = {ruta for ruta, _, _ in _DECLARACIONES}
         self.assertEqual(len(rutas), 6)
         self.assertEqual(len(set(_DECLARACIONES)), len(_DECLARACIONES))
-        self.assertEqual(len(_DECLARACIONES), 11)
+        self.assertEqual(len(_DECLARACIONES), 12)
 
     def test_p107f_el_sitio_canonico_es_el_del_paquete(self) -> None:
         """Los demas sitios citan; el paquete es el que un import lee."""

@@ -203,8 +203,22 @@ from protocol.types import (  # noqa: E402
 #: obligación que ésa declaró se cumplió midiendo. La cota se queda en los bytes
 #: del archivo y no en los del acto (5 174), que es la diferencia de un byte que
 #: ya está declarada arriba: el acto imprime la página sin su salto final.
-COPTA_LINEAS = 157
-COPTA_BYTES = 5175
+#: SUBIDA 2026-11-30 a 165 líneas y 5 447 bytes por `tests/test_capsula.py` y
+#: `src/protocol/capsula.py` —la cápsula de auditoría—, una entrada en cada bloque.
+#: Aquí sí había pronóstico y se cumplió: cada entrada cuesta 4 líneas, y 157 + 8
+#: = 165 es la cifra que P-17 midió. Los bytes se declararon sólo como «más»
+#: porque el coste de una entrada lo fija el largo de su ruta —la lección de la
+#: subida a 149—: la página pasó de 5 175 a 5 447, +272 B, y la cota se queda en
+#: los del archivo, que trae su salto final. El verificador que la cápsula lleva
+#: dentro (`src/protocol/_datos/verificar.py`) **no** entra en este predicado: la
+#: caminata de `src/protocol` no baja a `_datos`, y entra al censo, que sí es
+#: recursivo. Esa asimetría se deja escrita porque es la que explica por qué las
+#: dos cotas subieron 8 líneas y no 12.
+#: Lo que queda pre-registrado para la siguiente: 169 líneas si la próxima
+#: edición añade una entrada por bloque, y la obligación de siempre —medir la
+#: entrada, no extrapolarla de la longitud de su ruta—.
+COPTA_LINEAS = 165
+COPTA_BYTES = 5447
 #: Cota del acto de censo. Es más ancha que la de la suite porque lleva 12
 #: referencias vivas en vez de 10; se declara aparte para que una cota no mida
 #: el acto que la escribió (§medición con unidad: cada acto, su número).
@@ -245,8 +259,17 @@ COPTA_BYTES = 5175
 #: pesa 3 170 con su salto final. La cota se queda en la del archivo.
 #: El mismo acto añadió `tests/test_puerta.py`, que este censo no cuenta —su
 #: universo es el paquete— pero sí cuenta la cota de la suite, que va aparte.
-COPTA_CENSO_LINEAS = 94
-COPTA_CENSO_BYTES = 3170
+#: SUBIDA 2026-11-30 a 102 líneas y 3 453 bytes por `src/protocol/capsula.py` y
+#: `src/protocol/_datos/verificar.py`. El segundo es el verificador que hasta hoy
+#: vivía en `examples/` y no viajaba en el wheel: el censo es recursivo y lo
+#: cuenta, y por eso este acto paga 8 líneas y no 4 —la asimetría con la cota de
+#: la suite, que no baja a `_datos`, está escrita allí—. Las líneas se derivaron
+#: con la regla ya medida (94 + 2 × 4 = 102) y el acto las reprodujo exactas; los
+#: bytes se declaran como medición (3 170 → 3 453, +283 B), con la cota en los del
+#: archivo y su salto final. La declaración del censo subió de 14 a 16 en el mismo
+#: acto, así que la `afirmacion` de la página cambió de discrepancia 2 a 0.
+COPTA_CENSO_LINEAS = 102
+COPTA_CENSO_BYTES = 3453
 
 H_A = Hash(ALGORITMO, "a" * 64)
 H_B = Hash(ALGORITMO, "b" * 64)
