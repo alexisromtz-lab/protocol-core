@@ -298,8 +298,10 @@ que un tag compone con la copia de ese tag y `@main` compone con `main` — sin 
 Que la acción **se pueda** usar y que un tercero **la use** son dos afirmaciones distintas: la
 primera la prueban los falsadores P-127 de `tests/test_puerta.py`; la segunda sólo la prueba un
 repositorio que no sea éste. [`protocol-core-consumidor`](https://github.com/alexisromtz-lab/protocol-core-consumidor)
-es ese repositorio, y mide tres caminos sobre la acción publicada: `rc=0` con veredicto `intacta`,
-`rc=1` con `frontera_rota` bajo `fallar: false`, y el paso en rojo por el default `fallar: true`.
+es ese repositorio, y mide cuatro caminos sobre la acción publicada: `rc=0` con veredicto `intacta`,
+`rc=1` con `frontera_rota` bajo `fallar: false`, el paso en rojo por el default `fallar: true`, y
+`salida:` — el recibo de extremo a extremo que el trabajo archiva como artefacto descargable, con
+`origen`/`destino` y dos tramos verificados sin volver a correr la cadena.
 Corrido el 2026-11-30 en `ubuntu-latest`, 5 s por trabajo, sin secretos y con `permissions: contents: read`.
 
 ## El recibo de un acto (Anillo 0)
