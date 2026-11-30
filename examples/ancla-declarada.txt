@@ -13,6 +13,13 @@
 # entra en el mismo acto; la pagina del censo cambia de digest (9f396dbd… ->
 # 86780de3…) y el ancla anterior la adjudica RANCIO, con razon. Se reancla en el
 # commit que publica la pagina nueva, por el mismo motivo que la vez anterior.
+#
+# 2026-11-30, segundo acto del dia: la capsula de auditoria entra con
+# `src/protocol/capsula.py` y `src/protocol/_datos/verificar.py` —el verificador
+# que hasta hoy vivia en `examples/` y por eso no viajaba en el wheel—, la pagina
+# del censo cambia de digest (86780de3… -> 89bbb197…) y el ancla anterior la
+# adjudica RANCIO, con razon. Se reancla en el commit que publica la pagina nueva,
+# por el mismo motivo que las dos veces anteriores.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=e7442d6248b3e4bf457eda120b28ba7f79f03178
+ancla=19f12d5eba0a1c2050ec9e9b5d9d3744741c11ba
 ruta=examples/predicado-censo.json
