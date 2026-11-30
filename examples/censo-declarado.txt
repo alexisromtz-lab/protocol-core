@@ -47,6 +47,15 @@
 # resta. La página que midió la discrepancia se nombra aquí en vez de
 # sustituirse: el árbol que publica el 13 no es el que midió el 1.
 
+# 2026-11-28: la puerta del anillo 4 entra con `src/protocol/cadena.py` y el acto
+# midió declarado 13 contra observado 14 con discrepancia 1 (página
+# e841058d4283). Se declara el 14, que es el número medido. Este módulo no añade
+# álgebra —el anillo 4 ya estaba cerrado y su censo también—: añade el camino por
+# el que un tercero la ejecuta sin escribir un import, y el censo lo cuenta como
+# lo que es, un archivo más del paquete. Se deja dicho porque el hueco que este
+# acto cierra no era de conteo sino de puerta: el censo de módulos llevaba tres
+# anillos midiendo un paquete que no tenía entrada.
+
 ruta=src/protocol
 universo=protocol-core.src.protocol
 unidad=archivo
@@ -54,4 +63,4 @@ motor=python3 -B examples/emitir_censo.py
 t_utc=2026-11-25T15:50:00Z
 ventana=no medida: el censo declara movimiento del conjunto, no duracion
 umbral=ninguno: el censo no aplica umbral
-declarado=13
+declarado=14

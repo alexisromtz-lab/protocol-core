@@ -1,0 +1,127 @@
+# La puerta, como accion de CI. Tres lineas en el workflow de un tercero y la cadena
+# de custodia se compone sola:
+#
+#   - uses: alexisromtz-lab/protocol-core@<tag>
+#     with:
+#       recibos: recibos/A-B.json,recibos/B-C.json
+#
+# POR QUE CORRE EL ARBOL Y NO UN WHEEL. La accion ya viaja con su ref: GitHub hizo el
+# checkout al resolver `uses:`. `github.action_path` es ese checkout, asi que ejecutar
+# `-m protocol.cadena` desde ahi mide exactamente el ref que el consumidor escribio —
+# sin descargar un artefacto, sin resolver un tag, sin red de paquetes y sin que este
+# archivo tenga que citar una version (que seria una segunda fuente de verdad frente al
+# `pyproject.toml`). Un `uses: …@mi-rama` compone con el codigo de esa rama: no hay
+# trampa de tag circular.
+name: protocol-core — componer una cadena de recibos
+description: >-
+  Pliega N recibos de composición en uno de extremo a extremo, publica el veredicto y el
+  código de salida, y deja el resumen en la pestaña Summary. Cero dependencias, cero
+  secretos, cero escrituras fuera del workspace.
+
+branding:
+  icon: link
+  color: blue
+
+inputs:
+  recibos:
+    description: >-
+      Rutas de los recibos separadas por coma, en el orden de la cadena. La primera
+      entrada es el origen y la última el destino.
+    required: true
+  salida:
+    description: >-
+      Ruta donde escribir el recibo compuesto en forma canónica. Vacío (el default) no
+      escribe nada: el veredicto y el código de salida ya son el resultado.
+    required: false
+    default: ""
+  python:
+    description: >-
+      Intérprete a usar. El default es `python3` del runner; sirve cualquier >= 3.11
+      porque el paquete no tiene dependencias.
+    required: false
+    default: "python3"
+  fallar:
+    description: >-
+      `true` (el default) hace que el paso falle cuando la cadena no sostiene, de modo
+      que el PR se ponga en rojo sin que el workflow lo tenga que leer. `false` deja la
+      decisión al consumidor, que mirará `outputs.rc`.
+    required: false
+    default: "true"
+
+outputs:
+  rc:
+    description: "`0` sostiene · `1` no sostiene (frontera rota o veredicto adverso) · `2` no se pudo leer · `3` no se pudo medir."
+    value: ${{ steps.componer.outputs.rc }}
+  veredicto:
+    description: La palabra del recibo compuesto — `intacta`, `frontera_rota`, `no_medida`, …
+    value: ${{ steps.componer.outputs.veredicto }}
+  recibo:
+    description: Ruta del recibo compuesto, o vacío si no se pidió `salida`.
+    value: ${{ steps.componer.outputs.recibo }}
+
+runs:
+  using: composite
+  steps:
+    - id: componer
+      shell: bash
+      env:
+        RECIBOS: ${{ inputs.recibos }}
+        SALIDA: ${{ inputs.salida }}
+        INTERPRETE: ${{ inputs.python }}
+        FALLAR: ${{ inputs.fallar }}
+        ARBOL: ${{ github.action_path }}
+      run: |
+        set -u
+
+        # Las entradas viajan por `env:` y nunca interpoladas en el guion: una ruta con
+        # comillas o con `$` no puede convertirse en codigo.
+        argumentos=()
+        resto="$RECIBOS"
+        while [ -n "$resto" ]; do
+          caso="${resto%%,*}"
+          if [ "$caso" = "$resto" ]; then resto=""; else resto="${resto#*,}"; fi
+          caso="$(printf '%s' "$caso" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [ -n "$caso" ]; then argumentos+=(--recibo "$caso"); fi
+        done
+        if [ -n "$SALIDA" ]; then argumentos+=(--json "$SALIDA"); fi
+
+        if ! command -v "$INTERPRETE" >/dev/null 2>&1; then
+          echo "error | el interprete '$INTERPRETE' no esta en el runner" >&2
+          echo "rc=2" >> "$GITHUB_OUTPUT"
+          echo "veredicto=" >> "$GITHUB_OUTPUT"
+          echo "recibo=" >> "$GITHUB_OUTPUT"
+          exit 2
+        fi
+
+        # `-B`: el arbol de la accion no se ensucia con `__pycache__`.
+        set +e
+        salida="$(PYTHONPATH="$ARBOL/src" "$INTERPRETE" -B -m protocol.cadena "${argumentos[@]}" 2>&1)"
+        rc=$?
+        set -e
+        printf '%s\n' "$salida"
+
+        veredicto="$(printf '%s\n' "$salida" | sed -n 's/^-> //p' | tail -n 1)"
+        {
+          echo "rc=$rc"
+          echo "veredicto=$veredicto"
+          echo "recibo=$SALIDA"
+        } >> "$GITHUB_OUTPUT"
+
+        {
+          echo "### protocol-core — cadena de recibos"
+          echo
+          echo "| campo | valor |"
+          echo "|---|---|"
+          echo "| veredicto | \`${veredicto:-NO_MEDIDO}\` |"
+          echo "| rc | \`$rc\` |"
+          echo "| recibos | \`$RECIBOS\` |"
+          echo
+          echo '```'
+          printf '%s\n' "$salida"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+        if [ "$FALLAR" = "true" ] && [ "$rc" -ne 0 ]; then
+          echo "::error::la cadena no sostiene (rc=$rc, veredicto=${veredicto:-NO_MEDIDO})"
+          exit "$rc"
+        fi

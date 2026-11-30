@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 401 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 410 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -229,7 +229,7 @@ python3 -B examples/cadena-real/comprobar.py --arbol DIR --pagina v2.32.0.txt   
 
 ```
 
-**Motor único: `unittest` de la biblioteca estándar.** Los 18 archivos de `tests/` hacen
+**Motor único: `unittest` de la biblioteca estándar.** Los 19 archivos de `tests/` hacen
 `import unittest`; 0 de los 12 `.py` rastreados hacen `import pytest`. Lo que el aparato de CI corre es
 esa misma suite con `python -m pytest -q --junitxml=/tmp/junit.xml`, donde `pytest` es el **colector**
 y el productor del junitxml, no un segundo motor de aserciones. `pytest` lo instala el runner y este
@@ -245,6 +245,55 @@ ELOOP`). Sin esa corrección la corrida en darwin terminaba en `FAILED (errors=1
 del fixture, no del motor. Tercera plataforma: `NO_MEDIDO`.
 
 <!-- HUELLA-PROTOCOL-CORE-PYTEST-DEPENDENCIA-DECLARADA-20261020 -->
+
+## La puerta: componer una cadena desde fuera
+
+`componer` era un álgebra sin puerta: el anillo 4 estaba medido y probado, pero para ejercitarlo
+había que escribir Python. El paquete declara un guion (`[project.scripts]`), así que `uvx` instala
+el árbol desde un tag y corre el acto contra los recibos que le des — sin clonar, sin `PYTHONPATH` y
+sin escribir un import:
+
+```
+uvx --from git+https://github.com/alexisromtz-lab/protocol-core@v0.3.0 protocol-componer \
+    --recibo R1.json --recibo R2.json
+```
+
+Salida real sobre `examples/cadena-asociativa/{R1,R2}.json`, medida en darwin el 2026-11-28 con
+`uv 0.11.21` y `uvx --from` la copia local del árbol (idéntica a
+`PYTHONPATH=src python3 -B -m protocol.cadena`, que es el mismo acto por el otro camino):
+
+```
+alcance | 2 recibo(s) -> 1 | 2 tramo(s)
+cadena | A -1cf813700b96-> B -5434c3b13584-> C
+tramos | 2 | peor | intacta
+limite | compone continuidad de bytes entre tramos; no que el nodo intermedio hiciera su trabajo
+limite | no coteja firmas ni reglas: componer no autentica quien emitio los eslabones
+-> intacta
+```
+
+El último renglón es el veredicto, y el código de salida lo repite para un CI: **0** compuesto y cada
+frontera conservada · **1** recibo inválido, frontera rota o cadena rasgada · **2** uso (archivo
+ilegible o que no es JSON) · **3** `NO_MEDIDA`, cuando algún eslabón declara que no midió. El 3 no es
+el 0: un eslabón que no midió no se lee como intacto. `--json RUTA` escribe además el compuesto en la
+forma canónica que un tercero vuelve a leer con `composicion.desde_dict`.
+
+Las dos líneas `limite` viajan en **cada** corrida, también en la verde: componer compone bytes, no
+autentica autoría ni decide si el nodo intermedio hizo su trabajo. Quien necesita eso corre
+`examples/verificar_recibo_externo.py`, que a propósito no importa este paquete.
+
+### En el workflow de un tercero, tres renglones
+
+```yaml
+- uses: alexisromtz-lab/protocol-core@v0.3.0
+  with:
+    recibos: R1.json,R2.json
+```
+
+La acción es **compuesta**: corre el árbol que el consumidor ya trajo (`github.action_path`), no
+descarga un artefacto, no pide secretos y no sale a la red. Sus salidas son `rc`, `veredicto` y
+`recibo`; publica el plan en la pestaña Summary y con `fallar: true` (el default) pone el paso en
+rojo cuando el código no es 0. La acción no fija versión: **el pin es el `uses:`** que escribas, así
+que un tag compone con la copia de ese tag y `@main` compone con `main` — sin trampa de tag circular.
 
 ## El recibo de un acto (Anillo 0)
 

@@ -4,8 +4,8 @@ Motor declarado de la corrida:
 
     python3 -B -m unittest discover -s tests
 
-QUE MIDE. Que las nueve lineas de este arbol que declaran la version digan la
-misma, y que la lista de esas nueve lineas **no pueda quedarse corta**: el
+QUE MIDE. Que las once lineas de este arbol que declaran la version digan la
+misma, y que la lista de esas once lineas **no pueda quedarse corta**: el
 descubrimiento barre todos los archivos rastreados buscando la cadena de la
 version y exige que el resultado sea exactamente el padron. Un padron escrito a
 mano que solo se comprueba a si mismo no vigila nada; lo que lo vuelve falsable
@@ -60,6 +60,11 @@ _DECLARACIONES: Tuple[Tuple[str, int, str], ...] = (
     ("CITATION.cff", 39, r"protocol-core (\S+) \(Materia A\)\"$"),
     ("CITATION.cff", 41, r'^version: "([^"]+)"$'),
     ("NOTICE", 1, r"^protocol-core (\S+) — NOTICE$"),
+    # Los dos pines que un tercero copia tal cual: el comando de `uvx` y el `uses:` de
+    # la accion. Si un bump de version los olvida, el consumidor que copie el README
+    # apunta a un tag que no existe; aqui ese olvido es rojo.
+    ("README.md", 257, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
+    ("README.md", 287, r"^- uses: alexisromtz-lab/protocol-core@v(\S+)$"),
 )
 
 _SEMVER = _re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -98,7 +103,7 @@ class TestUnaSolaVersion(_unittest.TestCase):
     def test_p107a_la_version_del_arbol_es_un_semver(self) -> None:
         self.assertRegex(_VERSION_DEL_ARBOL, _SEMVER)
 
-    def test_p107b_los_nueve_sitios_declaran_la_misma(self) -> None:
+    def test_p107b_los_sitios_del_padron_declaran_la_misma(self) -> None:
         for ruta, numero, patron in _DECLARACIONES:
             with self.subTest(ruta=ruta, linea=numero):
                 self.assertEqual(_declarado(ruta, numero, patron), _VERSION_DEL_ARBOL)
@@ -136,7 +141,7 @@ class TestUnaSolaVersion(_unittest.TestCase):
         rutas = {ruta for ruta, _, _ in _DECLARACIONES}
         self.assertEqual(len(rutas), 6)
         self.assertEqual(len(set(_DECLARACIONES)), len(_DECLARACIONES))
-        self.assertEqual(len(_DECLARACIONES), 9)
+        self.assertEqual(len(_DECLARACIONES), 11)
 
     def test_p107f_el_sitio_canonico_es_el_del_paquete(self) -> None:
         """Los demas sitios citan; el paquete es el que un import lee."""

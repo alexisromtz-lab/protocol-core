@@ -193,8 +193,18 @@ from protocol.types import (  # noqa: E402
 #: para una de 30 —porque aquellos 135 se midieron acto-a-acto y esta cota mide
 #: archivo—. Lo que queda pre-registrado para la siguiente no es una cifra sino una
 #: obligación: medir la entrada, no extrapolarla de la longitud de su ruta.
-COPTA_LINEAS = 149
-COPTA_BYTES = 4905
+#: SUBIDA a 157 líneas y 5 175 bytes por `tests/test_puerta.py` y
+#: `src/protocol/cadena.py`: la puerta del anillo 4 es una entrada en cada bloque,
+#: porque el predicado enumera `tests/` y `src/protocol/` por caminata y no por
+#: lista escrita aquí. La cota saltó **antes** de la edición —P-17 midió 157 > 149
+#: al reemitir la página—, así que no hay pronóstico que declarar: la cifra es
+#: medición. Las dos entradas costaron 8 líneas y 270 B (4 905 → 5 175), sobre el
+#: margen de 4 896 ± 40 que la entrada anterior había dejado abierto; la
+#: obligación que ésa declaró se cumplió midiendo. La cota se queda en los bytes
+#: del archivo y no en los del acto (5 174), que es la diferencia de un byte que
+#: ya está declarada arriba: el acto imprime la página sin su salto final.
+COPTA_LINEAS = 157
+COPTA_BYTES = 5175
 #: Cota del acto de censo. Es más ancha que la de la suite porque lleva 12
 #: referencias vivas en vez de 10; se declara aparte para que una cota no mida
 #: el acto que la escribió (§medición con unidad: cada acto, su número).
@@ -225,8 +235,18 @@ COPTA_BYTES = 4905
 #: `censo-declarado.txt`), y la que la cierra declarando 13 —la que queda en el
 #: árbol— imprimió **3 033** bytes; el archivo pesa 3 034 con su salto final, que
 #: es lo que este test mide. La cota se queda en la del archivo.
-COPTA_CENSO_LINEAS = 90
-COPTA_CENSO_BYTES = 3034
+#: Subida del 2026-11-28 a 94 líneas y 3 170 bytes por la puerta del anillo 4, con
+#: la cifra **pre-registrada antes de emitir**: `src/protocol/cadena.py` es una
+#: entrada más de este censo —que enumera `src/protocol`—, 90 + 4 = 94 líneas. La
+#: predicción de líneas acertó. La de bytes se declaró sólo como «más», otra vez
+#: porque la `afirmacion` cambia con la discrepancia: la página que la abrió
+#: (declarado 13 contra observado 14, digest e841058d4283) imprimió 3 172 B, y la
+#: que la cerró declarando 14 —la que queda en el árbol— **3 169**; el archivo
+#: pesa 3 170 con su salto final. La cota se queda en la del archivo.
+#: El mismo acto añadió `tests/test_puerta.py`, que este censo no cuenta —su
+#: universo es el paquete— pero sí cuenta la cota de la suite, que va aparte.
+COPTA_CENSO_LINEAS = 94
+COPTA_CENSO_BYTES = 3170
 
 H_A = Hash(ALGORITMO, "a" * 64)
 H_B = Hash(ALGORITMO, "b" * 64)
