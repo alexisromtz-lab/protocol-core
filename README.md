@@ -259,8 +259,8 @@ uvx --from git+https://github.com/alexisromtz-lab/protocol-core@v0.3.0 protocol-
 ```
 
 Salida real sobre `examples/cadena-asociativa/{R1,R2}.json`, medida en darwin el 2026-11-28 con
-`uv 0.11.21` y `uvx --from` la copia local del árbol (idéntica a
-`PYTHONPATH=src python3 -B -m protocol.cadena`, que es el mismo acto por el otro camino):
+`uv 0.11.21`: primero con `uvx --from` la copia local del árbol, y luego contra la etiqueta publicada
+desde un directorio limpio — idéntica, y también a `PYTHONPATH=src python3 -B -m protocol.cadena`:
 
 ```
 alcance | 2 recibo(s) -> 1 | 2 tramo(s)
