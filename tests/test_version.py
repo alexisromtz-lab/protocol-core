@@ -64,7 +64,7 @@ _DECLARACIONES: Tuple[Tuple[str, int, str], ...] = (
     # la accion. Si un bump de version los olvida, el consumidor que copie el README
     # apunta a un tag que no existe; aqui ese olvido es rojo.
     ("README.md", 257, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
-    ("README.md", 287, r"^- uses: alexisromtz-lab/protocol-core@v(\S+)$"),
+    ("README.md", 317, r"^- uses: alexisromtz-lab/protocol-core@v(\S+)$"),
 )
 
 _SEMVER = _re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")

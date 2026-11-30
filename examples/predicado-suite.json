@@ -59,7 +59,7 @@
     },
     {
       "ruta": "tests/test_puerta.py",
-      "sha256": "bd22f2c82fcde5e4fa8d1c59536a0ce2c4eeefadbcfc7ea6c0cbfb57a1a44de4"
+      "sha256": "7166ce3567bf9aa1b31f42f858413e90dc2eeaa67066b7db32bcfe45e30a9035"
     },
     {
       "ruta": "tests/test_sobre.py",
@@ -75,7 +75,7 @@
     },
     {
       "ruta": "tests/test_version.py",
-      "sha256": "7cee17223e42080b590fd110857183f29802f82479e3c26254f0c9ede1263b46"
+      "sha256": "f94871086825a919f9f32662834aa18e3b4622aa3de9903651726d733e9929db"
     }
   ],
   "codigo": [
@@ -85,7 +85,7 @@
     },
     {
       "ruta": "src/protocol/__init__.py",
-      "sha256": "81a5a222f30b6ec17fa5142b4ae2de8493cb3195cf68119d0b60a838ffea11c9"
+      "sha256": "6cc08c624d1c160ef0fbb217138eaa197598d0e3964da06c00e7871fcd5686a9"
     },
     {
       "ruta": "src/protocol/atomic.py",
@@ -101,7 +101,7 @@
     },
     {
       "ruta": "src/protocol/cadena.py",
-      "sha256": "9dcb2353be146e84a52c32422cd352fab14c89218b4342c892f2fdfac42236b0"
+      "sha256": "3418a4f9c776c0bb6c997e697394a7a95a6aed8175f9eef3026698582d23bd0d"
     },
     {
       "ruta": "src/protocol/composicion.py",
@@ -150,7 +150,7 @@
   },
   "salida": {
     "ruta": "examples/veredicto-suite.txt",
-    "sha256": "35deaa0d2823da4c7a6ec295968d4ef44257b5b4db4cc162867532f99e3b9c41"
+    "sha256": "e2e855ec8f3fadd41b59b71f2e96f8b556337106e77c011b72958a42c9c77db5"
   },
   "veredicto": "conforme",
   "h_prev": null

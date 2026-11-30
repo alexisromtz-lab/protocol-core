@@ -47,10 +47,29 @@ inputs:
       decisión al consumidor, que mirará `outputs.rc`.
     required: false
     default: "true"
+  firma:
+    description: >-
+      Ruta del archivo de firma Ed25519 que el emisor puso al lado del compuesto. Con
+      `clave`, la acción coteja la atribución además de componer. La acción **no firma**:
+      firmar exige la semilla privada y este paso corre sin secretos.
+    required: false
+    default: ""
+  clave:
+    description: >-
+      Ruta de la clave pública del emisor. Se pasa junto con `firma` o no se pasa ninguna
+      de las dos: media pareja gasta `2`.
+    required: false
+    default: ""
+  exigir-firma:
+    description: >-
+      `true` convierte en rojo (`1`) el compuesto sin firma. Útil cuando el contrato dice
+      «toda entrega va firmada» y el default permisivo escondería la falta.
+    required: false
+    default: "false"
 
 outputs:
   rc:
-    description: "`0` sostiene · `1` no sostiene (frontera rota o veredicto adverso) · `2` no se pudo leer · `3` no se pudo medir."
+    description: "`0` sostiene · `1` no sostiene (frontera rota, veredicto adverso o atribución que no coteja) · `2` no se pudo leer · `3` no se pudo medir."
     value: ${{ steps.componer.outputs.rc }}
   veredicto:
     description: La palabra del recibo compuesto — `intacta`, `frontera_rota`, `no_medida`, …
@@ -58,6 +77,11 @@ outputs:
   recibo:
     description: Ruta del recibo compuesto, o vacío si no se pidió `salida`.
     value: ${{ steps.componer.outputs.recibo }}
+  firmado:
+    description: >-
+      `true` si la firma y la clave del emisor reconocen el compuesto; `false` en cualquier
+      otro caso —sin firma incluida—. Nunca dice `true` por ausencia de firma.
+    value: ${{ steps.componer.outputs.firmado }}
 
 runs:
   using: composite
@@ -69,6 +93,9 @@ runs:
         SALIDA: ${{ inputs.salida }}
         INTERPRETE: ${{ inputs.python }}
         FALLAR: ${{ inputs.fallar }}
+        FIRMA: ${{ inputs.firma }}
+        CLAVE: ${{ inputs.clave }}
+        EXIGIR: ${{ inputs.exigir-firma }}
         ARBOL: ${{ github.action_path }}
       run: |
         set -u
@@ -84,12 +111,15 @@ runs:
           if [ -n "$caso" ]; then argumentos+=(--recibo "$caso"); fi
         done
         if [ -n "$SALIDA" ]; then argumentos+=(--json "$SALIDA"); fi
+        if [ -n "$FIRMA" ] || [ -n "$CLAVE" ]; then argumentos+=(--firma "$FIRMA" --clave "$CLAVE"); fi
+        if [ "$EXIGIR" = "true" ]; then argumentos+=(--exigir-firma); fi
 
         if ! command -v "$INTERPRETE" >/dev/null 2>&1; then
           echo "error | el interprete '$INTERPRETE' no esta en el runner" >&2
           echo "rc=2" >> "$GITHUB_OUTPUT"
           echo "veredicto=" >> "$GITHUB_OUTPUT"
           echo "recibo=" >> "$GITHUB_OUTPUT"
+          echo "firmado=false" >> "$GITHUB_OUTPUT"
           exit 2
         fi
 
@@ -101,10 +131,14 @@ runs:
         printf '%s\n' "$salida"
 
         veredicto="$(printf '%s\n' "$salida" | sed -n 's/^-> //p' | tail -n 1)"
+        atribucion="$(printf '%s\n' "$salida" | sed -n 's/^atribucion | //p' | tail -n 1)"
+        firmado=false
+        case "$atribucion" in coteja*) firmado=true ;; esac
         {
           echo "rc=$rc"
           echo "veredicto=$veredicto"
           echo "recibo=$SALIDA"
+          echo "firmado=$firmado"
         } >> "$GITHUB_OUTPUT"
 
         {
@@ -113,6 +147,7 @@ runs:
           echo "| campo | valor |"
           echo "|---|---|"
           echo "| veredicto | \`${veredicto:-NO_MEDIDO}\` |"
+          echo "| firmado | \`$firmado\` |"
           echo "| rc | \`$rc\` |"
           echo "| recibos | \`$RECIBOS\` |"
           echo

@@ -37,6 +37,14 @@ veredicto y un codigo de salida en vez de una API.
   * **la puerta esta declarada y es llamable sin argumentos** (P-127h):
     `[project.scripts]` apunta a un destino que existe y acepta el contrato de
     `console_scripts`.
+  * **la firma coteja, y la puerta no firma** (P-127i..n): un compuesto con
+    `.firma` y `.pub` al lado verifica su atribucion **sin red y sin llave
+    privada**; la puerta mide y nunca emite. Un caracter de la firma o una fila
+    movida despues de firmar gastan el `1` mientras la cadena sigue diciendo
+    `intacta` —dos afirmaciones distintas, y la peor manda—; media pareja o una
+    clave que no mide lo que una clave gastan el `2`; `--exigir-firma` sin firma
+    gasta el `1`; y sin firma ni exigencia el compuesto sigue sosteniendo, para
+    que ningun consumidor anterior se rompa (P-127n).
 """
 
 from __future__ import annotations
@@ -65,12 +73,33 @@ from protocol.composicion import (  # noqa: E402
     componer as _componer,
     desde_dict as _desde_dict,
 )
+from protocol.firma import (  # noqa: E402
+    clave_publica as _clave_publica,
+    firmar_recibo as _firmar_recibo,
+)
 from protocol.types import ContratoViolado as _ContratoViolado  # noqa: E402
 
 _RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _CADENA = _os.path.join(_RAIZ, "examples", "cadena-asociativa")
 _R1 = _os.path.join(_CADENA, "R1.json")
 _R2 = _os.path.join(_CADENA, "R2.json")
+
+#: Semilla de prueba, publica por construccion. No firma nada que se entregue: existe
+#: para que la suite emita un compuesto firmado sin llaves reales. La llave publicada
+#: por el emisor de verdad vive en `examples/cadena-real/R1.pub`, y no se toca aqui.
+_SEMILLA = bytes.fromhex("11" * 32)
+
+
+def _firmar(directorio: str, datos: dict) -> "tuple[str, str]":
+    """(firma, clave) de `datos`, escritas al lado, como las deja el acto del emisor."""
+
+    firma = _os.path.join(directorio, "compuesto.firma")
+    clave = _os.path.join(directorio, "compuesto.pub")
+    with open(firma, "w", encoding="utf-8") as flujo:
+        flujo.write(_firmar_recibo(datos, _SEMILLA) + "\n")
+    with open(clave, "w", encoding="utf-8") as flujo:
+        flujo.write(_clave_publica(_SEMILLA).hex() + "\n")
+    return firma, clave
 
 
 def _medicion(etiqueta: str, valor: object) -> None:
@@ -249,6 +278,98 @@ class TestPuertaHablaElDialectoDelVerificador(_unittest.TestCase):
         self.assertEqual(cierres, [len(lineas) - 1])
         self.assertLess(max(limites), cierres[0])
         _medicion("P-127f · limites y cierre", (len(limites), cierres[0]))
+
+
+class TestPuertaCotejaLaAtribucion(_unittest.TestCase):
+    """P-127i..n — el compuesto puede traer autor, y la puerta lo coteja sin firmar."""
+
+    def setUp(self) -> None:
+        self.directorio = _tempfile.mkdtemp(prefix="puerta-firma-")
+        self.composicion = _os.path.join(self.directorio, "compuesto.json")
+        codigo, _, errores = _correr(
+            ["--recibo", _R1, "--recibo", _R2, "--json", self.composicion]
+        )
+        self.assertEqual(codigo, 0, errores)
+        self.firma, self.clave = _firmar(self.directorio, _leer_json(self.composicion))
+
+    def _cotejar(self, *extra: str) -> "tuple[int, str, str]":
+        return _correr(["--recibo", _R1, "--recibo", _R2, *extra])
+
+    def test_p127i_la_firma_del_emisor_coteja_el_compuesto(self) -> None:
+        codigo, salida, errores = self._cotejar("--firma", self.firma, "--clave", self.clave)
+        self.assertEqual(codigo, 0, errores)
+
+        lineas = [linea for linea in salida.splitlines() if linea.startswith("atribucion | ")]
+        self.assertEqual(len(lineas), 1, salida)
+        self.assertTrue(lineas[0].startswith("atribucion | coteja"), lineas)
+        _medicion("P-127i · atribucion", lineas[0])
+
+    def test_p127j_un_caracter_de_la_firma_no_coteja_y_la_cadena_sigue_intacta(self) -> None:
+        with open(self.firma, "r", encoding="utf-8") as flujo:
+            texto = flujo.read().strip()
+        falsa = _os.path.join(self.directorio, "falsa.firma")
+        with open(falsa, "w", encoding="utf-8") as flujo:
+            primera = "f" if texto[0] != "f" else "0"
+            flujo.write(primera + texto[1:] + "\n")
+
+        codigo, salida, _ = self._cotejar("--firma", falsa, "--clave", self.clave)
+        self.assertEqual(codigo, 1)
+        self.assertIn("atribucion | no_coteja", salida)
+        # La cadena no se toca: lo roto es la atribucion, y el recibo lo sigue diciendo.
+        self.assertIn("-> intacta", salida)
+        _medicion("P-127j · firma alterada", "rc=1 · cadena intacta")
+
+    def test_p127k_una_fila_cambiada_despues_de_firmar_no_coteja(self) -> None:
+        datos = _copy.deepcopy(_leer_json(self.composicion))
+        datos["tramos"][0]["pagina_origen"][0]["digest"] = "0" * 64
+        with self.assertRaises(_ContratoViolado) as contexto:
+            _desde_dict(datos)
+        datos["tramos"][0]["digest_origen"] = contexto.exception.campos["recalculado"]
+        _desde_dict(datos)  # el recibo sigue siendo valido: lo que cambio es lo firmado
+
+        ruta = _escribir_json(self.directorio, "mutado.json", datos)
+        codigo, salida, errores = _correr(
+            ["--recibo", ruta, "--firma", self.firma, "--clave", self.clave]
+        )
+        self.assertEqual(codigo, 1, errores)
+        self.assertIn("atribucion | no_coteja", salida)
+        self.assertIn("-> intacta", salida)
+        _medicion("P-127k · una fila movida tras firmar", "rc=1 · cadena intacta")
+
+    def test_p127l_media_pareja_o_clave_ilegible_gastan_el_2(self) -> None:
+        medidos = {}
+
+        codigo, _, errores = self._cotejar("--firma", self.firma)
+        medidos["sin clave"] = codigo
+        self.assertEqual(codigo, 2, errores)
+
+        codigo, _, errores = self._cotejar(
+            "--firma", self.firma, "--clave", _os.path.join(self.directorio, "no-existe.pub")
+        )
+        medidos["clave inexistente"] = codigo
+        self.assertEqual(codigo, 2, errores)
+
+        corta = _os.path.join(self.directorio, "corta.pub")
+        with open(corta, "w", encoding="utf-8") as flujo:
+            flujo.write("0011\n")
+        codigo, _, errores = self._cotejar("--firma", self.firma, "--clave", corta)
+        medidos["clave corta"] = codigo
+        self.assertEqual(codigo, 2, errores)
+
+        _medicion("P-127l · no se puede leer", medidos)
+
+    def test_p127m_exigir_firma_sin_firma_gasta_el_1(self) -> None:
+        codigo, salida, errores = self._cotejar("--exigir-firma")
+        self.assertEqual(codigo, 1, errores)
+        self.assertIn("atribucion | ausente", salida)
+        self.assertIn("-> intacta", salida)
+        _medicion("P-127m · firma exigida y ausente", "rc=1")
+
+    def test_p127n_sin_firma_el_compuesto_sigue_sosteniendo(self) -> None:
+        codigo, salida, errores = self._cotejar()
+        self.assertEqual(codigo, 0, errores)
+        self.assertIn("atribucion | ausente", salida)
+        _medicion("P-127n · retrocompatible", "rc=0 · sin firma")
 
 
 class TestLaAccionDeclaraLoQueEjecuta(_unittest.TestCase):
