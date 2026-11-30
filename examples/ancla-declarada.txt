@@ -1,6 +1,13 @@
 # La frontera del acto. Lo que está a la izquierda del `=` lo escribe una
 # persona; lo que está a la derecha es una declaración, no una medición.
 # La fecha NO se declara aquí: se mide con `git show` sobre la propia ancla.
+#
+# 2026-11-28: la puerta del anillo 4 cambia `examples/predicado-censo.json` (el
+# paquete pasa de 13 a 14 archivos), asi que el ancla anterior deja de describir
+# el arbol de la mesa. Se reancla en el commit que publica la pagina nueva, y la
+# contrafirma se emite sobre el —nunca sobre el archivo de enfrente—: si la
+# contrafirma se emitiera sobre la mesa, una pagina manipulada produciria su
+# propia contrafirma y el verificador no tendria contra que divergir.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=777f4407bc4051e3f360895f89567932313cec97
+ancla=deed15ab06a622c57b690ebf6e4027bb8aa5d370
 ruta=examples/predicado-censo.json

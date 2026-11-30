@@ -42,6 +42,14 @@ description = "Ficha, partición y manifiesto medidos fuera de banda, y los inva
 requires-python = ">=3.11"
 dependencies = []
 
+# La puerta: un comando, y ninguna dependencia nueva. `pip install` deja
+# `protocol-componer` en el PATH y `uvx --from git+…` lo resuelve en un entorno
+# efímero sin instalar nada de forma permanente. El destino es `protocol.cadena:cli`
+# —una función sin argumentos propios, que es el contrato de `console_scripts`— y
+# no el `main(argv)` que usan los actos de `examples/`.
+[project.scripts]
+protocol-componer = "protocol.cadena:cli"
+
 # Extra de DESARROLLO, no de ejecución: NO se distribuye con el paquete y no
 # contradice `dependencies = []` (§0.4). Declara lo que el aparato ya instala
 # a ciegas, para que la instalación tenga un portador en el manifiesto y no
