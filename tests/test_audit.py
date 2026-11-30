@@ -868,5 +868,51 @@ class TestCotejoDeLaContrafirma(_unittest.TestCase):
         _medicion("P-29b contrafirma | otro acto refuta", codigo.name)
 
 
+class TestFechaDelAncla(_unittest.TestCase):
+    """P-128 — el formato de fecha del ancla lo pone el acto, no el `git` de turno.
+
+    Medido el 2026-11-30 en `ci-fail-closed`: con la página emitida aquí, la
+    compuerta del runner dio `REFUTA | la pagina nombra este arbol y no lo
+    describe` con `entradas` y `codigo` cotejando. La causa era `%cI`, que rinde
+    el mismo instante como `…+00:00` en el git de macOS y como `…Z` en el del
+    runner: la fecha entraba a la página como cadena de otro programa.
+
+    La prueba no compara contra el `git` de esta máquina —eso la haría verde aquí
+    y roja allí, que es el defecto— sino que le da al acto un `git` falso: si el
+    acto pide el formateador, recibe la cadena con desfase y la prueba cae.
+    """
+
+    INSTANTE = "2026-11-30T04:15:00Z"
+    EPOCA = "1796012100"  # el mismo instante, en segundos desde la época
+
+    def setUp(self) -> None:
+        self.acto = _cargar_contrafirma()
+        self.pedidos = []
+        previo = self.acto._git
+        self.addCleanup(setattr, self.acto, "_git", previo)
+
+        def _git_falso(*argumentos):
+            self.pedidos.append(" ".join(argumentos))
+            # El formateador miente con el desfase que midió el runner de macOS.
+            return "2026-11-30T04:15:00+00:00" if "%cI" in argumentos[-1] else self.EPOCA
+
+        self.acto._git = _git_falso
+
+    def test_p128_la_fecha_del_ancla_es_canonica_y_no_del_formateador(self) -> None:
+        self.assertEqual(self.acto._fecha_de_la_ancla("e7442d6"), self.INSTANTE)
+        self.assertTrue(
+            all("%cI" not in pedido for pedido in self.pedidos),
+            "el acto pidió el formateador de git: la fecha volvió a ser cadena ajena",
+        )
+        _medicion("P-128 ancla | fecha canonica", self.INSTANTE)
+
+    def test_p128_b_sin_epoca_no_hay_fecha(self) -> None:
+        self.acto._git = lambda *_: ""
+
+        with self.assertRaises(ContratoViolado):
+            self.acto._fecha_de_la_ancla("e7442d6")
+        _medicion("P-128b ancla | sin epoca, contrato", "ContratoViolado")
+
+
 if __name__ == "__main__":  # pragma: no cover
     _unittest.main()
