@@ -251,15 +251,19 @@ def leer_bytes(ruta: str, que: str) -> bytes:
 
 
 def resumen(nombres: Sequence[str]) -> Dict[str, int]:
-    """Conteo por clase, para que la linea `capsula |` no sea una lista sin forma."""
+    """Conteo por clase, para que la linea `capsula |` no sea una lista sin forma.
 
-    conteo: Dict[str, int] = {}
-    for nombre in nombres:
-        if nombre.startswith("regla-"):
-            clave = "regla"
-        elif nombre in (NOMBRE_FIRMA, NOMBRE_CLAVE):
-            clave = "atribucion"
-        else:
-            clave = "acto"
-        conteo[clave] = conteo.get(clave, 0) + 1
-    return conteo
+    Las tres clases se cuentan sobre la lista que se acaba de escribir —`len` de
+    lo enumerado, no un valor por defecto—: un `conteo.get(clave, 0)` inventaria
+    un cero que nadie midio cuando la clase no aparece.
+    """
+
+    reglas = [nombre for nombre in nombres if nombre.startswith("regla-")]
+    atribucion = [
+        nombre for nombre in nombres if nombre in (NOMBRE_FIRMA, NOMBRE_CLAVE)
+    ]
+    return {
+        "acto": len(nombres) - len(reglas) - len(atribucion),
+        "atribucion": len(atribucion),
+        "regla": len(reglas),
+    }

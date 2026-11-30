@@ -27,7 +27,7 @@
     },
     {
       "ruta": "src/protocol/capsula.py",
-      "sha256": "974290c23dd0f6545d5fd4c7489f91b89ca1f530b7b3ffe78ff4f809da19ffcf"
+      "sha256": "3f6daa087a00d5742c5a9d443eee15793f6363440b31344e2731614ca8a90f61"
     },
     {
       "ruta": "src/protocol/composicion.py",
