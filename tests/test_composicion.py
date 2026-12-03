@@ -60,13 +60,18 @@ from protocol.ausencia import (  # noqa: E402
     pagina_desde_manifiesto,
 )
 from protocol.composicion import (  # noqa: E402
+    FORMATO_DAG,
     RANGO,
+    EstadoDeFrontera,
     Recibo,
     Tramo,
     VeredictoDeComposicion,
     a_dict,
+    a_dict_dag,
     componer,
+    componer_dag,
     desde_dict,
+    desde_dict_dag,
     identidad,
 )
 from protocol.types import ContratoViolado  # noqa: E402
@@ -1899,3 +1904,218 @@ class TestBanderaQueNoMide(_unittest.TestCase):
         self.assertEqual(codigo, 0, salida)
         self.assertIn("-> cierra", salida)
         _sys.stderr.write("MEDICION | P-126d RC | demo sin bandera ajena | %d\n" % codigo)
+
+
+class TestConvergenciaEnDag(_unittest.TestCase):
+    """P-130 — la composicion que no es una cadena: k ramas en un nodo.
+
+    QUE MIDE. Que `componer_dag` no invente una cadena donde hay una
+    convergencia: exige que cada rama termine en el nodo, que lo que dejo sea
+    exactamente la pagina que el nodo declara, y que la salida lea esa misma
+    pagina. Una rama que no dejo pagina se publica `sin_medir`; una que dejo
+    otra se publica `rota` y se nombra. La misma rama contada dos veces no suma
+    confianza: levanta.
+
+    LO QUE NO MIDE. Que cada proveedor hiciera su trabajo —el DAG certifica
+    convergencia de bytes, no correccion—; ni que las ramas sean
+    independientes: dos caminos que comparten un tramo siguen siendo dos
+    recibos y el DAG no reconstruye quien copio a quien.
+    """
+
+    def _ramas(self, pagina, *nodos: str) -> List[Recibo]:
+        return [_salto(nodo, "N", pagina) for nodo in nodos]
+
+    def test_p130a_tres_ramas_que_cierran_convergen_en_intacta(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        dag = componer_dag(
+            self._ramas(pagina, "A", "B", "C"),
+            "N",
+            pagina.filas,
+            _salto("N", "F", pagina),
+        )
+        self.assertIs(dag.veredicto, _V.INTACTA)
+        self.assertTrue(dag.sostiene)
+        self.assertTrue(dag.conservado)
+        self.assertEqual(dag.digest_consumidor, pagina.digest)
+        self.assertEqual(dag.ramas_no_soportadas, ())
+        self.assertEqual(dag.tramos_no_soportados, ())
+        self.assertEqual(
+            [frontera.estado for frontera in dag.fronteras],
+            [EstadoDeFrontera.CIERRA] * 3,
+        )
+        self.assertEqual(dag.salida.destino, "F")
+        self.assertIn("invariante | conservada", "\n".join(dag.lineas()))
+        _sys.stderr.write("MEDICION | P-130a | ramas que convergen | 3 | 0 no soportan\n")
+
+    def test_p130b_la_rama_sin_pagina_es_no_medida_y_no_intacta(self) -> None:
+        """No haber medido una rama no es que la rama coincida con el nodo."""
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        vacua = Recibo(tramos=(Tramo(origen="B", destino="N", veredicto=_V.NO_MEDIDA),))
+        dag = componer_dag([_salto("A", "N", pagina), vacua], "N", pagina.filas)
+        self.assertIs(dag.veredicto, _V.NO_MEDIDA)
+        self.assertFalse(dag.conservado)
+        self.assertFalse(dag.sostiene)
+        self.assertEqual(dag.ramas_no_soportadas, ("B->N",))
+        self.assertIn("frontera | B->N | sin_medir", "\n".join(dag.lineas()))
+        _sys.stderr.write("MEDICION | P-130b | rama sin pagina | no_medida | 0 verdes\n")
+
+    def test_p130c_la_rama_que_dejo_otra_pagina_rompe_la_frontera(self) -> None:
+        """El hallazgo nombra la rama y los dos digests; no elige culpable."""
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        otra = _otra_pagina("a.tsv", "b.tsv")
+        dag = componer_dag(
+            [_salto("A", "N", pagina), _salto("B", "N", otra)],
+            "N",
+            pagina.filas,
+        )
+        self.assertIs(dag.veredicto, _V.FRONTERA_ROTA)
+        self.assertFalse(dag.conservado)
+        self.assertFalse(dag.sostiene)
+        self.assertEqual(dag.ramas_no_soportadas, ("B->N",))
+        self.assertEqual(dag.tramos_no_soportados, ("B->N | frontera:rota",))
+        frontera = {f.etiqueta: f for f in dag.fronteras}["B->N"]
+        self.assertEqual(frontera.esperado, pagina.digest)
+        self.assertEqual(frontera.leido, otra.digest)
+        self.assertIn("esperado %s" % pagina.digest[:12], "\n".join(dag.lineas()))
+        self.assertIn("leido %s" % otra.digest[:12], "\n".join(dag.lineas()))
+        _sys.stderr.write("MEDICION | P-130c | frontera rota | nombra B->N | 0 verdes\n")
+
+    def test_p130d_la_misma_rama_dos_veces_no_suma_confianza(self) -> None:
+        """Dos copias del mismo recibo son un camino contado dos veces."""
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        rama = _salto("A", "N", pagina)
+        with self.assertRaises(ContratoViolado):
+            componer_dag([rama, rama], "N", pagina.filas)
+        # Una identidad tampoco es una segunda rama: no aporta camino.
+        neutro = identidad("N", pagina.filas)
+        with self.assertRaises(ContratoViolado):
+            componer_dag([rama, neutro], "N", pagina.filas)
+        _sys.stderr.write("MEDICION | P-130d | doble conteo | levanta | 0 verdes\n")
+
+    def test_p130e_el_digest_no_depende_del_orden_de_las_ramas(self) -> None:
+        """Permutar las ramas no puede cambiar el objeto compuesto."""
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        ramas = self._ramas(pagina, "A", "B", "C")
+        salida = _salto("N", "F", pagina)
+        directo = componer_dag(ramas, "N", pagina.filas, salida)
+        permutado = componer_dag([ramas[2], ramas[0], ramas[1]], "N", pagina.filas, salida)
+        self.assertEqual(directo.digest(), permutado.digest())
+        self.assertEqual(a_dict_dag(directo), a_dict_dag(permutado))
+        otra = _otra_pagina("a.tsv", "b.tsv")
+        cambiado = componer_dag(ramas, "N", otra.filas, salida)
+        self.assertNotEqual(directo.digest(), cambiado.digest())
+        _sys.stderr.write("MEDICION | P-130e | digest canonico | 3! ordenes | 1 digest\n")
+
+    def test_p130f_el_json_ida_y_vuelta_conserva_el_dag_o_levanta(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        dag = componer_dag(self._ramas(pagina, "A", "B", "C"), "N", pagina.filas)
+        datos = _json.loads(_json.dumps(a_dict_dag(dag)))
+        self.assertEqual(datos["formato"], FORMATO_DAG)
+        vuelta = desde_dict_dag(datos)
+        self.assertEqual(vuelta.digest(), dag.digest())
+        self.assertIs(vuelta.veredicto, dag.veredicto)
+        datos["digest_dag"] = "0" * 64
+        with self.assertRaises(ContratoViolado):
+            desde_dict_dag(datos)
+        datos = _json.loads(_json.dumps(a_dict_dag(dag)))
+        datos["ramas"][0]["frontera"]["estado"] = "rota"
+        with self.assertRaises(ContratoViolado):
+            desde_dict_dag(datos)
+        _sys.stderr.write("MEDICION | P-130f | ida y vuelta | 2 mutaciones | 2 levantadas\n")
+
+    def test_p130g_la_salida_que_lee_otra_pagina_rompe_su_frontera(self) -> None:
+        """Las ramas pueden cerrar y la salida leer otro objeto: sigue siendo rota."""
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        otra = _otra_pagina("a.tsv", "b.tsv")
+        dag = componer_dag(
+            self._ramas(pagina, "A", "B"),
+            "N",
+            pagina.filas,
+            _salto("N", "F", otra),
+        )
+        self.assertIs(dag.veredicto, _V.FRONTERA_ROTA)
+        self.assertFalse(dag.conservado)
+        self.assertEqual(dag.ramas_no_soportadas, ())
+        self.assertEqual(dag.frontera_salida.estado, EstadoDeFrontera.ROTA)
+        self.assertIn("salida:N->F | frontera:rota", dag.tramos_no_soportados)
+        _sys.stderr.write("MEDICION | P-130g | salida con otra pagina | frontera_rota | 0 verdes\n")
+
+    def test_p130h_una_rama_degradada_se_nombra_sin_romper_la_frontera(self) -> None:
+        """El empalme cierra y la rama igual no sostiene: se publica cual y por que."""
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        dag = componer_dag(
+            [
+                _salto("A", "N", pagina),
+                _salto("B", "N", pagina, veredicto=_V.DIVERGENTE),
+            ],
+            "N",
+            pagina.filas,
+        )
+        self.assertIs(dag.veredicto, _V.DIVERGENTE)
+        self.assertTrue(dag.conservado)
+        self.assertFalse(dag.sostiene)
+        self.assertEqual(dag.ramas_no_soportadas, ("B->N",))
+        self.assertEqual(dag.tramos_no_soportados, ("B->N | tramo:B->N:divergente",))
+        _sys.stderr.write("MEDICION | P-130h | rama degradada | divergente | 0 verdes\n")
+
+
+class TestArbitrajeExterno(_unittest.TestCase):
+    """P-130i · P-130j — el caso B2B se mide sin importar `protocol`.
+
+    QUE MIDE. Que `examples/arbitraje-frontera-b2b.py` no solo emita: que un
+    tercero con el JSON en la mano —y sin el arbol, sin `protocol`, sin el
+    generador— pueda recalcular el veredicto y la rama exacta que no soporta.
+    El verificador reescribe el formato canonico, la tabla de degradacion y la
+    derivacion del digest; si coincide con el emisor es porque el formato esta
+    escrito, no porque los dos llamen a la misma funcion.
+
+    LO QUE NO MIDE. Que el proveedor se haya equivocado. El DAG certifica que
+    la rama dejo otro objeto, no quien tiene razon ni por que.
+    """
+
+    _EJEMPLO = _os.path.join(_RAIZ, "examples", "arbitraje-frontera-b2b.py")
+    _PAGINA = _os.path.join(_RAIZ, "examples", "arbitraje-frontera-b2b.json")
+
+    def _verificar(self, ruta: str) -> Tuple[int, str]:
+        corrida = _subprocess.run(
+            [_sys.executable, "-B", self._EJEMPLO, "--verificar", ruta],
+            cwd=_RAIZ,
+            stdout=_subprocess.PIPE,
+            stderr=_subprocess.STDOUT,
+            text=True,
+        )
+        return corrida.returncode, corrida.stdout
+
+    def test_p130i_el_json_publicado_nombra_la_rama_y_verifica_en_cero(self) -> None:
+        codigo, salida = self._verificar(self._PAGINA)
+        self.assertEqual(codigo, 0, salida)
+        self.assertIn("proveedor-sur->conciliador | frontera:rota", salida)
+        self.assertIn("-> frontera_rota", salida)
+        self.assertIn("verifica | el documento se sigue de sus filas", salida)
+        _sys.stderr.write("MEDICION | P-130i | verificador externo | RC 0 | rama nombrada\n")
+
+    def test_p130j_un_campo_o_una_fila_movida_refutan(self) -> None:
+        with _io.open(self._PAGINA, "r", encoding="utf-8") as flujo:
+            original = _json.load(flujo)
+        mutaciones = []
+        campos = _json.loads(_json.dumps(original))
+        campos["no_soportadas"] = []
+        mutaciones.append(campos)
+        fila = _json.loads(_json.dumps(original))
+        fila["ramas"][0]["recibo"]["tramos"][0]["pagina_origen"][0]["digest"] = "0" * 64
+        mutaciones.append(fila)
+        for mutado in mutaciones:
+            with _tempfile.TemporaryDirectory() as directorio:
+                ruta = _os.path.join(directorio, "mutado.json")
+                with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                    _json.dump(mutado, flujo, ensure_ascii=False, sort_keys=True)
+                codigo, salida = self._verificar(ruta)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("REFUTA |", salida)
+        _sys.stderr.write("MEDICION | P-130j | verificador externo | 2 mutaciones | 2 RC 1\n")

@@ -63,9 +63,9 @@ _DECLARACIONES: Tuple[Tuple[str, int, str], ...] = (
     # Los dos pines que un tercero copia tal cual: el comando de `uvx` y el `uses:` de
     # la accion. Si un bump de version los olvida, el consumidor que copie el README
     # apunta a un tag que no existe; aqui ese olvido es rojo.
-    ("README.md", 257, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
-    ("README.md", 317, r"^- uses: alexisromtz-lab/protocol-core@v(\S+)$"),
-    ("README.md", 351, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
+    ("README.md", 260, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
+    ("README.md", 334, r"^- uses: alexisromtz-lab/protocol-core@v(\S+)$"),
+    ("README.md", 368, r"^uvx --from git\+https://github\.com/alexisromtz-lab/protocol-core@v(\S+) protocol-componer \\$"),
 )
 
 _SEMVER = _re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")

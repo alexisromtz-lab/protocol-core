@@ -1,0 +1,313 @@
+{
+  "conservado": false,
+  "digest_consumidor": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+  "digest_dag": "b82d31cee42bc4ec5b5fde5b5b94fbc88be12d8b320b9e17d8080b2957fe4dc9",
+  "formato": "recibo-dag/1",
+  "limite": "limite | comprueba que las k ramas y la salida hablan de la misma pagina; no que cada proveedor hiciera bien su trabajo",
+  "no_soportadas": [
+    "proveedor-sur->conciliador"
+  ],
+  "nodo": "conciliador",
+  "pagina": [
+    {
+      "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+      "motivo": "",
+      "ruta": "sku-001.tsv"
+    },
+    {
+      "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+      "motivo": "",
+      "ruta": "sku-002.tsv"
+    },
+    {
+      "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+      "motivo": "",
+      "ruta": "sku-003.tsv"
+    },
+    {
+      "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+      "motivo": "",
+      "ruta": "sku-004.tsv"
+    }
+  ],
+  "ramas": [
+    {
+      "etiqueta": "proveedor-centro->conciliador",
+      "frontera": {
+        "esperado": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+        "estado": "cierra",
+        "leido": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f"
+      },
+      "recibo": {
+        "destino": "conciliador",
+        "formato": "recibo-de-composicion/1",
+        "frontera": null,
+        "frontera_vacua": false,
+        "origen": "proveedor-centro",
+        "sostiene": true,
+        "tramos": [
+          {
+            "destino": "conciliador",
+            "digest_destino": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+            "digest_origen": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+            "origen": "proveedor-centro",
+            "pagina_destino": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ],
+            "pagina_origen": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ],
+            "testigos": [],
+            "veredicto": "intacta"
+          }
+        ],
+        "veredicto": "intacta"
+      }
+    },
+    {
+      "etiqueta": "proveedor-norte->conciliador",
+      "frontera": {
+        "esperado": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+        "estado": "cierra",
+        "leido": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f"
+      },
+      "recibo": {
+        "destino": "conciliador",
+        "formato": "recibo-de-composicion/1",
+        "frontera": null,
+        "frontera_vacua": false,
+        "origen": "proveedor-norte",
+        "sostiene": true,
+        "tramos": [
+          {
+            "destino": "conciliador",
+            "digest_destino": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+            "digest_origen": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+            "origen": "proveedor-norte",
+            "pagina_destino": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ],
+            "pagina_origen": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ],
+            "testigos": [],
+            "veredicto": "intacta"
+          }
+        ],
+        "veredicto": "intacta"
+      }
+    },
+    {
+      "etiqueta": "proveedor-sur->conciliador",
+      "frontera": {
+        "esperado": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+        "estado": "rota",
+        "leido": "e13caccbc1f83e8cbf507e51c975a6fd6605f67722ef1e710564a215e19b1678"
+      },
+      "recibo": {
+        "destino": "conciliador",
+        "formato": "recibo-de-composicion/1",
+        "frontera": null,
+        "frontera_vacua": false,
+        "origen": "proveedor-sur",
+        "sostiene": true,
+        "tramos": [
+          {
+            "destino": "conciliador",
+            "digest_destino": "e13caccbc1f83e8cbf507e51c975a6fd6605f67722ef1e710564a215e19b1678",
+            "digest_origen": "e13caccbc1f83e8cbf507e51c975a6fd6605f67722ef1e710564a215e19b1678",
+            "origen": "proveedor-sur",
+            "pagina_destino": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              }
+            ],
+            "pagina_origen": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              }
+            ],
+            "testigos": [],
+            "veredicto": "intacta"
+          }
+        ],
+        "veredicto": "intacta"
+      }
+    }
+  ],
+  "salida": {
+    "frontera": {
+      "esperado": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+      "estado": "cierra",
+      "leido": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f"
+    },
+    "recibo": {
+      "destino": "cliente",
+      "formato": "recibo-de-composicion/1",
+      "frontera": null,
+      "frontera_vacua": false,
+      "origen": "conciliador",
+      "sostiene": true,
+      "tramos": [
+        {
+          "destino": "cliente",
+          "digest_destino": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+          "digest_origen": "0e1d5d95b4ca6107441b1e69eb8317044f5d5f652c1fda295322d72decfddf1f",
+          "origen": "conciliador",
+          "pagina_destino": [
+            {
+              "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+              "motivo": "",
+              "ruta": "sku-001.tsv"
+            },
+            {
+              "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+              "motivo": "",
+              "ruta": "sku-002.tsv"
+            },
+            {
+              "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+              "motivo": "",
+              "ruta": "sku-003.tsv"
+            },
+            {
+              "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+              "motivo": "",
+              "ruta": "sku-004.tsv"
+            }
+          ],
+          "pagina_origen": [
+            {
+              "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+              "motivo": "",
+              "ruta": "sku-001.tsv"
+            },
+            {
+              "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+              "motivo": "",
+              "ruta": "sku-002.tsv"
+            },
+            {
+              "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+              "motivo": "",
+              "ruta": "sku-003.tsv"
+            },
+            {
+              "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+              "motivo": "",
+              "ruta": "sku-004.tsv"
+            }
+          ],
+          "testigos": [],
+          "veredicto": "intacta"
+        }
+      ],
+      "veredicto": "intacta"
+    }
+  },
+  "sostiene": false,
+  "tramos_no_soportados": [
+    "proveedor-sur->conciliador | frontera:rota"
+  ],
+  "veredicto": "frontera_rota"
+}

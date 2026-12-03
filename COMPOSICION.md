@@ -527,6 +527,54 @@ son preguntas de un recibo suelto y en cadena se contestan eslabón a eslabón
 número de certificados distinto al de enlaces, o con un archivo cuya firma no
 mide 64 bytes.
 
+### La convergencia: `k` ramas en un nodo
+
+La cadena lineal es un caso del problema, no el problema. En una entrega B2B
+tres proveedores entregan al mismo conciliador y el conciliador entrega al
+cliente; componer eso como una cadena obliga a inventar un orden que no existe
+y, peor, permite que una rama que dejó **otro** objeto pase por el hueco de una
+que sí lo dejó. `componer_dag` modela el nodo de convergencia con su propia
+página: `k >= 2` ramas que terminan en `nodo`, cada una medida contra la página
+que `nodo` declara, más la salida que ese nodo entrega.
+
+**La invariante es una afirmación, no la ausencia de un rojo.** Una rama que no
+dejó página se publica `sin_medir` y **no** conserva; fundirla con `cierra` es
+el falso verde que el anillo 4 ya prohíbe para la cadena. Una rama que dejó otra
+página se publica `rota`, con los dos digests —el que el nodo declaró y el que
+la rama leyó— para que un tercero no tenga que creerle a la prosa. La rama que
+cierra por fuera pero se degradó por dentro también se nombra: el empalme y el
+tramo son dos sitios distintos y el arbitraje necesita saber cuál falló.
+
+**Dos copias no son dos caminos.** La misma rama contada dos veces, o una rama
+de identidad disfrazada de segunda, levanta `ContratoViolado`: sumar confianza
+repitiendo el mismo recibo es exactamente el doble conteo que un DAG de
+proveedores invita a hacer.
+
+**El orden no lo pone quien llama.** Las ramas se ordenan por nodos y, a igual
+extremos, por el contenido entero del recibo —tramos, páginas, testigos, reglas—
+; las etiquetas (`A->B`, `A->B#2`) se derivan de ese orden. Permutar la entrada
+produce el mismo JSON y el mismo `digest_dag`; cambiar una página produce otro.
+El digest se calcula sobre el cuerpo completo, no sobre una lista de digests de
+destino: dos compuestos que sólo coinciden en los extremos no son el mismo
+objeto. `a_dict_dag`/`desde_dict_dag` cierran la ida y vuelta y **recalculan**
+todo: un `digest_dag` publicado a mano, una frontera movida o una fila alterada
+no se convierten en DAG válido por la puerta de atrás.
+
+**Un caso externo, no una promesa.** `examples/arbitraje-frontera-b2b.py` emite
+el caso de tres proveedores donde uno entrega el catálogo incompleto. Su recibo
+es `intacta` por dentro —sus páginas coinciden entre sí—; lo que no coincide es
+lo que dejó con lo que el conciliador declaró. El JSON publica
+`proveedor-sur->conciliador | frontera:rota`, los dos digests y el `digest_dag`.
+`--verificar` lo mide **sin importar `protocol`**: recalcula páginas, veredictos,
+fronteras, agregado y digest. `--check` re-emite y coteja el archivo contra el
+árbol, que es la compuerta de publicación.
+
+**Las guardas gastan antes de medir.** Menos de dos ramas; una rama que no
+termina en el nodo; una rama de identidad que no aporta camino; un nodo sin
+página; o la misma rama dos veces: `ContratoViolado`, no un veredicto. Un
+hallazgo —una rama que dejó otra página o que se degradó— **no** levanta: se
+publica, porque el objeto existe para nombrarlo.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -570,6 +618,13 @@ mide 64 bytes.
    el universo es el falso verde que queda. El motivo (§6) hereda la misma
    frontera y añade la suya: se autentica **quién** lo escribió, no que sea
    cierto, suficiente ni aceptado por el cliente.
+8. **La convergencia no prueba independencia.** `componer_dag` mide que las `k`
+   ramas y la salida hablen de la misma página en el nodo; no reconstruye quién
+   copió a quién. Dos ramas que compartan un tramo siguen siendo dos recibos y
+   el DAG no las descarta: rechaza la **misma** rama repetida, no dos caminos
+   que se solapan. Tampoco elige qué proveedor tiene razón cuando dos dejan
+   páginas distintas: publica las dos y el veredicto, y la elección queda fuera
+   del álgebra —igual que en la lista lineal (§7.3).
 
 ## 8. Falsadores
 
@@ -654,3 +709,13 @@ mide 64 bytes.
 | sin certificado el informe es el de antes | P-126e |
 | un certificado por enlace y bien formado, o RC 2 | P-126f |
 | dos rojos a la vez: el agregado imprime el peor del orden | P-126g |
+| tres ramas que cierran convergen en `intacta` y conservan | P-130a |
+| la rama sin página es `no_medida` y no conserva | P-130b |
+| la rama que dejó otra página rompe su frontera y se nombra | P-130c |
+| la misma rama dos veces no suma confianza | P-130d |
+| el digest del DAG no depende del orden de las ramas | P-130e |
+| el JSON ida y vuelta conserva el DAG, o levanta | P-130f |
+| la salida que lee otra página rompe su frontera | P-130g |
+| una rama degradada se nombra sin romper la frontera | P-130h |
+| el JSON publicado del caso B2B nombra la rama y verifica en RC 0 | P-130i |
+| un campo o una fila movida en el JSON publicado refutan | P-130j |

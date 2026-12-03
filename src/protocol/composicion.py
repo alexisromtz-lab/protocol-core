@@ -31,6 +31,13 @@ TRES DECISIONES QUE EL ALGEBRA NO TRAE Y AQUI SE DECLARAN.
    entradas. Asi un recibo que miente sobre su propia pagina no se puede ni
    construir, y un tercero puede rehacer la cuenta sin confiar en el productor.
 
+LA CONVERGENCIA. No toda entrega es una cadena: `k` ramas pueden llegar al
+mismo nodo y el nodo entregar una salida. `componer_dag` contesta la misma
+pregunta —¿hablan del mismo objeto?— sin inventar un orden, mide cada rama
+contra la pagina que el nodo declara y publica cual dejo de sostener la
+convergencia. Un `ReciboDag` no es un `Recibo`: la cadena lineal exige que cada
+tramo toque al siguiente y una convergencia no toca a nadie.
+
 LO QUE ESTE MODULO NO HACE (lista cerrada). No lee disco: compone lo que ya se
 midio. No autentica quien produjo los recibos —eso es la contrafirma, otro
 acto—. Transporta el `sha256_regla` que un tramo declare, pero no lo coteja:
@@ -45,6 +52,7 @@ prueba y la publica como `historica` si esa pagina ya no es la final.
 from __future__ import annotations
 
 import hashlib
+import json as _json
 from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -659,3 +667,557 @@ def _testigos(
             )
         )
     return tuple(testigos)
+
+
+# ---------------------------------------------------------------------------
+# Convergencia en DAG: k ramas que llegan al mismo nodo, y la salida que lo lee.
+# ---------------------------------------------------------------------------
+
+#: La forma del compuesto con convergencia. No reemplaza a
+#: `recibo-de-composicion/1|2`: es otro objeto, con otra pregunta.
+FORMATO_DAG = "recibo-dag/1"
+
+#: Lo que el DAG no prueba, y por eso viaja en cada publicacion.
+LIMITE_DAG = (
+    "limite | comprueba que las k ramas y la salida hablan de la misma pagina; "
+    "no que cada proveedor hiciera bien su trabajo"
+)
+
+
+class EstadoDeFrontera(str, Enum):
+    """Los tres estados del empalme, con el tercero escrito aparte.
+
+    `sin_medir` no es `rota`: una rama que no dejo pagina no cambio el objeto,
+    simplemente no lo miro. Fundirlos es el falso verde que el anillo 4 ya
+    prohibe para la cadena lineal.
+    """
+
+    CIERRA = "cierra"
+    ROTA = "rota"
+    SIN_MEDIR = "sin_medir"
+
+
+@dataclass(frozen=True)
+class FronteraDeRama:
+    """El empalme de una rama —o de la salida— contra la pagina del nodo.
+
+    `esperado` es el digest de la pagina que el nodo de convergencia declara;
+    `leido` es el digest que la rama dejo (o que la salida leyo). La etiqueta
+    nombra la rama, no el hallazgo: el hallazgo se publica al lado.
+    """
+
+    etiqueta: str
+    estado: EstadoDeFrontera
+    esperado: str
+    leido: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.etiqueta, str) or not self.etiqueta.strip():
+            raise ContratoViolado("la frontera no nombra su rama", valor=self.etiqueta)
+        for digest, nombre in ((self.esperado, "esperado"), (self.leido, "leido")):
+            if digest and (
+                len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest)
+            ):
+                raise ContratoViolado(
+                    "el digest de la frontera no es un sha256", lado=nombre, valor=digest
+                )
+        calculado = (
+            EstadoDeFrontera.SIN_MEDIR
+            if not self.leido
+            else EstadoDeFrontera.CIERRA
+            if self.leido == self.esperado
+            else EstadoDeFrontera.ROTA
+        )
+        if self.estado is not calculado:
+            raise ContratoViolado(
+                "el estado de la frontera no se sigue de sus digests",
+                estado=self.estado.value,
+                calculado=calculado.value,
+            )
+
+    @property
+    def cierra(self) -> bool:
+        return self.estado is EstadoDeFrontera.CIERRA
+
+
+def _canonico(objeto: object) -> str:
+    """JSON canonico para digests: sin espacios, con claves ordenadas.
+
+    No usa `float` en ninguna parte: todo lo que entra son cadenas, enteros,
+    booleanos, listas y objetos. Un numero de coma flotante haria que dos
+    plataformas pudieran escribir el mismo objeto de dos maneras.
+    """
+
+    return _json.dumps(objeto, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _clave_de_rama(rama: "Recibo") -> Tuple[str, str, str]:
+    """Orden canonico de las ramas: nodos primero, contenido completo despues.
+
+    El contenido entra **entero** —tramos, paginas, testigos, reglas— para que
+    dos ramas con el mismo origen y destino pero distinto camino no se confundan
+    al ordenar ni al calcular el digest.
+    """
+
+    return (rama.origen, rama.destino, _canonico(a_dict(rama)))
+
+
+def _etiquetas(ramas: Sequence["Recibo"]) -> Tuple[str, ...]:
+    """`A->B`, y `A->B#2` cuando dos ramas comparten extremos.
+
+    La numeracion sigue el orden canonico, no el de entrada: permutar las ramas
+    no puede cambiar el nombre del hallazgo.
+    """
+
+    bases = ["%s->%s" % (rama.origen, rama.destino) for rama in ramas]
+    cuentas: Dict[str, int] = {}
+    for base in bases:
+        cuentas[base] = cuentas.get(base, 0) + 1
+    vistas: Dict[str, int] = {}
+    etiquetas: List[str] = []
+    for base in bases:
+        if cuentas[base] == 1:
+            etiquetas.append(base)
+        else:
+            vistas[base] = vistas.get(base, 0) + 1
+            etiquetas.append("%s#%d" % (base, vistas[base]))
+    return tuple(etiquetas)
+
+
+@dataclass(frozen=True)
+class ReciboDag:
+    """k ramas que convergen en un nodo, mas la salida que ese nodo entrega.
+
+    No es un `Recibo`: un `Recibo` exige que cada tramo toque al siguiente, y
+    una convergencia no es una cadena. Es el objeto que dice **que todos los
+    caminos hablan del mismo objeto en el nodo** o **cual dejo de hablar de el**.
+    """
+
+    nodo: str
+    pagina: Tuple[EntradaDeclarada, ...]
+    ramas: Tuple[Recibo, ...]
+    fronteras: Tuple[FronteraDeRama, ...]
+    salida: Optional[Recibo] = None
+    frontera_salida: Optional[FronteraDeRama] = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.nodo, str) or not self.nodo.strip():
+            raise ContratoViolado("el dag no declara nodo de convergencia", valor=self.nodo)
+        if len(self.ramas) < 2:
+            raise ContratoViolado(
+                "un dag necesita al menos dos ramas", ramas=len(self.ramas)
+            )
+        if not self.pagina:
+            raise ContratoViolado("el nodo de convergencia no declara pagina", nodo=self.nodo)
+        esperado = digest_de_pagina(self.pagina)
+        if len(self.fronteras) != len(self.ramas):
+            raise ContratoViolado(
+                "cada rama tiene su frontera",
+                ramas=len(self.ramas),
+                fronteras=len(self.fronteras),
+            )
+        for rama in self.ramas:
+            if rama.destino != self.nodo:
+                raise ContratoViolado(
+                    "la rama no termina en el nodo de convergencia",
+                    rama=rama.destino,
+                    nodo=self.nodo,
+                )
+            if rama.origen == self.nodo:
+                raise ContratoViolado(
+                    "una rama de identidad no aporta un camino", nodo=self.nodo
+                )
+        if tuple(sorted(self.ramas, key=_clave_de_rama)) != self.ramas:
+            raise ContratoViolado("las ramas no estan en orden canonico")
+        canonicas = [_canonico(a_dict(rama)) for rama in self.ramas]
+        if len(set(canonicas)) != len(canonicas):
+            raise ContratoViolado("la misma rama cuenta dos veces")
+        etiquetas = _etiquetas(self.ramas)
+        for frontera, rama, etiqueta in zip(self.fronteras, self.ramas, etiquetas):
+            if frontera.esperado != esperado:
+                raise ContratoViolado(
+                    "la frontera no espera la pagina del nodo", rama=frontera.etiqueta
+                )
+            if frontera.leido != rama.digest_destino:
+                raise ContratoViolado(
+                    "la frontera no lee lo que la rama dejo", rama=frontera.etiqueta
+                )
+            if frontera.etiqueta != etiqueta:
+                raise ContratoViolado(
+                    "la frontera no nombra su rama canonica",
+                    publicado=frontera.etiqueta,
+                    canonico=etiqueta,
+                )
+        if self.salida is None:
+            if self.frontera_salida is not None:
+                raise ContratoViolado("un dag sin salida no tiene frontera de salida")
+        else:
+            if self.salida.origen != self.nodo:
+                raise ContratoViolado(
+                    "la salida no empieza en el nodo de convergencia",
+                    salida=self.salida.origen,
+                    nodo=self.nodo,
+                )
+            if self.frontera_salida is None:
+                raise ContratoViolado("la salida no declara su frontera")
+            if self.frontera_salida.esperado != esperado:
+                raise ContratoViolado("la salida no espera la pagina del nodo")
+            if self.frontera_salida.leido != self.salida.digest_origen:
+                raise ContratoViolado("la salida no lee lo que la frontera declara")
+
+    @property
+    def digest_consumidor(self) -> str:
+        return digest_de_pagina(self.pagina)
+
+    @property
+    def conservado(self) -> bool:
+        """La invariante: toda rama y la salida hablan de la misma pagina.
+
+        `sin_medir` no conserva: no haber mirado una rama no es que la rama
+        coincida. La conservacion es una afirmacion, no la ausencia de un rojo.
+        """
+
+        if any(frontera.estado is not EstadoDeFrontera.CIERRA for frontera in self.fronteras):
+            return False
+        if self.salida is not None and self.frontera_salida is not None:
+            return self.frontera_salida.estado is EstadoDeFrontera.CIERRA
+        return True
+
+    @property
+    def ramas_no_soportadas(self) -> Tuple[str, ...]:
+        """Las ramas que no sostienen la convergencia, por su etiqueta canonica."""
+
+        return tuple(
+            frontera.etiqueta
+            for frontera, rama in zip(self.fronteras, self.ramas)
+            if not rama.sostiene or not frontera.cierra
+        )
+
+    @property
+    def tramos_no_soportados(self) -> Tuple[str, ...]:
+        """El hallazgo exacto: rama, y dentro de ella el tramo que la degrada.
+
+        Cuando el defecto esta en el empalme se nombra la frontera; cuando esta
+        dentro de la rama se nombra el primer tramo que alcanza el peor rango.
+        Son dos sitios distintos y el arbitraje necesita saber cual es.
+        """
+
+        hallazgos: List[str] = []
+        for frontera, rama in zip(self.fronteras, self.ramas):
+            motivos: List[str] = []
+            if not frontera.cierra:
+                motivos.append("frontera:%s" % frontera.estado.value)
+            if not rama.sostiene:
+                degradado = rama.tramo_degradado
+                if degradado is not None:
+                    motivos.append(
+                        "tramo:%s->%s:%s"
+                        % (degradado.origen, degradado.destino, degradado.veredicto.value)
+                    )
+                elif rama.frontera is not None:
+                    motivos.append("frontera interna rota")
+                else:
+                    motivos.append("veredicto:%s" % rama.veredicto.value)
+            if motivos:
+                hallazgos.append("%s | %s" % (frontera.etiqueta, " + ".join(motivos)))
+        if self.salida is not None and self.frontera_salida is not None:
+            motivos = []
+            if not self.frontera_salida.cierra:
+                motivos.append("frontera:%s" % self.frontera_salida.estado.value)
+            if not self.salida.sostiene:
+                degradado = self.salida.tramo_degradado
+                if degradado is not None:
+                    motivos.append(
+                        "tramo:%s->%s:%s"
+                        % (degradado.origen, degradado.destino, degradado.veredicto.value)
+                    )
+                else:
+                    motivos.append("veredicto:%s" % self.salida.veredicto.value)
+            if motivos:
+                hallazgos.append(
+                    "%s | %s" % (self.frontera_salida.etiqueta, " + ".join(motivos))
+                )
+        return tuple(hallazgos)
+
+    @property
+    def veredicto(self) -> VeredictoDeComposicion:
+        peor = VeredictoDeComposicion.INTACTA
+
+        def considerar(candidato: VeredictoDeComposicion) -> None:
+            nonlocal peor
+            if rango(candidato) > rango(peor):
+                peor = candidato
+
+        for frontera, rama in zip(self.fronteras, self.ramas):
+            considerar(rama.veredicto)
+            if frontera.estado is EstadoDeFrontera.ROTA:
+                considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+            elif frontera.estado is EstadoDeFrontera.SIN_MEDIR:
+                considerar(VeredictoDeComposicion.NO_MEDIDA)
+        if self.salida is not None and self.frontera_salida is not None:
+            considerar(self.salida.veredicto)
+            if self.frontera_salida.estado is EstadoDeFrontera.ROTA:
+                considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+            elif self.frontera_salida.estado is EstadoDeFrontera.SIN_MEDIR:
+                considerar(VeredictoDeComposicion.NO_MEDIDA)
+        return peor
+
+    @property
+    def sostiene(self) -> bool:
+        return self.veredicto in SOSTIENEN and self.conservado
+
+    def cadena(self) -> str:
+        partes = ["%s->%s" % (rama.origen, self.nodo) for rama in self.ramas]
+        if self.salida is not None:
+            partes.append("%s->%s" % (self.nodo, self.salida.destino))
+        return " + ".join(partes)
+
+    def _cuerpo(self) -> Dict[str, object]:
+        ramas = []
+        for frontera, rama in zip(self.fronteras, self.ramas):
+            ramas.append(
+                {
+                    "etiqueta": frontera.etiqueta,
+                    "frontera": {
+                        "estado": frontera.estado.value,
+                        "esperado": frontera.esperado,
+                        "leido": frontera.leido,
+                    },
+                    "recibo": a_dict(rama),
+                }
+            )
+        salida = None
+        if self.salida is not None and self.frontera_salida is not None:
+            salida = {
+                "frontera": {
+                    "estado": self.frontera_salida.estado.value,
+                    "esperado": self.frontera_salida.esperado,
+                    "leido": self.frontera_salida.leido,
+                },
+                "recibo": a_dict(self.salida),
+            }
+        return {
+            "formato": FORMATO_DAG,
+            "nodo": self.nodo,
+            "pagina": [_fila_dict(fila) for fila in self.pagina],
+            "digest_consumidor": self.digest_consumidor,
+            "veredicto": self.veredicto.value,
+            "sostiene": self.sostiene,
+            "conservado": self.conservado,
+            "ramas": ramas,
+            "salida": salida,
+            "no_soportadas": list(self.ramas_no_soportadas),
+            "tramos_no_soportados": list(self.tramos_no_soportados),
+        }
+
+    def digest(self) -> str:
+        """El digest canonico del DAG, independiente del orden de las ramas.
+
+        Se calcula sobre el cuerpo entero —paginas, tramos, testigos, reglas y
+        fronteras—, no sobre una lista de digests de destino: dos compuestos que
+        solo coinciden en los extremos no son el mismo objeto.
+        """
+
+        return hashlib.sha256(_canonico(self._cuerpo()).encode("utf-8")).hexdigest()
+
+    def lineas(self) -> List[str]:
+        cierran = sum(1 for frontera in self.fronteras if frontera.cierra)
+        salida = [
+            "dag | %s | %d ramas | %d cierran | %d no soportan | salida %s"
+            % (
+                self.nodo,
+                len(self.ramas),
+                cierran,
+                len(self.ramas_no_soportadas),
+                self.salida.destino if self.salida is not None else "ninguna",
+            ),
+            "invariante | %s | digest consumidor %s"
+            % ("conservada" if self.conservado else "no conservada", self.digest_consumidor[:12]),
+        ]
+        for frontera, rama in zip(self.fronteras, self.ramas):
+            if not frontera.cierra:
+                salida.append(
+                    "frontera | %s | %s | esperado %s | leido %s"
+                    % (
+                        frontera.etiqueta,
+                        frontera.estado.value,
+                        frontera.esperado[:12] or "vacio",
+                        frontera.leido[:12] or "vacio",
+                    )
+                )
+            if not rama.sostiene:
+                degradado = rama.tramo_degradado
+                if degradado is not None:
+                    salida.append(
+                        "tramo no soportado | %s | %s -> %s | %s"
+                        % (
+                            frontera.etiqueta,
+                            degradado.origen,
+                            degradado.destino,
+                            degradado.veredicto.value,
+                        )
+                    )
+        if self.salida is not None and self.frontera_salida is not None:
+            if not self.frontera_salida.cierra:
+                salida.append(
+                    "frontera | %s | %s | esperado %s | leido %s"
+                    % (
+                        self.frontera_salida.etiqueta,
+                        self.frontera_salida.estado.value,
+                        self.frontera_salida.esperado[:12] or "vacio",
+                        self.frontera_salida.leido[:12] or "vacio",
+                    )
+                )
+            if not self.salida.sostiene:
+                degradado = self.salida.tramo_degradado
+                if degradado is not None:
+                    salida.append(
+                        "tramo no soportado | %s | %s -> %s | %s"
+                        % (
+                            self.frontera_salida.etiqueta,
+                            degradado.origen,
+                            degradado.destino,
+                            degradado.veredicto.value,
+                        )
+                    )
+        salida.append("-> %s" % self.veredicto.value)
+        return salida
+
+
+def _frontera(etiqueta: str, esperado: str, leido: str) -> FronteraDeRama:
+    estado = (
+        EstadoDeFrontera.SIN_MEDIR
+        if not leido
+        else EstadoDeFrontera.CIERRA
+        if leido == esperado
+        else EstadoDeFrontera.ROTA
+    )
+    return FronteraDeRama(etiqueta=etiqueta, estado=estado, esperado=esperado, leido=leido)
+
+
+def componer_dag(
+    ramas: Sequence[Recibo],
+    nodo: str,
+    pagina: Sequence[EntradaDeclarada],
+    salida: Optional[Recibo] = None,
+) -> ReciboDag:
+    """Convergencia de `k >= 2` ramas en `nodo`, con la salida que lo lee.
+
+    Cada rama tiene que terminar en `nodo`, y lo que dejo tiene que ser
+    exactamente la pagina que el nodo declara. Si falta la pagina de una rama,
+    el empalme esta `sin_medir`; si la rama dejo otra pagina, esta `rota` y se
+    nombra. `salida`, cuando existe, empieza en `nodo` y su pagina de origen se
+    mide contra la misma referencia.
+
+    Levanta `ContratoViolado` solo por entradas invalidas: menos de dos ramas,
+    una rama que no termina en el nodo, una rama de identidad que no aporta
+    camino, o la misma rama contada dos veces. Un hallazgo —una rama que dejo
+    otra pagina o que se degrado— **no** levanta: se publica.
+    """
+
+    if isinstance(ramas, Recibo) or not isinstance(ramas, Sequence):
+        raise ContratoViolado("las ramas son una secuencia de recibos", valor=type(ramas))
+    if len(ramas) < 2:
+        raise ContratoViolado("un dag necesita al menos dos ramas", ramas=len(ramas))
+    if not isinstance(nodo, str) or not nodo.strip():
+        raise ContratoViolado("el dag no declara nodo de convergencia", valor=nodo)
+    filas = tuple(pagina)
+    if not filas:
+        raise ContratoViolado("el nodo de convergencia no declara pagina", nodo=nodo)
+    esperado = digest_de_pagina(filas)
+    for rama in ramas:
+        if not isinstance(rama, Recibo):
+            raise ContratoViolado("solo se componen recibos", valor=type(rama))
+        if rama.destino != nodo:
+            raise ContratoViolado(
+                "la rama no termina en el nodo de convergencia",
+                rama=rama.destino,
+                nodo=nodo,
+            )
+        if rama.origen == nodo:
+            raise ContratoViolado("una rama de identidad no aporta un camino", nodo=nodo)
+    canonicas = [_canonico(a_dict(rama)) for rama in ramas]
+    if len(set(canonicas)) != len(canonicas):
+        raise ContratoViolado(
+            "la misma rama cuenta dos veces: dos copias no son dos caminos"
+        )
+    ordenadas = tuple(sorted(ramas, key=_clave_de_rama))
+    etiquetas = _etiquetas(ordenadas)
+    fronteras = tuple(
+        _frontera(etiqueta, esperado, rama.digest_destino)
+        for etiqueta, rama in zip(etiquetas, ordenadas)
+    )
+    frontera_salida = None
+    if salida is not None:
+        if not isinstance(salida, Recibo):
+            raise ContratoViolado("la salida no es un recibo", valor=type(salida))
+        if salida.origen != nodo:
+            raise ContratoViolado(
+                "la salida no empieza en el nodo de convergencia",
+                salida=salida.origen,
+                nodo=nodo,
+            )
+        frontera_salida = _frontera(
+            "salida:%s->%s" % (salida.origen, salida.destino),
+            esperado,
+            salida.digest_origen,
+        )
+    return ReciboDag(
+        nodo=nodo,
+        pagina=filas,
+        ramas=ordenadas,
+        fronteras=fronteras,
+        salida=salida,
+        frontera_salida=frontera_salida,
+    )
+
+
+def a_dict_dag(dag: ReciboDag) -> Dict[str, object]:
+    """El DAG en JSON, con el digest canonico y el limite que lo acota.
+
+    Las ramas salen en orden canonico, de modo que dos composiciones con las
+    mismas ramas producen el mismo archivo aunque las reciban en otro orden.
+    """
+
+    cuerpo = dag._cuerpo()
+    cuerpo["digest_dag"] = dag.digest()
+    cuerpo["limite"] = LIMITE_DAG
+    return cuerpo
+
+
+def desde_dict_dag(datos: Dict[str, object]) -> ReciboDag:
+    """Reconstruye y revalida un DAG leido de JSON.
+
+    No acepta el digest publicado como entrada: lo recalcula de las ramas y la
+    pagina, y exige que el documento entero coincida con la reconstruccion. Un
+    JSON manipulado no se convierte en un DAG valido por la puerta de atras.
+    """
+
+    if not isinstance(datos, dict) or datos.get("formato") != FORMATO_DAG:
+        raise ContratoViolado("el dag no declara el formato", valor=datos.get("formato"))
+    nodo = datos.get("nodo")
+    if not isinstance(nodo, str) or not nodo.strip():
+        raise ContratoViolado("el dag no declara nodo de convergencia", valor=nodo)
+    pagina = _filas(datos.get("pagina"))
+    crudos = datos.get("ramas")
+    if not isinstance(crudos, list) or len(crudos) < 2:
+        raise ContratoViolado("el dag no trae al menos dos ramas")
+    ramas: List[Recibo] = []
+    for indice, crudo in enumerate(crudos):
+        if not isinstance(crudo, dict) or "recibo" not in crudo:
+            raise ContratoViolado("la rama %d no trae su recibo" % indice)
+        ramas.append(desde_dict(crudo["recibo"]))
+    salida_cruda = datos.get("salida")
+    salida = None
+    if salida_cruda is not None:
+        if not isinstance(salida_cruda, dict) or "recibo" not in salida_cruda:
+            raise ContratoViolado("la salida no trae su recibo")
+        salida = desde_dict(salida_cruda["recibo"])
+    recalculado = componer_dag(tuple(ramas), nodo, pagina, salida)
+    if datos != a_dict_dag(recalculado):
+        raise ContratoViolado(
+            "el dag publicado no se sigue de sus ramas",
+            publicado=datos.get("digest_dag"),
+            recalculado=recalculado.digest(),
+        )
+    return recalculado

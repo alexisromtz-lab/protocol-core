@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 427 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 437 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -226,6 +226,9 @@ python3 -B examples/firmar_recibo.py --recibo RUTA --semilla ARCHIVO          # 
 python3 -B examples/verificar_recibo_externo.py RUTA --clave RUTA.pub --firma RUTA.firma   # el auditor coteja firma y alcance declarado
 python3 -B examples/verificar_recibo_externo.py --cadena R1.json,R2.json --clave R1.pub,R2.pub --firma R1.firma,R2.firma --regla AB.md --regla BC.md   # la cadena: cada eslabon entero, su autoria y el nodo compartido medido
 python3 -B examples/cadena-real/comprobar.py --arbol DIR --pagina v2.32.0.txt   # el atador: una pagina contra el arbol real (0 coincide, 1 diverge, 2 uso)
+python3 -B examples/arbitraje-frontera-b2b.py                    # el caso B2B: 3 proveedores convergen y uno deja otro catalogo
+python3 -B examples/arbitraje-frontera-b2b.py --check            # REPRODUCE (RC 0) · REFUTA (RC 1)
+python3 -B examples/arbitraje-frontera-b2b.py --verificar RUTA.json   # un tercero lo mide sin importar protocol
 
 ```
 
@@ -283,6 +286,20 @@ Las dos líneas `limite` viajan en **cada** corrida, también en la verde: la pr
 no decide si el nodo intermedio hizo su trabajo; la segunda, que cotejar una firma no la convierte en
 verdad —dice **quién** emitió estos bytes, no si dijo la verdad—. Para lo primero,
 `examples/verificar_recibo_externo.py`, que a propósito no importa este paquete.
+
+### La convergencia: cuando no hay una cadena
+
+No toda entrega es lineal. En un arbitraje B2B `k` proveedores entregan al mismo
+conciliador —y el conciliador entrega al cliente—, de modo que imponer un orden
+inventa un camino que no existe. `componer_dag` toma `k >= 2` recibos que
+terminan en un nodo, la página que ese nodo declara y, opcionalmente, la salida,
+y publica qué rama dejó de hablar del mismo objeto. Una rama sin página es
+`sin_medir` y **no** conserva; una que dejó otra página es `rota` y viaja con
+los dos digests; la misma rama repetida levanta en vez de sumar confianza. El
+JSON es canónico: permutar las ramas no cambia el `digest_dag`.
+`examples/arbitraje-frontera-b2b.py` emite el caso de tres proveedores donde uno
+entrega el catálogo incompleto y `--verificar` lo mide **sin importar
+`protocol`**, nombrando `proveedor-sur->conciliador | frontera:rota`.
 
 ### El tercer vértice: quién emitió estos bytes
 
