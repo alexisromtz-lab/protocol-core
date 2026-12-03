@@ -575,6 +575,34 @@ página; o la misma rama dos veces: `ContratoViolado`, no un veredicto. Un
 hallazgo —una rama que dejó otra página o que se degradó— **no** levanta: se
 publica, porque el objeto existe para nombrarlo.
 
+### El puente: de un recibo externo a un dictamen verificable
+
+El auditor de un cliente no habla el dialecto de las páginas de `protocol`.
+`componer_desde_externos` traduce un `recibo-externo/1` —o un
+`recibo-deriva-declarativa-v1` envuelto con `origen`/`destino`— a ramas del DAG
+sin inventar evidencia:
+
+- un recibo con `criticos > 0` se sitúa con **una** fila de evidencia cuyo
+  digesto es el del recibo externo; la frontera se rompe y la rama se nombra.
+  No es el catálogo que el proveedor entregó —eso no lo trae el recibo—: es la
+  prueba de que el recibo existe y de que su objeto no es el que el nodo
+  declaró.
+- un recibo sin página, o con `no_medidos > 0`, se publica `sin_medir` y no
+  conserva. No miró el objeto no es que lo viera igual.
+- un recibo sin críticos cuya página no es la del nodo se publica `divergente`:
+  la página manda sobre el contador, porque es lo único que un tercero puede
+  volver a contar.
+
+El digesto de cada fuente viaja en `metadatos` (`etiqueta -> sha256`) dentro
+del cuerpo canónico del DAG. Un DAG sin fuentes externas **no** publica la
+clave, de modo que los `recibo-dag/1` anteriores quedan byte a byte iguales.
+`examples/generar_dictamen_b2b.py` emite el paquete completo —`recibo_dag.json`,
+`procedencia.json`, `verificar_recibo.py`, `DICTAMEN_EJECUTIVO.md`— y su
+`--self-test` comprueba determinismo, ida y vuelta, veredicto, digesto
+manipulado y que el verificador emitido no importe `protocol`. El verificador
+autónomo distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) y
+`RC 2` (un digesto, una fila o los metadatos no se siguen de sus fuentes).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -719,3 +747,9 @@ publica, porque el objeto existe para nombrarlo.
 | una rama degradada se nombra sin romper la frontera | P-130h |
 | el JSON publicado del caso B2B nombra la rama y verifica en RC 0 | P-130i |
 | un campo o una fila movida en el JSON publicado refutan | P-130j |
+| el caso sano converge en `intacta` y el paquete verifica en RC 0 | P-131a |
+| un recibo con críticos rompe la frontera y se nombra | P-131b |
+| un recibo sin página se publica `sin_medir` y no conserva | P-131c |
+| un digesto externo manipulado levanta antes de componer | P-131d |
+| el orden de las ramas no cambia el dictamen ni la procedencia | P-131e |
+| el verificador emitido no importa `protocol` y distingue RC 0/1/2 | P-131f |

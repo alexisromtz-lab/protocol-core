@@ -1,0 +1,174 @@
+{
+  "cliente": "cliente-de-ejemplo",
+  "esquema": "caso-b2b/1",
+  "nodo": "conciliador",
+  "pagina": [
+    {
+      "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+      "motivo": "",
+      "ruta": "sku-001.tsv"
+    },
+    {
+      "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+      "motivo": "",
+      "ruta": "sku-002.tsv"
+    },
+    {
+      "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+      "motivo": "",
+      "ruta": "sku-003.tsv"
+    },
+    {
+      "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+      "motivo": "",
+      "ruta": "sku-004.tsv"
+    }
+  ],
+  "ramas": [
+    {
+      "criticos": 0,
+      "destino": "conciliador",
+      "digesto": {
+        "algoritmo": "sha256(utf8(json_canonico_sin_digesto))",
+        "sha256": "f60f1b7ce15ccff40ec2e88a16ce078ab65eafac04d73e1dc8e3e97006982e72"
+      },
+      "esquema": "recibo-externo/1",
+      "limite": "limite | el recibo externo mide su propio sujeto; no prueba la transformacion",
+      "no_medidos": 0,
+      "origen": "proveedor-centro",
+      "pagina_destino": [
+        {
+          "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+          "motivo": "",
+          "ruta": "sku-001.tsv"
+        },
+        {
+          "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+          "motivo": "",
+          "ruta": "sku-002.tsv"
+        },
+        {
+          "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+          "motivo": "",
+          "ruta": "sku-003.tsv"
+        },
+        {
+          "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+          "motivo": "",
+          "ruta": "sku-004.tsv"
+        }
+      ]
+    },
+    {
+      "criticos": 0,
+      "destino": "conciliador",
+      "digesto": {
+        "algoritmo": "sha256(utf8(json_canonico_sin_digesto))",
+        "sha256": "0677a14554e68d7382cbd23770596ff9757880409e66c993610e8f0e0ae65eab"
+      },
+      "esquema": "recibo-externo/1",
+      "limite": "limite | el recibo externo mide su propio sujeto; no prueba la transformacion",
+      "no_medidos": 0,
+      "origen": "proveedor-norte",
+      "pagina_destino": [
+        {
+          "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+          "motivo": "",
+          "ruta": "sku-001.tsv"
+        },
+        {
+          "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+          "motivo": "",
+          "ruta": "sku-002.tsv"
+        },
+        {
+          "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+          "motivo": "",
+          "ruta": "sku-003.tsv"
+        },
+        {
+          "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+          "motivo": "",
+          "ruta": "sku-004.tsv"
+        }
+      ]
+    },
+    {
+      "criticos": 2,
+      "destino": "conciliador",
+      "digesto": {
+        "algoritmo": "sha256(utf8(json_canonico_sin_digesto))",
+        "sha256": "faaf3e375a2689cda237a89abc1d2def0ab47611d19e1c173f1c3748478e59db"
+      },
+      "esquema": "recibo-externo/1",
+      "limite": "limite | el recibo externo mide su propio sujeto; no prueba la transformacion",
+      "no_medidos": 0,
+      "origen": "proveedor-sur",
+      "pagina_destino": [
+        {
+          "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+          "motivo": "",
+          "ruta": "sku-001.tsv"
+        },
+        {
+          "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+          "motivo": "",
+          "ruta": "sku-002.tsv"
+        },
+        {
+          "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+          "motivo": "",
+          "ruta": "sku-003.tsv"
+        }
+      ]
+    },
+    {
+      "criticos": 0,
+      "destino": "conciliador",
+      "digesto": {
+        "algoritmo": "sha256(utf8(json_canonico_sin_digesto))",
+        "sha256": "952164779d429c392b757718dad9863d10f09fa9b7a56304686f09675942ceb7"
+      },
+      "esquema": "recibo-externo/1",
+      "limite": "limite | el recibo externo mide su propio sujeto; no prueba la transformacion",
+      "no_medidos": 3,
+      "origen": "proveedor-este",
+      "pagina_destino": []
+    }
+  ],
+  "salida": {
+    "criticos": 0,
+    "destino": "cliente",
+    "digesto": {
+      "algoritmo": "sha256(utf8(json_canonico_sin_digesto))",
+      "sha256": "0ec82d558ac2791ac6321355120065affdfe52207e81624e264f543221ce320a"
+    },
+    "esquema": "recibo-externo/1",
+    "limite": "limite | el recibo externo mide su propio sujeto; no prueba la transformacion",
+    "no_medidos": 0,
+    "origen": "conciliador",
+    "pagina_origen": [
+      {
+        "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+        "motivo": "",
+        "ruta": "sku-001.tsv"
+      },
+      {
+        "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+        "motivo": "",
+        "ruta": "sku-002.tsv"
+      },
+      {
+        "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+        "motivo": "",
+        "ruta": "sku-003.tsv"
+      },
+      {
+        "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+        "motivo": "",
+        "ruta": "sku-004.tsv"
+      }
+    ]
+  },
+  "titulo": "Tres proveedores, un conciliador, una salida"
+}

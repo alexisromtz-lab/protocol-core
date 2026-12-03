@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 437 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 443 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -229,6 +229,9 @@ python3 -B examples/cadena-real/comprobar.py --arbol DIR --pagina v2.32.0.txt   
 python3 -B examples/arbitraje-frontera-b2b.py                    # el caso B2B: 3 proveedores convergen y uno deja otro catalogo
 python3 -B examples/arbitraje-frontera-b2b.py --check            # REPRODUCE (RC 0) · REFUTA (RC 1)
 python3 -B examples/arbitraje-frontera-b2b.py --verificar RUTA.json   # un tercero lo mide sin importar protocol
+python3 -B examples/generar_dictamen_b2b.py                      # el paquete B2B: recibo, procedencia, verificador y dictamen
+python3 -B examples/generar_dictamen_b2b.py --check              # REPRODUCE (RC 0) · REFUTA (RC 1)
+python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador
 
 ```
 
@@ -300,6 +303,22 @@ JSON es canónico: permutar las ramas no cambia el `digest_dag`.
 `examples/arbitraje-frontera-b2b.py` emite el caso de tres proveedores donde uno
 entrega el catálogo incompleto y `--verificar` lo mide **sin importar
 `protocol`**, nombrando `proveedor-sur->conciliador | frontera:rota`.
+
+### El puente: el auditor del cliente no habla este dialecto
+
+Un recibo externo —el de `custodia-toolkit` o el de un manifiesto de catálogo—
+no trae las páginas que el DAG necesita. `componer_desde_externos` lo traduce
+sin inventar evidencia: un recibo con críticos se sitúa con una fila cuyo
+digesto **es el del recibo** y la frontera se rompe; uno sin página se publica
+`sin_medir` y no conserva; la página manda sobre el contador, porque es lo único
+que un tercero puede volver a contar. El digesto de cada fuente viaja en
+`metadatos` dentro del cuerpo canónico, y un DAG sin fuentes externas no publica
+la clave —los recibos anteriores quedan byte a byte iguales—.
+`examples/generar_dictamen_b2b.py` emite el paquete completo
+(`recibo_dag.json`, `procedencia.json`, `verificar_recibo.py`,
+`DICTAMEN_EJECUTIVO.md`); el verificador autónomo no importa `protocol` y
+distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) y `RC 2`
+(digesto o fila que no se sigue de su fuente).
 
 ### El tercer vértice: quién emitió estos bytes
 

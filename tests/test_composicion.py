@@ -61,6 +61,7 @@ from protocol.ausencia import (  # noqa: E402
 )
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
+    FORMATO_EXTERNO,
     RANGO,
     EstadoDeFrontera,
     Recibo,
@@ -70,9 +71,11 @@ from protocol.composicion import (  # noqa: E402
     a_dict_dag,
     componer,
     componer_dag,
+    componer_desde_externos,
     desde_dict,
     desde_dict_dag,
     identidad,
+    procedencia_de_externos,
 )
 from protocol.types import ContratoViolado  # noqa: E402
 from protocol.ubicacion import leer_manifiesto  # noqa: E402
@@ -2119,3 +2122,216 @@ class TestArbitrajeExterno(_unittest.TestCase):
             self.assertEqual(codigo, 1, salida)
             self.assertIn("REFUTA |", salida)
         _sys.stderr.write("MEDICION | P-130j | verificador externo | 2 mutaciones | 2 RC 1\n")
+
+
+class TestDictamenB2B(_unittest.TestCase):
+    """P-131 — el puente de un recibo externo a un dictamen que un tercero rehace.
+
+    QUE MIDE. Que el adaptador no invente evidencia al traducir el dialecto de un
+    auditor externo al DAG: un recibo con criticos se situa con la pagina de su
+    propia evidencia —de modo que la frontera se rompe y la rama se nombra—, un
+    recibo sin pagina se publica `sin_medir` y no conserva, y el digesto de
+    origen viaja en los metadatos para que el verificador independiente lo vuelva
+    a contar. Tambien mide que el paquete emitido se sostiene sin `protocol`:
+    `verificar_recibo.py` reescribe el formato y distingue `RC 0`, `1` y `2`.
+
+    LO QUE NO MIDE. Que el auditor externo tenga razon. El puente transporta su
+    veredicto y su digesto; la discusion sobre el objeto medido es del tercero.
+    """
+
+    _GENERADOR = _os.path.join(_RAIZ, "examples", "generar_dictamen_b2b.py")
+
+    def _filas(self, pagina) -> List[Dict[str, str]]:
+        if not pagina:
+            return []
+        return [
+            {"ruta": fila.ruta, "digest": fila.h.digest, "motivo": ""}
+            for fila in pagina.filas
+        ]
+
+    def _externo(self, origen: str, pagina, campo: str = "pagina_destino", **extra):
+        carga: Dict[str, object] = {
+            "esquema": FORMATO_EXTERNO,
+            "origen": origen,
+            "destino": "N",
+            campo: self._filas(pagina),
+            "criticos": 0,
+            "no_medidos": 0,
+        }
+        carga.update(extra)
+        digesto = _hashlib.sha256(
+            _json.dumps(carga, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        carga["digesto"] = {"algoritmo": "sha256", "sha256": digesto}
+        return carga
+
+    def _caso(self, *ramas, salida=None):
+        pagina = _pagina("a.tsv", "b.tsv")
+        caso = {
+            "esquema": "caso-b2b/1",
+            "titulo": "caso de prueba",
+            "nodo": "N",
+            "pagina": [
+                {"ruta": fila.ruta, "digest": fila.h.digest, "motivo": ""} for fila in pagina.filas
+            ],
+            "ramas": list(ramas),
+        }
+        if salida is not None:
+            caso["salida"] = salida
+        return pagina, caso
+
+    def _emitir(self, caso, directorio: str) -> Tuple[int, str]:
+        ruta = _os.path.join(directorio, "caso.json")
+        with _io.open(ruta, "w", encoding="utf-8") as flujo:
+            _json.dump(caso, flujo, ensure_ascii=False, sort_keys=True)
+        corrida = _subprocess.run(
+            [_sys.executable, "-B", self._GENERADOR, "--entrada", ruta, "--salida-dir", directorio],
+            cwd=_RAIZ,
+            stdout=_subprocess.PIPE,
+            stderr=_subprocess.STDOUT,
+            text=True,
+        )
+        return corrida.returncode, corrida.stdout
+
+    def _verificar(self, directorio: str) -> Tuple[int, str]:
+        corrida = _subprocess.run(
+            [_sys.executable, "-B", _os.path.join(directorio, "verificar_recibo.py")],
+            cwd=directorio,
+            stdout=_subprocess.PIPE,
+            stderr=_subprocess.STDOUT,
+            text=True,
+        )
+        return corrida.returncode, corrida.stdout
+
+    def test_p131a_el_caso_sano_converga_en_intacta_y_verifica_en_cero(self) -> None:
+        pagina, caso = self._caso(
+            self._externo("A", pagina=_pagina("a.tsv", "b.tsv")),
+            self._externo("B", pagina=_pagina("a.tsv", "b.tsv")),
+            self._externo("C", pagina=_pagina("a.tsv", "b.tsv")),
+            salida=self._externo("N", pagina=_pagina("a.tsv", "b.tsv"), campo="pagina_origen", destino="F"),
+        )
+        dag = componer_desde_externos(caso)
+        self.assertIs(dag.veredicto, _V.INTACTA, dag.tramos_no_soportados)
+        self.assertTrue(dag.conservado)
+        self.assertTrue(dag.sostiene)
+        self.assertEqual(dag.ramas_no_soportadas, ())
+        with _tempfile.TemporaryDirectory() as directorio:
+            codigo, salida = self._emitir(caso, directorio)
+            self.assertEqual(codigo, 0, salida)
+            codigo, salida = self._verificar(directorio)
+        self.assertEqual(codigo, 0, salida)
+        self.assertIn("invariante | conservada", salida)
+        self.assertIn("-> intacta", salida)
+        _sys.stderr.write("MEDICION | P-131a | caso sano | veredicto intacta | RC 0\n")
+
+    def test_p131b_un_recibo_con_criticos_rompe_la_frontera_y_se_nombra(self) -> None:
+        completo = _pagina("a.tsv", "b.tsv")
+        parcial = _pagina("a.tsv")
+        _, caso = self._caso(
+            self._externo("A", pagina=completo),
+            self._externo("B", pagina=completo),
+            self._externo("sur", pagina=parcial, criticos=2),
+        )
+        dag = componer_desde_externos(caso)
+        self.assertIs(dag.veredicto, _V.FRONTERA_ROTA)
+        self.assertFalse(dag.conservado)
+        self.assertIn("sur->N", dag.ramas_no_soportadas)
+        self.assertIn("sur->N | frontera:rota", " ".join(dag.tramos_no_soportados))
+        digests = {etiqueta: digesto for etiqueta, _fuente, digesto in procedencia_de_externos(caso)}
+        self.assertEqual(dict(dag.metadatos)["sur->N"], digests["sur->N"])
+        _sys.stderr.write("MEDICION | P-131b | criticos > 0 | frontera_rota | rama nombrada\n")
+
+    def test_p131c_un_recibo_sin_pagina_se_publica_sin_medir_y_no_conserva(self) -> None:
+        completo = _pagina("a.tsv", "b.tsv")
+        _, caso = self._caso(
+            self._externo("A", pagina=completo),
+            self._externo("este", pagina=(), no_medidos=3),
+        )
+        dag = componer_desde_externos(caso)
+        self.assertIs(dag.veredicto, _V.NO_MEDIDA)
+        self.assertFalse(dag.conservado)
+        self.assertFalse(dag.sostiene)
+        self.assertIn("este->N", dag.ramas_no_soportadas)
+        estados = {frontera.etiqueta: frontera.estado for frontera in dag.fronteras}
+        self.assertEqual(estados["este->N"], EstadoDeFrontera.SIN_MEDIR)
+        self.assertNotEqual(dag.veredicto, _V.INTACTA)
+        _sys.stderr.write("MEDICION | P-131c | recibo sin pagina | sin_medir | 0 verdes\n")
+
+    def test_p131d_un_digesto_externo_manipulado_levanta_antes_de_componer(self) -> None:
+        completo = _pagina("a.tsv", "b.tsv")
+        _, caso = self._caso(
+            self._externo("A", pagina=completo),
+            self._externo("B", pagina=completo),
+        )
+        caso["ramas"][0]["criticos"] = 5
+        with self.assertRaises(ContratoViolado):
+            componer_desde_externos(caso)
+        caso["ramas"][0]["esquema"] = "otro/9"
+        caso["ramas"][0]["criticos"] = 0
+        with self.assertRaises(ContratoViolado):
+            componer_desde_externos(caso)
+        _sys.stderr.write("MEDICION | P-131d | digesto manipulado | 2 levantadas\n")
+
+    def test_p131e_el_orden_de_las_ramas_no_cambia_el_dictamen(self) -> None:
+        completo = _pagina("a.tsv", "b.tsv")
+        parcial = _pagina("a.tsv")
+        ramas = [
+            self._externo("A", pagina=completo),
+            self._externo("B", pagina=completo),
+            self._externo("sur", pagina=parcial, criticos=2),
+        ]
+        _, directo = self._caso(*ramas)
+        _, inverso = self._caso(*reversed(ramas))
+        uno = componer_desde_externos(directo)
+        otro = componer_desde_externos(inverso)
+        self.assertEqual(uno.digest(), otro.digest())
+        self.assertEqual(uno.metadatos, otro.metadatos)
+        sin_fuentes = componer_dag(
+            [Recibo(tramos=(Tramo(origen="A", destino="N", veredicto=_V.INTACTA,
+                                  pagina_origen=completo.filas,
+                                  pagina_destino=completo.filas),)),
+             Recibo(tramos=(Tramo(origen="B", destino="N", veredicto=_V.INTACTA,
+                                  pagina_origen=completo.filas,
+                                  pagina_destino=completo.filas),))],
+            "N",
+            completo.filas,
+        )
+        self.assertNotIn("metadatos", a_dict_dag(sin_fuentes))
+        _sys.stderr.write("MEDICION | P-131e | orden de ramas | 2 ordenes | 1 digest\n")
+
+    def test_p131f_el_verificador_emitido_no_importa_protocol_y_distingue_rc(self) -> None:
+        completo = _pagina("a.tsv", "b.tsv")
+        parcial = _pagina("a.tsv")
+        sano = self._caso(
+            self._externo("A", pagina=completo),
+            self._externo("B", pagina=completo),
+        )[1]
+        roto = self._caso(
+            self._externo("A", pagina=completo),
+            self._externo("B", pagina=parcial, criticos=1),
+        )[1]
+        with _tempfile.TemporaryDirectory() as directorio:
+            codigo, salida = self._emitir(sano, directorio)
+            self.assertEqual(codigo, 0, salida)
+            with _io.open(_os.path.join(directorio, "verificar_recibo.py"), encoding="utf-8") as flujo:
+                fuente = flujo.read()
+            self.assertNotIn("import protocol", fuente)
+            self.assertNotIn("from protocol", fuente)
+            codigo, salida = self._verificar(directorio)
+            self.assertEqual(codigo, 0, salida)
+            ruta = _os.path.join(directorio, "recibo_dag.json")
+            with _io.open(ruta, "r", encoding="utf-8") as flujo:
+                original = _json.load(flujo)
+            original["digest_dag"] = "0" * 64
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                _json.dump(original, flujo, ensure_ascii=False, sort_keys=True)
+            codigo, salida = self._verificar(directorio)
+            self.assertEqual(codigo, 2, salida)
+            self.assertIn("REFUTA |", salida)
+        with _tempfile.TemporaryDirectory() as directorio:
+            codigo, salida = self._emitir(roto, directorio)
+            self.assertEqual(codigo, 0, salida)
+            codigo, salida = self._verificar(directorio)
+            self.assertEqual(codigo, 1, salida)
+            self.assertIn("-> frontera_rota", salida)
+        _sys.stderr.write("MEDICION | P-131f | verificador emitido | RC 0/1/2 | sin protocol\n")

@@ -38,6 +38,15 @@ contra la pagina que el nodo declara y publica cual dejo de sostener la
 convergencia. Un `ReciboDag` no es un `Recibo`: la cadena lineal exige que cada
 tramo toque al siguiente y una convergencia no toca a nadie.
 
+EL PUENTE. Un auditor externo —`custodia-toolkit`, un manifiesto de catalogo,
+la salida de un SDK— no habla el dialecto de las paginas de `protocol`. El
+adaptador `componer_desde_externos` traduce su recibo a una rama del DAG sin
+inventar evidencia: un recibo con criticos se situa con la pagina de evidencia
+que el propio recibo digiere —de modo que la frontera se rompe y se nombra—; un
+recibo sin pagina y sin criticos se publica `sin_medir`, porque no miro el
+objeto no es que lo viera igual. El digesto de origen viaja en los metadatos del
+DAG y el verificador independiente lo vuelve a contar contra el recibo externo.
+
 LO QUE ESTE MODULO NO HACE (lista cerrada). No lee disco: compone lo que ya se
 midio. No autentica quien produjo los recibos —eso es la contrafirma, otro
 acto—. Transporta el `sha256_regla` que un tramo declare, pero no lo coteja:
@@ -55,7 +64,7 @@ import hashlib
 import json as _json
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .ausencia import Testigo, VeredictoDeAusencia
 from .types import ALGORITMO, ContratoViolado, Hash
@@ -799,8 +808,24 @@ class ReciboDag:
     fronteras: Tuple[FronteraDeRama, ...]
     salida: Optional[Recibo] = None
     frontera_salida: Optional[FronteraDeRama] = None
+    #: La procedencia que el DAG hereda de sus fuentes externas. No es una
+    #: pagina ni un veredicto: es el par `etiqueta -> digesto del recibo de
+    #: origen`, ordenado y dentro del digest canonico. Un DAG sin fuentes
+    #: externas no lo publica y su JSON queda byte a byte igual que antes.
+    metadatos: Tuple[Tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
+        if tuple(sorted(self.metadatos)) != self.metadatos:
+            raise ContratoViolado("los metadatos no estan en orden canonico")
+        claves: List[str] = []
+        for clave, valor in self.metadatos:
+            if not isinstance(clave, str) or not clave.strip():
+                raise ContratoViolado("el metadato no declara clave", valor=clave)
+            if not isinstance(valor, str):
+                raise ContratoViolado("el metadato no declara valor", clave=clave)
+            claves.append(clave)
+        if len(set(claves)) != len(claves):
+            raise ContratoViolado("un metadato se declara dos veces")
         if not isinstance(self.nodo, str) or not self.nodo.strip():
             raise ContratoViolado("el dag no declara nodo de convergencia", valor=self.nodo)
         if len(self.ramas) < 2:
@@ -996,7 +1021,7 @@ class ReciboDag:
                 },
                 "recibo": a_dict(self.salida),
             }
-        return {
+        cuerpo: Dict[str, object] = {
             "formato": FORMATO_DAG,
             "nodo": self.nodo,
             "pagina": [_fila_dict(fila) for fila in self.pagina],
@@ -1009,6 +1034,9 @@ class ReciboDag:
             "no_soportadas": list(self.ramas_no_soportadas),
             "tramos_no_soportados": list(self.tramos_no_soportados),
         }
+        if self.metadatos:
+            cuerpo["metadatos"] = {clave: valor for clave, valor in self.metadatos}
+        return cuerpo
 
     def digest(self) -> str:
         """El digest canonico del DAG, independiente del orden de las ramas.
@@ -1100,6 +1128,7 @@ def componer_dag(
     nodo: str,
     pagina: Sequence[EntradaDeclarada],
     salida: Optional[Recibo] = None,
+    metadatos: Sequence[Tuple[str, str]] = (),
 ) -> ReciboDag:
     """Convergencia de `k >= 2` ramas en `nodo`, con la salida que lo lee.
 
@@ -1169,6 +1198,7 @@ def componer_dag(
         fronteras=fronteras,
         salida=salida,
         frontera_salida=frontera_salida,
+        metadatos=tuple(sorted(metadatos)),
     )
 
 
@@ -1213,7 +1243,19 @@ def desde_dict_dag(datos: Dict[str, object]) -> ReciboDag:
         if not isinstance(salida_cruda, dict) or "recibo" not in salida_cruda:
             raise ContratoViolado("la salida no trae su recibo")
         salida = desde_dict(salida_cruda["recibo"])
-    recalculado = componer_dag(tuple(ramas), nodo, pagina, salida)
+    crudos_meta = datos.get("metadatos", {})
+    if crudos_meta is None:
+        crudos_meta = {}
+    if not isinstance(crudos_meta, dict):
+        raise ContratoViolado("los metadatos no son un objeto")
+    metadatos: List[Tuple[str, str]] = []
+    for clave, valor in crudos_meta.items():
+        if not isinstance(clave, str) or not isinstance(valor, str):
+            raise ContratoViolado("los metadatos no son pares de cadenas", clave=clave)
+        metadatos.append((clave, valor))
+    recalculado = componer_dag(
+        tuple(ramas), nodo, pagina, salida, metadatos=tuple(sorted(metadatos))
+    )
     if datos != a_dict_dag(recalculado):
         raise ContratoViolado(
             "el dag publicado no se sigue de sus ramas",
@@ -1221,3 +1263,306 @@ def desde_dict_dag(datos: Dict[str, object]) -> ReciboDag:
             recalculado=recalculado.digest(),
         )
     return recalculado
+
+
+# ---------------------------------------------------------------------------
+# El puente: de un recibo externo a una rama del DAG, sin inventar evidencia.
+# ---------------------------------------------------------------------------
+
+#: El dialecto que un auditor externo puede entregar sin conocer `protocol`.
+#: `recibo-deriva-declarativa-v1` es el que emite `custodia-toolkit`; el
+#: adaptador lo acepta envuelto con `origen`/`destino` o plano si ya los trae.
+FORMATO_EXTERNO = "recibo-externo/1"
+ESQUEMAS_EXTERNOS: Tuple[str, ...] = (FORMATO_EXTERNO, "recibo-deriva-declarativa-v1")
+
+#: La ruta de la fila sintetica que representa la evidencia de un recibo con
+#: criticos y sin pagina propia. Su digesto es el del recibo entero, de modo que
+#: un tercero puede recomputarla y compararla sin confiar en el adaptador.
+RUTA_EVIDENCIA = "auditoria/%s"
+MOTIVO_EVIDENCIA = "evidencia del recibo externo"
+
+
+def _entero_no_negativo(valor: object, nombre: str) -> int:
+    if isinstance(valor, bool) or not isinstance(valor, int) or valor < 0:
+        raise ContratoViolado(
+            "el recibo externo no declara un entero no negativo", campo=nombre, valor=valor
+        )
+    return valor
+
+
+def _digesto_declarado(datos: Mapping[str, object]) -> Optional[str]:
+    crudo = datos.get("digesto")
+    if isinstance(crudo, dict):
+        valor = crudo.get("sha256")
+        return valor if isinstance(valor, str) else None
+    if isinstance(crudo, str):
+        return crudo
+    return None
+
+
+def _digesto_de_recibo_externo(datos: Mapping[str, object]) -> str:
+    """El digesto canonico del recibo, sin su propio campo `digesto`.
+
+    Es la misma regla que publica `custodia-toolkit`: sha256 del JSON canonico
+    sin espacios y con claves ordenadas. Un tercero puede recomputarlo sin el
+    adaptador y compararlo con los metadatos del DAG.
+    """
+
+    carga = {clave: valor for clave, valor in datos.items() if clave != "digesto"}
+    return hashlib.sha256(_canonico(carga).encode("utf-8")).hexdigest()
+
+
+def _normalizar_externo(
+    datos: object,
+) -> Tuple[Dict[str, object], Dict[str, object]]:
+    """Separa el recibo fuente de la envoltura que le pone el caso.
+
+    La fuente es lo que se digiere: en un recibo envuelto (`{"externo": ...,
+    "origen": ...}`) el digesto cubre el recibo interno, no la envoltura. La
+    envoltura solo aporta los extremos que el recibo del auditor no conoce.
+    """
+
+    if not isinstance(datos, Mapping):
+        raise ContratoViolado("el recibo externo no es un objeto", valor=type(datos))
+    crudo = dict(datos)
+    if "externo" in crudo:
+        interno = crudo.get("externo")
+        if not isinstance(interno, Mapping):
+            raise ContratoViolado("el recibo externo envuelto no es un objeto")
+        fuente = dict(interno)
+        normal = dict(interno)
+        normal.update({clave: valor for clave, valor in crudo.items() if clave != "externo"})
+        return normal, fuente
+    return crudo, crudo
+
+
+def _digesto_verificado(fuente: Mapping[str, object]) -> str:
+    calculado = _digesto_de_recibo_externo(fuente)
+    declarado = _digesto_declarado(fuente)
+    if declarado is not None and declarado != calculado:
+        raise ContratoViolado(
+            "el digesto del recibo externo no se sigue de su cuerpo",
+            declarado=declarado[:12],
+            calculado=calculado[:12],
+        )
+    return calculado
+
+
+def _pagina_evidencia(origen: str, digesto: str) -> Tuple[EntradaDeclarada, ...]:
+    """La unica fila que un recibo con criticos puede dejar sin mentir.
+
+    No es el catalogo que el proveedor entrego —eso no lo trae el recibo—: es
+    la evidencia de que el recibo existe y de que su objeto no es el que el
+    nodo declaro. El digesto de la fila es el del recibo, y el verificador
+    externo lo vuelve a contar contra el recibo de procedencia.
+    """
+
+    return (
+        EntradaDeclarada(
+            ruta=RUTA_EVIDENCIA % origen,
+            h=Hash(algoritmo=ALGORITMO, digest=digesto),
+            motivo=MOTIVO_EVIDENCIA,
+        ),
+    )
+
+
+def _rama_externa(
+    datos: object, nodo: str, pagina_nodo: Sequence[EntradaDeclarada]
+) -> Tuple[Recibo, str, Dict[str, object]]:
+    normal, fuente = _normalizar_externo(datos)
+    esquema = normal.get("esquema")
+    if esquema not in ESQUEMAS_EXTERNOS:
+        raise ContratoViolado(
+            "el recibo externo no declara un esquema conocido", valor=esquema
+        )
+    origen = normal.get("origen")
+    if not isinstance(origen, str) or not origen.strip():
+        raise ContratoViolado("el recibo externo no declara origen", valor=origen)
+    if origen == nodo:
+        raise ContratoViolado("una rama de identidad no aporta un camino", nodo=nodo)
+    destino = normal.get("destino", nodo)
+    if destino != nodo:
+        raise ContratoViolado(
+            "el recibo externo no termina en el nodo de convergencia",
+            destino=destino,
+            nodo=nodo,
+        )
+    criticos = _entero_no_negativo(normal.get("criticos", 0), "criticos")
+    no_medidos = _entero_no_negativo(normal.get("no_medidos", 0), "no_medidos")
+    digesto = _digesto_verificado(fuente)
+    pagina = _filas(normal.get("pagina_destino"))
+    if criticos > 0 and not pagina:
+        pagina = _pagina_evidencia(origen, digesto)
+    esperado = digest_de_pagina(tuple(pagina_nodo))
+    if criticos > 0:
+        leido = digest_de_pagina(pagina)
+        if leido == esperado:
+            raise ContratoViolado(
+                "un recibo con criticos no puede dejar la pagina del nodo", rama=origen
+            )
+        tramo = Tramo(
+            origen=origen,
+            destino=destino,
+            veredicto=VeredictoDeComposicion.DIVERGENTE,
+            pagina_destino=pagina,
+        )
+    elif no_medidos > 0 or not pagina:
+        tramo = Tramo(
+            origen=origen, destino=destino, veredicto=VeredictoDeComposicion.NO_MEDIDA
+        )
+    else:
+        leido = digest_de_pagina(pagina)
+        veredicto = (
+            VeredictoDeComposicion.INTACTA
+            if leido == esperado
+            else VeredictoDeComposicion.DIVERGENTE
+        )
+        tramo = Tramo(
+            origen=origen,
+            destino=destino,
+            veredicto=veredicto,
+            pagina_origen=pagina,
+            pagina_destino=pagina,
+        )
+    return Recibo(tramos=(tramo,)), digesto, fuente
+
+
+def _salida_externa(
+    datos: object, nodo: str, pagina_nodo: Sequence[EntradaDeclarada]
+) -> Tuple[Recibo, str, Dict[str, object]]:
+    normal, fuente = _normalizar_externo(datos)
+    esquema = normal.get("esquema")
+    if esquema not in ESQUEMAS_EXTERNOS:
+        raise ContratoViolado(
+            "el recibo externo no declara un esquema conocido", valor=esquema
+        )
+    origen = normal.get("origen", nodo)
+    if origen != nodo:
+        raise ContratoViolado(
+            "la salida externa no empieza en el nodo de convergencia",
+            origen=origen,
+            nodo=nodo,
+        )
+    destino = normal.get("destino")
+    if not isinstance(destino, str) or not destino.strip() or destino == nodo:
+        raise ContratoViolado("la salida externa no declara destino", valor=destino)
+    criticos = _entero_no_negativo(normal.get("criticos", 0), "criticos")
+    no_medidos = _entero_no_negativo(normal.get("no_medidos", 0), "no_medidos")
+    digesto = _digesto_verificado(fuente)
+    pagina = _filas(normal.get("pagina_origen"))
+    if criticos > 0 and not pagina:
+        pagina = _pagina_evidencia(origen, digesto)
+    esperado = digest_de_pagina(tuple(pagina_nodo))
+    if criticos > 0:
+        leido = digest_de_pagina(pagina)
+        if leido == esperado:
+            raise ContratoViolado(
+                "una salida con criticos no puede leer la pagina del nodo", destino=destino
+            )
+        tramo = Tramo(
+            origen=nodo,
+            destino=destino,
+            veredicto=VeredictoDeComposicion.DIVERGENTE,
+            pagina_origen=pagina,
+            pagina_destino=pagina,
+        )
+    elif no_medidos > 0 or not pagina:
+        tramo = Tramo(
+            origen=nodo, destino=destino, veredicto=VeredictoDeComposicion.NO_MEDIDA
+        )
+    else:
+        leido = digest_de_pagina(pagina)
+        veredicto = (
+            VeredictoDeComposicion.INTACTA
+            if leido == esperado
+            else VeredictoDeComposicion.DIVERGENTE
+        )
+        tramo = Tramo(
+            origen=nodo,
+            destino=destino,
+            veredicto=veredicto,
+            pagina_origen=pagina,
+            pagina_destino=pagina,
+        )
+    return Recibo(tramos=(tramo,)), digesto, fuente
+
+
+def _preparar_caso(
+    caso: Mapping[str, object],
+) -> Tuple[
+    str,
+    Tuple[EntradaDeclarada, ...],
+    List[Tuple[Recibo, str, Dict[str, object]]],
+    Optional[Tuple[Recibo, str, Dict[str, object]]],
+]:
+    if not isinstance(caso, Mapping):
+        raise ContratoViolado("el caso no es un objeto", valor=type(caso))
+    nodo = caso.get("nodo")
+    if not isinstance(nodo, str) or not nodo.strip():
+        raise ContratoViolado("el caso no declara nodo de convergencia", valor=nodo)
+    filas = _filas(caso.get("pagina"))
+    if not filas:
+        raise ContratoViolado("el caso no declara la pagina del nodo", nodo=nodo)
+    crudas = caso.get("ramas")
+    if not isinstance(crudas, list) or len(crudas) < 2:
+        raise ContratoViolado("el caso no trae al menos dos ramas externas")
+    pares = [_rama_externa(crudo, nodo, filas) for crudo in crudas]
+    salida_cruda = caso.get("salida")
+    salida = None
+    if salida_cruda is not None:
+        salida = _salida_externa(salida_cruda, nodo, filas)
+    return nodo, filas, pares, salida
+
+
+def componer_desde_externos(caso: Mapping[str, object]) -> ReciboDag:
+    """Compone un DAG leyendo recibos externos, sin pedirles el dialecto interno.
+
+    `criticos > 0` situa la rama con la pagina de evidencia del recibo, de modo
+    que la frontera se rompe y la rama se nombra; `no_medidos > 0` o la ausencia
+    de pagina publican `sin_medir`, que no conserva. Un recibo sin criticos cuya
+    pagina no es la del nodo se publica `divergente`: la pagina manda sobre el
+    contador, porque es lo unico que un tercero puede volver a contar.
+    """
+
+    nodo, filas, pares, salida = _preparar_caso(caso)
+    ordenadas = sorted(pares, key=lambda par: _clave_de_rama(par[0]))
+    etiquetas = _etiquetas(tuple(par[0] for par in ordenadas))
+    metadatos = [(etiqueta, par[1]) for etiqueta, par in zip(etiquetas, ordenadas)]
+    if salida is not None:
+        metadatos.append(
+            ("salida:%s->%s" % (salida[0].origen, salida[0].destino), salida[1])
+        )
+    return componer_dag(
+        tuple(par[0] for par in pares),
+        nodo,
+        filas,
+        salida[0] if salida is not None else None,
+        metadatos=tuple(sorted(metadatos)),
+    )
+
+
+def procedencia_de_externos(
+    caso: Mapping[str, object],
+) -> Tuple[Tuple[str, Mapping[str, object], str], ...]:
+    """`(etiqueta canonica, recibo fuente, digesto)` para el verificador externo.
+
+    Es la misma cuenta que `componer_desde_externos` hace para los metadatos,
+    pero devuelve el recibo entero: el paquete B2B lo publica en
+    `procedencia.json` y el verificador independiente lo vuelve a digerir.
+    """
+
+    nodo, _filas_nodo, pares, salida = _preparar_caso(caso)
+    ordenadas = sorted(pares, key=lambda par: _clave_de_rama(par[0]))
+    etiquetas = _etiquetas(tuple(par[0] for par in ordenadas))
+    salida_etiquetas: List[Tuple[str, Mapping[str, object], str]] = [
+        (etiqueta, par[2], par[1]) for etiqueta, par in zip(etiquetas, ordenadas)
+    ]
+    if salida is not None:
+        salida_etiquetas.append(
+            (
+                "salida:%s->%s" % (salida[0].origen, salida[0].destino),
+                salida[2],
+                salida[1],
+            )
+        )
+    return tuple(sorted(salida_etiquetas, key=lambda entrada: entrada[0]))
