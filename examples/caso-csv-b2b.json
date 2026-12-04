@@ -1,0 +1,6 @@
+{
+  "cliente": "cliente-de-ejemplo",
+  "csv": "examples/inventario-b2b.csv",
+  "esquema": "caso-csv-b2b/1",
+  "titulo": "Inventario B2B desde CSV: Proveedores -> Bodega -> Canal"
+}

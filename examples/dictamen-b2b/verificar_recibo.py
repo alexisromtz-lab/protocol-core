@@ -28,7 +28,19 @@ import sys as _sys
 from typing import Dict, List, Sequence, Tuple
 
 FORMATO_DAG = "recibo-dag/1"
+FORMATO_RED = "recibo-red/1"
 FORMATO_PROCEDENCIA = "procedencia-b2b/1"
+FORMATO_PROCEDENCIA_RED = "procedencia-red-b2b/1"
+FUENTE = "examples/generar_dictamen_b2b.py"
+LIMITE_DAG = (
+    "limite | comprueba que las k ramas y la salida hablan de la misma pagina; "
+    "no que cada proveedor hiciera bien su trabajo"
+)
+LIMITE_RED = (
+    "limite | comprueba que cada etapa conserva su pagina, que el borde entre "
+    "etapas lee lo que la etapa anterior declaro y que cada fuente raiz se "
+    "cuenta una vez; no prueba que ninguna transformacion fuera la correcta"
+)
 FORMATO_CANONICO = "%s  %s\n"
 RANGO: Tuple[str, ...] = (
     "intacta",
@@ -196,18 +208,33 @@ def _digesto_externo(recibo: Dict[str, object]) -> str:
     return _hashlib.sha256(_canonico(carga).encode("utf-8")).hexdigest()
 
 
-def _digesto_declarado(recibo: Dict[str, object]) -> object:
+def _digesto_declarado(recibo: Dict[str, object]) -> str:
     crudo = recibo.get("digesto")
-    if isinstance(crudo, dict):
-        return crudo.get("sha256")
     if isinstance(crudo, str):
-        return crudo
-    return None
+        valor = crudo
+    elif isinstance(crudo, dict):
+        if set(crudo) != {"algoritmo", "sha256"}:
+            raise ValueError("el digesto del recibo no declara sus dos campos")
+        if crudo.get("algoritmo") not in (
+            "sha256",
+            "sha256(utf8(json_canonico_sin_digesto))",
+        ):
+            raise ValueError("el digesto del recibo no es sha256")
+        valor = crudo.get("sha256")
+    else:
+        raise ValueError("el recibo no declara digesto")
+    if not isinstance(valor, str) or len(valor) != 64 or any(
+        caracter not in "0123456789abcdef" for caracter in valor
+    ):
+        raise ValueError("el digesto del recibo no es un sha256 hexadecimal")
+    return valor
 
 
 def _mapa_procedencia(procedencia: Dict[str, object]) -> Dict[str, Tuple[Dict[str, object], str]]:
     if procedencia.get("esquema") != FORMATO_PROCEDENCIA:
         raise ValueError("la procedencia no declara %s" % FORMATO_PROCEDENCIA)
+    if procedencia.get("fuente") != FUENTE:
+        raise ValueError("la procedencia no declara su fuente")
     mapa: Dict[str, Tuple[Dict[str, object], str]] = {}
 
     def insertar(entrada: object) -> None:
@@ -226,7 +253,7 @@ def _mapa_procedencia(procedencia: Dict[str, object]) -> Dict[str, Tuple[Dict[st
         if declarado != calculado:
             raise ValueError("el digesto de procedencia de %s no se sigue" % etiqueta)
         publicado = _digesto_declarado(fuente)
-        if publicado is not None and publicado != calculado:
+        if publicado != calculado:
             raise ValueError("el recibo externo de %s fue manipulado" % etiqueta)
         mapa[etiqueta] = (fuente, calculado)
 
@@ -406,6 +433,8 @@ def verificar_documento(
     if datos.get("sostiene") is not (peor in SOSTIENEN and conservado):
         raise ValueError("la bandera sostiene del dag no se sigue de su veredicto")
     fuentes = _verificar_metadatos(datos, ramas, salida, procedencia)
+    if datos.get("limite") != LIMITE_DAG:
+        raise ValueError("el limite del dag no es el declarado")
     cuerpo = {clave: valor for clave, valor in datos.items() if clave not in ("digest_dag", "limite")}
     recalculado = _hashlib.sha256(_canonico(cuerpo).encode("utf-8")).hexdigest()
     if datos.get("digest_dag") != recalculado:
@@ -447,6 +476,358 @@ def verificar_documento(
     return lineas, conservado
 
 
+def _caudal(valor: object) -> int:
+    if isinstance(valor, bool) or not isinstance(valor, int) or valor < 0:
+        raise ValueError("el caudal no declara un entero no negativo")
+    return valor
+
+
+def _etiquetas_dag(ramas: Sequence[Dict[str, object]]) -> Tuple[str, ...]:
+    bases = [
+        "%s->%s" % (rama["recibo"]["origen"], rama["recibo"]["destino"])  # type: ignore[index]
+        for rama in ramas
+    ]
+    cuentas: Dict[str, int] = {}
+    for base in bases:
+        cuentas[base] = cuentas.get(base, 0) + 1
+    vistas: Dict[str, int] = {}
+    salida: List[str] = []
+    for base in bases:
+        if cuentas[base] == 1:
+            salida.append(base)
+        else:
+            vistas[base] = vistas.get(base, 0) + 1
+            salida.append("%s#%d" % (base, vistas[base]))
+    return tuple(salida)
+
+
+def _digesto_origen(recibo: Dict[str, object]) -> str:
+    tramos = recibo.get("tramos") or [{}]
+    return str(tramos[0].get("digest_origen", ""))
+
+
+def verificar_red(
+    datos: Dict[str, object], procedencia: Dict[str, object]
+) -> Tuple[List[str], bool]:
+    """Verifica una red `recibo-red/1` sin importar `protocol`.
+
+    Rehace cada etapa con `verificar_documento`, reconstruye el borde interno
+    contra la pagina que la etapa de arriba declaro, recalcula el linaje y la
+    masa, y suma el caudal exacto del nodo final. Cualquier campo que no se
+    siga de las etapas o de la procedencia es un `REFUTA` (RC 2).
+    """
+
+    if not isinstance(datos, dict) or datos.get("formato") != FORMATO_RED:
+        raise ValueError("el documento no declara %s" % FORMATO_RED)
+    if datos.get("limite") != LIMITE_RED:
+        raise ValueError("el limite de la red no es el declarado")
+    if not isinstance(procedencia, dict) or procedencia.get("esquema") != FORMATO_PROCEDENCIA_RED:
+        raise ValueError("la procedencia no declara %s" % FORMATO_PROCEDENCIA_RED)
+    if set(procedencia) != {"esquema", "fuente", "etapas"}:
+        raise ValueError("la procedencia de la red no declara solo sus campos")
+    if procedencia.get("fuente") != FUENTE:
+        raise ValueError("la procedencia de la red no declara su fuente")
+    nodo = datos.get("nodo")
+    if not isinstance(nodo, str) or not nodo:
+        raise ValueError("la red no declara nodo final")
+    etapas = datos.get("etapas")
+    if not isinstance(etapas, list) or len(etapas) < 2:
+        raise ValueError("la red no trae al menos dos etapas")
+    crudas_proc = procedencia.get("etapas")
+    if not isinstance(crudas_proc, list):
+        raise ValueError("la procedencia no trae etapas")
+    por_nodo: Dict[str, Dict[str, object]] = {}
+    for entrada in crudas_proc:
+        if not isinstance(entrada, dict) or not isinstance(entrada.get("nodo"), str):
+            raise ValueError("la etapa de procedencia no nombra su nodo")
+        if set(entrada) != {"nodo", "ramas", "salida"}:
+            raise ValueError("la etapa de procedencia no declara solo sus campos")
+        if entrada["nodo"] in por_nodo:
+            raise ValueError("la procedencia repite la etapa %s" % entrada["nodo"])
+        por_nodo[entrada["nodo"]] = entrada
+    indices: Dict[str, Dict[str, object]] = {}
+    conservados: Dict[str, bool] = {}
+    veredictos: Dict[str, str] = {}
+    for etapa in etapas:
+        if not isinstance(etapa, dict):
+            raise ValueError("la etapa de la red no es un objeto")
+        nombre = etapa.get("nodo")
+        if not isinstance(nombre, str) or not nombre:
+            raise ValueError("la etapa de la red no declara nodo")
+        if nombre in indices:
+            raise ValueError("la red repite la etapa %s" % nombre)
+        dag = etapa.get("dag")
+        if not isinstance(dag, dict) or dag.get("nodo") != nombre:
+            raise ValueError("la etapa %s no trae su dag" % nombre)
+        if etapa.get("digest_dag") != dag.get("digest_dag"):
+            raise ValueError("el digest de la etapa %s no coincide con su dag" % nombre)
+        if nombre not in por_nodo:
+            raise ValueError("la procedencia no trae la etapa %s" % nombre)
+        entrada = por_nodo[nombre]
+        recorte = {
+            "esquema": FORMATO_PROCEDENCIA,
+            "fuente": FUENTE,
+            "ramas": entrada.get("ramas") or [],
+            "salida": entrada.get("salida"),
+        }
+        _lineas, conservado_etapa = verificar_documento(dag, recorte)
+        indices[nombre] = dag
+        conservados[nombre] = conservado_etapa
+        veredictos[nombre] = str(dag.get("veredicto"))
+    if set(por_nodo) != set(indices):
+        raise ValueError("la procedencia nombra etapas que la red no trae")
+    ordenadas = sorted(etapas, key=lambda etapa: (str(etapa["nodo"]), str(etapa["digest_dag"])))
+    if etapas != ordenadas:
+        raise ValueError("las etapas de la red no estan en orden canonico")
+    if nodo not in indices:
+        raise ValueError("el nodo final no es una etapa")
+    paginas = {nombre: _digest_de_filas(dag.get("pagina")) for nombre, dag in indices.items()}
+    for nombre, dag in indices.items():
+        if nombre != nodo and dag.get("salida") is not None:
+            raise ValueError("solo la etapa final puede declarar salida")
+
+    dependencias: Dict[str, set] = {nombre: set() for nombre in indices}
+    for nombre, dag in indices.items():
+        for rama in dag.get("ramas") or []:
+            origen = rama["recibo"]["origen"]  # type: ignore[index]
+            if origen in indices:
+                dependencias[nombre].add(origen)
+    grado = {nombre: len(dependencias[nombre]) for nombre in indices}
+    cola = sorted(nombre for nombre in indices if grado[nombre] == 0)
+    visitados: List[str] = []
+    while cola:
+        actual = cola.pop(0)
+        visitados.append(actual)
+        for candidato in indices:
+            if actual in dependencias[candidato]:
+                grado[candidato] -= 1
+                if grado[candidato] == 0:
+                    cola.append(candidato)
+    if len(visitados) != len(indices):
+        raise ValueError("la red tiene un ciclo entre etapas")
+    alcanzables = {nodo}
+    pendientes = [nodo]
+    while pendientes:
+        actual = pendientes.pop()
+        for origen in dependencias[actual]:
+            if origen not in alcanzables:
+                alcanzables.add(origen)
+                pendientes.append(origen)
+    if alcanzables != set(indices):
+        raise ValueError("la red tiene una etapa que no alimenta al nodo final")
+
+    final = indices[nodo]
+    if datos.get("pagina") != final.get("pagina"):
+        raise ValueError("la pagina publicada no es la de la etapa final")
+    if datos.get("digest_consumidor") != paginas[nodo]:
+        raise ValueError("el digest del consumidor no se sigue de la pagina final")
+
+    fronteras: List[Dict[str, object]] = []
+    for nombre in sorted(indices):
+        dag = indices[nombre]
+        etiquetas = _etiquetas_dag(dag.get("ramas") or [])
+        for etiqueta, rama in zip(etiquetas, dag.get("ramas") or []):
+            origen = rama["recibo"]["origen"]  # type: ignore[index]
+            if origen not in indices:
+                continue
+            esperado = paginas[origen]
+            leido = _digesto_origen(rama["recibo"])  # type: ignore[index]
+            estado = (
+                "sin_medir"
+                if not leido
+                else "cierra"
+                if leido == esperado
+                else "rota"
+            )
+            fronteras.append(
+                {
+                    "etiqueta": etiqueta,
+                    "origen": origen,
+                    "destino": nombre,
+                    "estado": estado,
+                    "esperado": esperado,
+                    "leido": leido,
+                }
+            )
+    fronteras.sort(key=lambda f: (str(f["destino"]), str(f["origen"]), str(f["etiqueta"])))
+    if datos.get("fronteras") != fronteras:
+        raise ValueError("las fronteras de etapa no se siguen de las etapas")
+
+    memo: Dict[str, Tuple[str, ...]] = {}
+
+    def linaje_de(nombre: str) -> Tuple[str, ...]:
+        if nombre in memo:
+            return memo[nombre]
+        if nombre not in indices:
+            return (nombre,)
+        raices = set()
+        for rama in indices[nombre].get("ramas") or []:
+            raices.update(linaje_de(rama["recibo"]["origen"]))  # type: ignore[index]
+        memo[nombre] = tuple(sorted(raices))
+        return memo[nombre]
+
+    linaje = {nombre: list(linaje_de(nombre)) for nombre in indices}
+    fuentes = {
+        rama["recibo"]["origen"]  # type: ignore[index]
+        for dag in indices.values()
+        for rama in dag.get("ramas") or []
+        if rama["recibo"]["origen"] not in indices  # type: ignore[index]
+    }
+    fuentes_raiz = sorted(fuentes)
+    masa = len(fuentes_raiz)
+    masa_ingenua = sum(
+        len(linaje_de(rama["recibo"]["origen"]))  # type: ignore[index]
+        for rama in final.get("ramas") or []
+    )
+    if datos.get("linaje") != linaje:
+        raise ValueError("el linaje publicado no se sigue de las etapas")
+    if datos.get("fuentes_raiz") != fuentes_raiz:
+        raise ValueError("las fuentes raiz no se siguen de las etapas")
+    if datos.get("masa") != masa or datos.get("masa_ingenua") != masa_ingenua:
+        raise ValueError("la masa publicada no se sigue del linaje")
+    if datos.get("doble_conteo") != masa_ingenua - masa:
+        raise ValueError("el doble conteo no se sigue de la masa")
+
+    digests: Dict[str, set] = {}
+    for dag in indices.values():
+        for rama in dag.get("ramas") or []:
+            origen = rama["recibo"]["origen"]  # type: ignore[index]
+            if origen in indices:
+                continue
+            digesto = _digesto_origen(rama["recibo"])  # type: ignore[index]
+            if digesto:
+                digests.setdefault(origen, set()).add(digesto)
+    contradicciones = [
+        {"fuente": fuente, "digests": sorted(valores)}
+        for fuente, valores in sorted(digests.items())
+        if len(valores) > 1
+    ]
+    if datos.get("contradicciones") != contradicciones:
+        raise ValueError("las contradicciones publicadas no se siguen de las etapas")
+
+    flujo = datos.get("flujo")
+    flujo_cierra = False
+    if flujo is not None:
+        if not isinstance(flujo, dict):
+            raise ValueError("el caudal de la red no es un objeto")
+        ramas_flujo = flujo.get("ramas")
+        if not isinstance(ramas_flujo, list) or not ramas_flujo:
+            raise ValueError("el caudal no declara ramas")
+        etiquetas_flujo = []
+        total_declarado = 0
+        total_entregado = 0
+        recomputadas = []
+        for rama in ramas_flujo:
+            if not isinstance(rama, dict) or not isinstance(rama.get("etiqueta"), str):
+                raise ValueError("la rama del caudal no nombra su borde")
+            etiqueta = rama["etiqueta"]
+            if etiqueta in etiquetas_flujo:
+                raise ValueError("el caudal repite el borde %s" % etiqueta)
+            etiquetas_flujo.append(etiqueta)
+            declarado = _caudal(rama.get("cantidad_declarada"))
+            entregado = _caudal(rama.get("cantidad_entregada"))
+            if rama.get("delta") != entregado - declarado:
+                raise ValueError("el delta del borde %s no se sigue" % etiqueta)
+            total_declarado += declarado
+            total_entregado += entregado
+            recomputadas.append(
+                {
+                    "etiqueta": etiqueta,
+                    "cantidad_declarada": declarado,
+                    "cantidad_entregada": entregado,
+                    "delta": entregado - declarado,
+                }
+            )
+        if etiquetas_flujo != sorted(etiquetas_flujo):
+            raise ValueError("las ramas del caudal no estan en orden canonico")
+        activas = sorted(_etiquetas_dag(final.get("ramas") or []))
+        if etiquetas_flujo != activas:
+            raise ValueError("el caudal no cubre los bordes del nodo final")
+        delta = total_entregado - total_declarado
+        flujo_cierra = delta == 0 and all(rama["delta"] == 0 for rama in recomputadas)
+        if flujo.get("cantidad_declarada") != total_declarado:
+            raise ValueError("la cantidad declarada no es la suma de sus ramas")
+        if flujo.get("cantidad_entregada") != total_entregado:
+            raise ValueError("la cantidad entregada no es la suma de sus ramas")
+        if flujo.get("delta_flujo") != delta:
+            raise ValueError("el delta del flujo no se sigue de sus ramas")
+        if flujo.get("cierra") is not flujo_cierra:
+            raise ValueError("la frontera del caudal no se sigue de sus ramas")
+        if flujo.get("ramas") != recomputadas:
+            raise ValueError("las ramas del caudal no son las declaradas")
+
+    conservado = (
+        not contradicciones
+        and all(conservados.values())
+        and all(frontera["estado"] == "cierra" for frontera in fronteras)
+        and (flujo is None or flujo_cierra)
+    )
+    if datos.get("conservado") is not conservado:
+        raise ValueError("la invariante de la red no se sigue de sus etapas")
+
+    peor = "intacta"
+    for nombre in indices:
+        if _posicion(veredictos[nombre]) > _posicion(peor):
+            peor = veredictos[nombre]
+    for frontera in fronteras:
+        if frontera["estado"] == "rota" and _posicion("frontera_rota") > _posicion(peor):
+            peor = "frontera_rota"
+        elif frontera["estado"] == "sin_medir" and _posicion(peor) < _posicion("no_medida"):
+            peor = "no_medida"
+    if contradicciones and _posicion("frontera_rota") > _posicion(peor):
+        peor = "frontera_rota"
+    if flujo is not None and not flujo_cierra and _posicion("frontera_rota") > _posicion(peor):
+        peor = "frontera_rota"
+    if datos.get("veredicto") != peor:
+        raise ValueError("el veredicto de la red no se sigue de sus etapas y su caudal")
+    if datos.get("sostiene") is not (peor in SOSTIENEN and conservado):
+        raise ValueError("la bandera sostiene de la red no se sigue de su veredicto")
+
+    cuerpo = {
+        clave: valor for clave, valor in datos.items() if clave not in ("digest_red", "limite")
+    }
+    recalculado = _hashlib.sha256(_canonico(cuerpo).encode("utf-8")).hexdigest()
+    if datos.get("digest_red") != recalculado:
+        raise ValueError("el digest de la red no se sigue de su cuerpo")
+
+    lineas = [
+        "red | %s | %d etapas | %d fuentes raiz | masa %d | ingenua %d | doble conteo %d"
+        % (nodo, len(indices), masa, masa, masa_ingenua, masa_ingenua - masa),
+        "invariante | %s | digest consumidor %s"
+        % ("conservada" if conservado else "no conservada", paginas[nodo][:12]),
+        "procedencia | %d etapas | digests preservados" % len(indices),
+    ]
+    for frontera in fronteras:
+        if frontera["estado"] != "cierra":
+            lineas.append(
+                "frontera | %s | %s | esperado %s | leido %s"
+                % (
+                    frontera["etiqueta"],
+                    frontera["estado"],
+                    str(frontera["esperado"])[:12] or "vacio",
+                    str(frontera["leido"])[:12] or "vacio",
+                )
+            )
+    for contradiccion in contradicciones:
+        lineas.append(
+            "fuente | %s | %d paginas distintas"
+            % (contradiccion["fuente"], len(contradiccion["digests"]))
+        )
+    if flujo is not None:
+        lineas.append(
+            "flujo | declarado %d | entregado %d | delta_flujo %d | %s"
+            % (
+                flujo["cantidad_declarada"],
+                flujo["cantidad_entregada"],
+                flujo["delta_flujo"],
+                "cierra" if flujo_cierra else "rota",
+            )
+        )
+    lineas.append("digest | %s" % datos["digest_red"])
+    lineas.append("-> %s" % peor)
+    return lineas, conservado
+
+
 def _leer(ruta: str) -> Dict[str, object]:
     with open(ruta, "rb") as flujo:
         datos = _json.loads(flujo.read().decode("utf-8"))
@@ -457,7 +838,12 @@ def _leer(ruta: str) -> Dict[str, object]:
 
 def main(argumentos: Sequence[str]) -> int:
     aqui = _os.path.dirname(_os.path.abspath(__file__))
-    recibo = _os.path.join(aqui, "recibo_dag.json")
+    recibo = ""
+    for candidato in ("recibo_dag.json", "recibo.json"):
+        ruta = _os.path.join(aqui, candidato)
+        if _os.path.exists(ruta):
+            recibo = ruta
+            break
     procedencia = _os.path.join(aqui, "procedencia.json")
     resto = list(argumentos)
     i = 0
@@ -479,10 +865,16 @@ def main(argumentos: Sequence[str]) -> int:
             _sys.stderr.write("bandera desconocida: %s\n" % token)
             return 2
         i += 1
+    if not recibo:
+        _sys.stderr.write("no hay recibo_dag.json ni recibo.json\n")
+        return 2
     try:
         datos = _leer(recibo)
         fuentes = _leer(procedencia)
-        lineas, conservado = verificar_documento(datos, fuentes)
+        if datos.get("formato") == FORMATO_RED:
+            lineas, conservado = verificar_red(datos, fuentes)
+        else:
+            lineas, conservado = verificar_documento(datos, fuentes)
     except (OSError, ValueError, KeyError, TypeError) as fallo:
         print("REFUTA | %s" % fallo)
         return 2

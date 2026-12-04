@@ -64,7 +64,9 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_EXTERNO,
     FORMATO_RED,
     RANGO,
+    CaudalDeRama,
     EstadoDeFrontera,
+    FlujoDeRed,
     Recibo,
     Tramo,
     VeredictoDeComposicion,
@@ -2537,3 +2539,229 @@ class TestRedMultietapa(_unittest.TestCase):
         with self.assertRaises(ContratoViolado):
             desde_dict_red(mutado)
         _sys.stderr.write("MEDICION | P-132h | ida y vuelta | 2 corridas | 1 digest\n")
+
+
+class TestFlujoDeRed(_unittest.TestCase):
+    """P-133 — el caudal: la red deja de hablar solo de bytes y cuenta el lote.
+
+    QUE MIDE. Que `componer_red_dag` acepte una particion cuantitativa por borde
+    activo del nodo final, con enteros exactos, y que la publique sin
+    normalizarla: un diamante `60 + 40 = 100` cierra con `delta_flujo = 0`; una
+    merma `60 + 35 = 95` publica `delta_flujo = -5` y una inflacion fantasma
+    `60 + 45 = 105` publica `+5`, las dos con `frontera_rota`. Mide tambien que
+    un total correcto con una rama sustituida (`65 + 35 = 100`) **no** es la
+    particion declarada —la suma cuadra y la red sigue rota—, que `float`,
+    `bool` y cantidades negativas levantan, que el orden de las ramas no cambia
+    el digest y que el JSON manipulado no se vuelve red valida por la puerta de
+    atras.
+
+    LO QUE NO MIDE. Que el lote exista fisicamente ni que alguien lo haya
+    pesado: la red compara lo declarado con lo entregado, y si ambos numeros los
+    escribio el mismo proceso, el caudal no gana testigo. Tampoco mide que la
+    unidad sea la misma entre ramas: `60` y `40` no llevan unidad en el recibo.
+    """
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str], **extra):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes],
+            nodo,
+            pagina.filas,
+            **extra,
+        )
+
+    def _diamante(self):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("B", pagina, ("A1", "A2")),
+            self._etapa("C", pagina, ("A1", "A2")),
+            self._etapa("D", pagina, ("B", "C")),
+        )
+
+    def _flujo(self, b: int, c: int, b_entregado: int = None, c_entregado: int = None):
+        return FlujoDeRed(
+            (
+                CaudalDeRama("B->D", b, b if b_entregado is None else b_entregado),
+                CaudalDeRama("C->D", c, c if c_entregado is None else c_entregado),
+            )
+        )
+
+    def test_p133a_la_particion_que_cuadra_cierra_con_delta_cero(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag((b, c, d), flujo=self._flujo(60, 40))
+        self.assertIs(red.veredicto, _V.INTACTA)
+        self.assertTrue(red.conservado)
+        self.assertTrue(red.sostiene)
+        self.assertTrue(red.caudal_medido)
+        self.assertTrue(red.cierra_flujo)
+        self.assertEqual(red.cantidad_declarada, 100)
+        self.assertEqual(red.cantidad_entregada, 100)
+        self.assertEqual(red.delta_flujo, 0)
+        self.assertEqual(
+            [rama.delta for rama in red.flujo.ramas], [0, 0]
+        )
+        lineas = "\n".join(red.lineas())
+        self.assertIn("flujo | declarado 100 | entregado 100 | delta_flujo 0 | cierra", lineas)
+        # La red sin caudal conserva la forma del anillo 5: no inventa la clave.
+        sin_caudal = componer_red_dag((b, c, d))
+        self.assertNotIn("flujo", a_dict_red(sin_caudal))
+        self.assertFalse(sin_caudal.caudal_medido)
+        self.assertIsNone(sin_caudal.delta_flujo)
+        _sys.stderr.write("MEDICION | P-133a | particion | 60+40 | delta 0 | cierra\n")
+
+    def test_p133b_la_merma_se_publica_como_delta_negativo_exacto(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag((b, c, d), flujo=self._flujo(60, 40, 60, 35))
+        self.assertEqual(red.delta_flujo, -5)
+        self.assertFalse(red.cierra_flujo)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.sostiene)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        self.assertIn(
+            "flujo | declarado 100 | entregado 95 | delta_flujo -5 | rota",
+            "\n".join(red.lineas()),
+        )
+        _sys.stderr.write("MEDICION | P-133b | merma | 60+35 | delta -5\n")
+
+    def test_p133c_la_inflacion_fantasma_se_publica_como_delta_positivo(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag((b, c, d), flujo=self._flujo(60, 40, 60, 45))
+        self.assertEqual(red.delta_flujo, 5)
+        self.assertFalse(red.cierra_flujo)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.sostiene)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        self.assertIn(
+            "flujo | declarado 100 | entregado 105 | delta_flujo 5 | rota",
+            "\n".join(red.lineas()),
+        )
+        _sys.stderr.write("MEDICION | P-133c | inflacion | 60+45 | delta 5\n")
+
+    def test_p133d_float_bool_negativo_o_no_entero_levantan(self) -> None:
+        for crudo in (60.0, True, False, -1, "60", None):
+            with self.assertRaises(ContratoViolado):
+                CaudalDeRama("B->D", crudo, 60)
+            with self.assertRaises(ContratoViolado):
+                CaudalDeRama("B->D", 60, crudo)
+        with self.assertRaises(ContratoViolado):
+            CaudalDeRama("  ", 60, 60)
+        _, b, c, d = self._diamante()
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag((b, c, d), flujo=object())  # type: ignore[arg-type]
+        _sys.stderr.write("MEDICION | P-133d | caudal mal tipado | 13 levantadas\n")
+
+    def test_p133e_el_orden_de_las_ramas_no_cambia_el_digest(self) -> None:
+        _, b, c, d = self._diamante()
+        directo = componer_red_dag((b, c, d), flujo=self._flujo(60, 40))
+        permutado = componer_red_dag(
+            (b, c, d),
+            flujo=FlujoDeRed(
+                (
+                    CaudalDeRama("C->D", 40, 40),
+                    CaudalDeRama("B->D", 60, 60),
+                )
+            ),
+        )
+        self.assertEqual(directo.digest(), permutado.digest())
+        self.assertEqual(a_dict_red(directo), a_dict_red(permutado))
+        self.assertEqual(directo.lineas(), permutado.lineas())
+        with self.assertRaises(ContratoViolado):
+            FlujoDeRed(
+                (
+                    CaudalDeRama("B->D", 60, 60),
+                    CaudalDeRama("B->D", 40, 40),
+                )
+            )
+        _sys.stderr.write("MEDICION | P-133e | orden de ramas | 2 ordenes | 1 digest\n")
+
+    def test_p133f_el_caudal_manipulado_en_json_levanta(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag((b, c, d), flujo=self._flujo(60, 40))
+        datos = _json.loads(_json.dumps(a_dict_red(red)))
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        mutaciones = (
+            {"flujo": None},
+            {"flujo": {"cantidad_declarada": 100}},
+            {"flujo": {"ramas": []}},
+            {"flujo": {"ramas": [{"etiqueta": "B->D", "cantidad_declarada": 100, "cantidad_entregada": 100}]}},
+        )
+        for mutacion in mutaciones:
+            mutado = _json.loads(_json.dumps(datos))
+            mutado.update(mutacion)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(mutado)
+        for etiqueta, campo, valor in (
+            ("B->D", "cantidad_declarada", 59),
+            ("B->D", "cantidad_entregada", 61),
+            ("C->D", "delta", 1),
+        ):
+            mutado = _json.loads(_json.dumps(datos))
+            rama = next(
+                rama for rama in mutado["flujo"]["ramas"] if rama["etiqueta"] == etiqueta
+            )
+            rama[campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(mutado)
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["flujo"]["delta_flujo"] = 0
+        mutado["flujo"]["cierra"] = True
+        mutado["flujo"]["ramas"][0]["cantidad_entregada"] = 61
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(mutado)
+        _sys.stderr.write("MEDICION | P-133f | caudal manipulado | 7 mutaciones | 7 levantadas\n")
+
+    def test_p133g_el_caudal_cubre_exactamente_los_bordes_del_nodo_final(self) -> None:
+        _, b, c, d = self._diamante()
+        completo = self._flujo(60, 40)
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag(
+                (b, c, d),
+                flujo=FlujoDeRed((CaudalDeRama("B->D", 100, 100),)),
+            )
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag(
+                (b, c, d),
+                flujo=FlujoDeRed(
+                    (
+                        CaudalDeRama("B->D", 60, 60),
+                        CaudalDeRama("C->D", 40, 40),
+                        CaudalDeRama("E->D", 1, 1),
+                    )
+                ),
+            )
+        # La red con caudal rechaza el caudal ajeno aunque su diga cubrirlo.
+        sin_caudal = componer_red_dag((b, c, d))
+        self.assertNotIn("flujo", a_dict_red(sin_caudal))
+        # Una rama declarada con el nombre de otra etapa no es un borde del final.
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag(
+                (b, c, d),
+                flujo=FlujoDeRed(
+                    (
+                        CaudalDeRama("A1->D", 60, 60),
+                        CaudalDeRama("A2->D", 40, 40),
+                    )
+                ),
+            )
+        self.assertTrue(completo.cierra)
+        _sys.stderr.write("MEDICION | P-133g | cobertura del caudal | 3 levantadas\n")
+
+    def test_p133h_una_sustitucion_con_total_igual_no_es_conservacion(self) -> None:
+        _, b, c, d = self._diamante()
+        # 65 + 35 = 100: la suma cuadra y la particion declarada no. La red no
+        # puede llamar conservado a un lote que cambio de rama.
+        red = componer_red_dag((b, c, d), flujo=self._flujo(60, 40, 65, 35))
+        self.assertEqual(red.cantidad_declarada, 100)
+        self.assertEqual(red.cantidad_entregada, 100)
+        self.assertEqual(red.delta_flujo, 0)
+        self.assertFalse(red.flujo.cierra)
+        self.assertFalse(red.cierra_flujo)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.sostiene)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        lineas = "\n".join(red.lineas())
+        self.assertIn("delta_flujo 0 | rota", lineas)
+        self.assertEqual([rama.delta for rama in red.flujo.ramas], [5, -5])
+        _sys.stderr.write(
+            "MEDICION | P-133h | sustitucion | 65+35=100 | delta 0 | rota\n"
+        )

@@ -1344,6 +1344,85 @@ class FronteraDeEtapa:
         return self.estado is EstadoDeFrontera.CIERRA
 
 
+def _cantidad(valor: object, campo: str) -> int:
+    """Un caudal es un entero no negativo: ni `float`, ni `bool`, ni signo."""
+
+    if isinstance(valor, bool) or not isinstance(valor, int) or valor < 0:
+        raise ContratoViolado(
+            "el caudal no declara un entero no negativo", campo=campo, valor=valor
+        )
+    return valor
+
+
+@dataclass(frozen=True)
+class CaudalDeRama:
+    """Lo que una rama activa declaro entregar y lo que entrego, en enteros.
+
+    `declarado` y `entregado` no se normalizan ni se redondean: si una rama
+    declaro 60 y entrego 55, el objeto publica `delta = -5`. La aritmetica es
+    exacta (`int`) porque una merma de media unidad no es una merma.
+    """
+
+    etiqueta: str
+    cantidad_declarada: int
+    cantidad_entregada: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.etiqueta, str) or not self.etiqueta.strip():
+            raise ContratoViolado("el caudal no nombra su rama", valor=self.etiqueta)
+        _cantidad(self.cantidad_declarada, "cantidad_declarada")
+        _cantidad(self.cantidad_entregada, "cantidad_entregada")
+
+    @property
+    def delta(self) -> int:
+        return self.cantidad_entregada - self.cantidad_declarada
+
+    @property
+    def conserva(self) -> bool:
+        return self.delta == 0
+
+
+@dataclass(frozen=True)
+class FlujoDeRed:
+    """La particion cuantitativa del nodo final: una rama activa por borde.
+
+    `declarado` y `entregado` se suman; no se esconden. Una particion que
+    entrega de menos publica la merma exacta (`delta_flujo < 0`) y una que
+    entrega de mas publica inflacion fantasma (`delta_flujo > 0`). `cierra`
+    exige las dos cosas: que la suma cuadre y que ninguna rama haya sido
+    sustituida por otra. Un total correcto con una rama de menos y otra de mas
+    no es la particion declarada aunque su suma coincida.
+    """
+
+    ramas: Tuple[CaudalDeRama, ...]
+
+    def __post_init__(self) -> None:
+        if not self.ramas:
+            raise ContratoViolado("el flujo no declara ramas activas")
+        etiquetas = tuple(rama.etiqueta for rama in self.ramas)
+        if len(set(etiquetas)) != len(etiquetas):
+            raise ContratoViolado("el flujo repite una rama")
+        # El orden de las ramas se importa, no se confia: el digest no puede
+        # depender de como las escribio quien armo la particion.
+        object.__setattr__(self, "ramas", tuple(sorted(self.ramas, key=lambda r: r.etiqueta)))
+
+    @property
+    def cantidad_declarada(self) -> int:
+        return sum(rama.cantidad_declarada for rama in self.ramas)
+
+    @property
+    def cantidad_entregada(self) -> int:
+        return sum(rama.cantidad_entregada for rama in self.ramas)
+
+    @property
+    def delta_flujo(self) -> int:
+        return self.cantidad_entregada - self.cantidad_declarada
+
+    @property
+    def cierra(self) -> bool:
+        return self.delta_flujo == 0 and all(rama.conserva for rama in self.ramas)
+
+
 def _clave_de_etapa(etapa: ReciboDag) -> Tuple[str, str]:
     """Orden canonico de las etapas: nodo primero, digest del DAG despues."""
 
@@ -1376,6 +1455,9 @@ class ReciboRed:
     masa: int
     masa_ingenua: int
     contradicciones: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+    #: La particion cuantitativa del nodo final. `None` cuando la red solo
+    #: declara bytes: no haber pesado el lote no es que el lote cuadre.
+    flujo: Optional[FlujoDeRed] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.nodo, str) or not self.nodo.strip():
@@ -1493,6 +1575,17 @@ class ReciboRed:
             )
         if set(dict(self.linaje)[self.nodo]) != set(self.fuentes_raiz):
             raise ContratoViolado("el linaje del nodo final no cubre las fuentes raiz")
+        if self.flujo is not None:
+            if not isinstance(self.flujo, FlujoDeRed):
+                raise ContratoViolado("el flujo de la red no es un flujo valido")
+            activas = tuple(sorted(_etiquetas(final.ramas)))
+            declaradas = tuple(rama.etiqueta for rama in self.flujo.ramas)
+            if declaradas != activas:
+                raise ContratoViolado(
+                    "el flujo no cubre exactamente los bordes activos del nodo final",
+                    flujo=declaradas,
+                    activas=activas,
+                )
 
     @property
     def etapa_final(self) -> ReciboDag:
@@ -1513,13 +1606,49 @@ class ReciboRed:
 
     @property
     def conservado(self) -> bool:
-        """La invariante: cada etapa conserva, cada borde cierra y no hay contradiccion."""
+        """La invariante: cada etapa conserva, cada borde cierra y no hay contradiccion.
+
+        Cuando la red declara caudal, la particion tambien tiene que cerrar. No
+        medir el lote (`flujo is None`) no lo convierte en conservado: solo deja
+        la red en la misma afirmacion de bytes que hacia en el anillo 5.
+        """
 
         return (
             not self.contradicciones
             and all(etapa.conservado for etapa in self.etapas)
             and all(frontera.cierra for frontera in self.fronteras)
+            and (self.flujo is None or self.flujo.cierra)
         )
+
+    @property
+    def caudal_medido(self) -> bool:
+        return self.flujo is not None
+
+    @property
+    def declarado(self) -> Optional[int]:
+        return None if self.flujo is None else self.flujo.cantidad_declarada
+
+    @property
+    def entregado(self) -> Optional[int]:
+        return None if self.flujo is None else self.flujo.cantidad_entregada
+
+    @property
+    def cantidad_declarada(self) -> Optional[int]:
+        return None if self.flujo is None else self.flujo.cantidad_declarada
+
+    @property
+    def cantidad_entregada(self) -> Optional[int]:
+        return None if self.flujo is None else self.flujo.cantidad_entregada
+
+    @property
+    def delta_flujo(self) -> Optional[int]:
+        return None if self.flujo is None else self.flujo.delta_flujo
+
+    @property
+    def cierra_flujo(self) -> bool:
+        """La frontera global del caudal. Sin caudal medido no cierra: no afirma."""
+
+        return self.flujo is not None and self.flujo.cierra
 
     @property
     def veredicto(self) -> VeredictoDeComposicion:
@@ -1538,6 +1667,8 @@ class ReciboRed:
             elif frontera.estado is EstadoDeFrontera.SIN_MEDIR:
                 considerar(VeredictoDeComposicion.NO_MEDIDA)
         if self.contradicciones:
+            considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+        if self.flujo is not None and not self.flujo.cierra:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         return peor
 
@@ -1578,11 +1709,21 @@ class ReciboRed:
                 "fuente | %s | %d paginas distintas | %s"
                 % (fuente, len(digests), " ".join(digest[:12] for digest in digests))
             )
+        if self.flujo is not None:
+            salida.append(
+                "flujo | declarado %d | entregado %d | delta_flujo %d | %s"
+                % (
+                    self.flujo.cantidad_declarada,
+                    self.flujo.cantidad_entregada,
+                    self.flujo.delta_flujo,
+                    "cierra" if self.flujo.cierra else "rota",
+                )
+            )
         salida.append("-> %s" % self.veredicto.value)
         return salida
 
     def _cuerpo(self) -> Dict[str, object]:
-        return {
+        cuerpo: Dict[str, object] = {
             "formato": FORMATO_RED,
             "nodo": self.nodo,
             "pagina": [_fila_dict(fila) for fila in self.pagina],
@@ -1619,6 +1760,23 @@ class ReciboRed:
                 for fuente, digests in self.contradicciones
             ],
         }
+        if self.flujo is not None:
+            cuerpo["flujo"] = {
+                "cantidad_declarada": self.flujo.cantidad_declarada,
+                "cantidad_entregada": self.flujo.cantidad_entregada,
+                "delta_flujo": self.flujo.delta_flujo,
+                "cierra": self.flujo.cierra,
+                "ramas": [
+                    {
+                        "etiqueta": rama.etiqueta,
+                        "cantidad_declarada": rama.cantidad_declarada,
+                        "cantidad_entregada": rama.cantidad_entregada,
+                        "delta": rama.delta,
+                    }
+                    for rama in self.flujo.ramas
+                ],
+            }
+        return cuerpo
 
     def digest(self) -> str:
         """El digest canonico de la red, independiente del orden de las etapas."""
@@ -1629,6 +1787,7 @@ class ReciboRed:
 def componer_red_dag(
     etapas: Sequence[ReciboDag],
     nodo: Optional[str] = None,
+    flujo: Optional[FlujoDeRed] = None,
 ) -> ReciboRed:
     """Encadena `ReciboDag` en varias etapas y cuenta cada fuente raiz una vez.
 
@@ -1639,15 +1798,24 @@ def componer_red_dag(
     `A -> B -> D`, `A -> C -> D` cuenta `A` una vez, aunque la suma ingenua por
     rama la cuente dos.
 
+    `flujo`, cuando se declara, es la particion cuantitativa de los bordes del
+    nodo final: una rama activa por borde, con enteros exactos. La red publica
+    `delta_flujo = Σ entregado - Σ declarado`; no lo normaliza. Una particion
+    que no cuadra deja el veredicto en `frontera_rota` y se nombra en `lineas`.
+
     Levanta `ContratoViolado` por entradas invalidas: menos de dos etapas, dos
     etapas con el mismo nodo, un nodo final que no es etapa, una etapa que no
-    alimenta al final, una salida en una etapa intermedia, un ciclo, o dos
-    etapas que declaran paginas distintas para la misma fuente. Un hallazgo —una
-    etapa degradada o un borde que no cierra— **no** levanta: se publica.
+    alimenta al final, una salida en una etapa intermedia, un ciclo, dos
+    etapas que declaran paginas distintas para la misma fuente, o un caudal
+    que no cubre exactamente los bordes del nodo final. Un hallazgo —una
+    etapa degradada, un borde que no cierra o un caudal que no cuadra— **no**
+    levanta: se publica.
     """
 
     if isinstance(etapas, ReciboDag) or not isinstance(etapas, Sequence):
         raise ContratoViolado("las etapas son una secuencia de DAG", valor=type(etapas))
+    if flujo is not None and not isinstance(flujo, FlujoDeRed):
+        raise ContratoViolado("el caudal de la red no es un flujo valido", valor=type(flujo))
     lista = tuple(etapas)
     if len(lista) < 2:
         raise ContratoViolado("una red necesita al menos dos etapas", etapas=len(lista))
@@ -1805,6 +1973,7 @@ def componer_red_dag(
         masa=masa,
         masa_ingenua=masa_ingenua,
         contradicciones=contradicciones,
+        flujo=flujo,
     )
 
 
@@ -1838,7 +2007,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
         if not isinstance(crudo, dict) or "dag" not in crudo:
             raise ContratoViolado("la etapa %d no trae su dag" % indice)
         etapas.append(desde_dict_dag(crudo["dag"]))
-    recalculado = componer_red_dag(tuple(etapas), nodo)
+    flujo = None
+    crudo_flujo = datos.get("flujo")
+    if crudo_flujo is not None:
+        if not isinstance(crudo_flujo, dict):
+            raise ContratoViolado("el caudal de la red no es un objeto")
+        ramas_crudas = crudo_flujo.get("ramas")
+        if not isinstance(ramas_crudas, list) or not ramas_crudas:
+            raise ContratoViolado("el caudal de la red no declara ramas activas")
+        ramas_caudal: List[CaudalDeRama] = []
+        for crudo_rama in ramas_crudas:
+            if not isinstance(crudo_rama, dict):
+                raise ContratoViolado("la rama del caudal no es un objeto")
+            ramas_caudal.append(
+                CaudalDeRama(
+                    etiqueta=crudo_rama.get("etiqueta"),
+                    cantidad_declarada=crudo_rama.get("cantidad_declarada"),
+                    cantidad_entregada=crudo_rama.get("cantidad_entregada"),
+                )
+            )
+        flujo = FlujoDeRed(tuple(ramas_caudal))
+    recalculado = componer_red_dag(tuple(etapas), nodo, flujo=flujo)
     if datos != a_dict_red(recalculado):
         raise ContratoViolado(
             "la red publicada no se sigue de sus etapas",

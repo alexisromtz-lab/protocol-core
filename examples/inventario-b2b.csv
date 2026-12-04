@@ -1,0 +1,6 @@
+origen,destino,sku,cantidad,cantidad_entregada
+proveedor-norte,bodega,sku-001,35,35
+proveedor-sur,bodega,sku-002,25,25
+bodega,canal,sku-001,35,35
+bodega,canal,sku-002,25,25
+proveedor-este,canal,sku-003,40,40

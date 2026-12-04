@@ -602,6 +602,10 @@ clave, de modo que los `recibo-dag/1` anteriores quedan byte a byte iguales.
 manipulado y que el verificador emitido no importe `protocol`. El verificador
 autónomo distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) y
 `RC 2` (un digesto, una fila o los metadatos no se siguen de sus fuentes).
+Para una red emite `recibo.json`; para un CSV acepta un inventario
+`origen,destino,sku,cantidad[,cantidad_entregada]` y lo pliega en etapas. En
+esos dos caminos `--self-test` sube a seis comprobaciones y barre cada byte
+significativo del recibo y de la procedencia.
 
 ### La red multi-etapa: una convergencia que alimenta a otra
 
@@ -644,6 +648,32 @@ digest de la red se calcula sobre el cuerpo completo. `a_dict_red` añade
 masa y el doble conteo de las etapas y exige que el documento entero coincida.
 Mover `fuentes_raiz`, `masa`, `doble_conteo` o un borde a mano no se convierte
 en red válida por la puerta de atrás.
+
+### El caudal: la cantidad que el borde final declara
+
+La continuidad de bytes no dice cuántas unidades llegaron. El anillo 6 añade
+un caudal opcional al borde final: por cada rama activa de la etapa final, dos
+enteros no negativos, `cantidad_declarada` y `cantidad_entregada`. No hay
+`float`, no hay redondeo y no hay normalización: la red publica
+`delta_flujo = Σ entregado − declarado` tal como sale. Cero es `cierra`;
+negativo es merma; positivo es inflación. Los dos últimos fuerzan el veredicto
+global `frontera_rota` y la red no conserva, aunque cada etapa cierre.
+
+**El caudal es una partición, no un promedio.** La suma se toma sobre las
+ramas activas, y una sustitución entre ramas con el mismo total **no** es
+conservación: `65 + 35 = 100` no vale si se declararon `60 + 40`. El octavo
+falsador del anillo (P-133h) cambia el reparto y deja el total intacto; la red
+lo distingue porque publica cada delta por borde, no solo el agregado.
+
+**La forma también se mide.** `FlujoDeRed` ordena las ramas por etiqueta, exige
+etiquetas únicas y rechaza `float`, `bool`, negativos y cadenas vacías con
+`ContratoViolado`. `ReciboRed.__post_init__` exige que las etiquetas del caudal
+sean exactamente las ramas activas de la etapa final. Un recibo sin caudal no
+publica la clave `flujo` y sigue siendo byte a byte el del anillo 5: la red no
+inventa una medición que nadie hizo. `a_dict_red` publica el bloque;
+`desde_dict_red` lo reconstruye, recalcula los deltas y exige que el documento
+entero coincida, de modo que mover una cantidad a mano no pasa la puerta de
+atrás.
 
 ## 7. Lo que este objeto no hace — lista cerrada
 
@@ -702,6 +732,13 @@ en red válida por la puerta de atrás.
    a quién ni decide si dos caminos que comparten raíz son evidencia
    independiente. Publica `masa`, `masa_ingenua` y `doble_conteo` para que esa
    decisión no se confunda con una medición.
+10. **El caudal no prueba que la cantidad sea la correcta.** El anillo 6 suma
+   lo que el borde final **declara** y **entrega**, y lo hace con enteros
+   exactos; no pesa el lote, no comprueba que todos los bordes usen la misma
+   unidad y no audita el inventario interno de cada etapa. Una partición que
+   cierra puede ser una mentira coherente. La red publica el delta por borde
+   para que el tercero vea de dónde sale el cero, no para convertirlo en una
+   medición física.
 
 ## 8. Falsadores
 
@@ -810,3 +847,11 @@ en red válida por la puerta de atrás.
 | una fuente con dos páginas se publica como contradicción | P-132f |
 | el borde roto se publica y lo mal formado levanta | P-132g |
 | el JSON ida y vuelta conserva la red o levanta | P-132h |
+| el diamante reparte 60+40 y el caudal global cierra en cero | P-133a |
+| una entrega corta publica la merma exacta y rompe la frontera | P-133b |
+| una entrega larga publica la inflación exacta y rompe la frontera | P-133c |
+| `float`, `bool`, negativo o no entero en el caudal levantan | P-133d |
+| el orden de las ramas del caudal no cambia el digest | P-133e |
+| un caudal manipulado no vuelve a entrar por la puerta de atrás | P-133f |
+| un caudal que no cubre los bordes activos levanta | P-133g |
+| sustituir el reparto con el mismo total no es conservación | P-133h |

@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 443 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 459 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -230,8 +230,10 @@ python3 -B examples/arbitraje-frontera-b2b.py                    # el caso B2B: 
 python3 -B examples/arbitraje-frontera-b2b.py --check            # REPRODUCE (RC 0) · REFUTA (RC 1)
 python3 -B examples/arbitraje-frontera-b2b.py --verificar RUTA.json   # un tercero lo mide sin importar protocol
 python3 -B examples/generar_dictamen_b2b.py                      # el paquete B2B: recibo, procedencia, verificador y dictamen
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-b2b.json --salida-dir examples/dictamen-red-b2b   # la red multi-etapa con caudal exacto
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/inventario-b2b.csv --salida-dir /tmp/dictamen-csv       # el mismo paquete desde un inventario CSV
 python3 -B examples/generar_dictamen_b2b.py --check              # REPRODUCE (RC 0) · REFUTA (RC 1)
-python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador
+python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 6 si la entrada es una red
 
 ```
 
@@ -333,6 +335,31 @@ publica como contradicción; un ciclo, una etapa intermedia con `salida` o una
 etapa que no alimenta al final levantan `ContratoViolado`. El JSON `recibo-red/1`
 se ordena por nodo y digest y `desde_dict_red` recalcula linaje, masa y doble
 conteo: un número movido a mano no se vuelve red válida por la puerta de atrás.
+
+### El caudal: la cantidad también se conserva
+
+La red cierra la continuidad de bytes, pero un catálogo puede viajar intacto y
+aun así perder unidades. El anillo 6 añade al borde final una partición
+`cantidad_declarada` / `cantidad_entregada` por rama activa, en enteros
+exactos. La red no normaliza ni redondea: publica `delta_flujo = Σ entregado −
+declarado`. Cero es `cierra`; negativo es merma; positivo es inflación de
+fantasma. Los dos últimos fuerzan `frontera_rota` y la red **no** conserva.
+`float`, `bool`, negativos y etiquetas vacías levantan `ContratoViolado`; el
+caudal se ordena por etiqueta y debe cubrir exactamente los bordes activos de
+la etapa final. Un recibo sin caudal sigue siendo byte a byte el del anillo 5:
+no se inventa una medición que nadie hizo.
+
+`examples/generar_dictamen_b2b.py` acepta ahora un caso de red
+(`caso-red-b2b/1`), un `recibo-red/1` ya compuesto —si sus etapas no traen
+metadatos, porque entonces la procedencia no se puede reconstruir— y un
+inventario CSV (`origen,destino,sku,cantidad[,cantidad_entregada]`, con
+`Proveedores -> Bodegas -> Canal`). Emite `recibo.json` con la red, la
+procedencia por etapa, el verificador autónomo y el dictamen. El verificador
+rehace cada etapa sin importar `protocol`, recalcula fronteras, linaje, masa,
+caudal y `digest_red`, y distingue `RC 0` (conserva), `RC 1` (válido y no
+conserva) y `RC 2` (un byte no se sigue de sus fuentes). `--self-test` barre
+cada byte significativo del recibo y de la procedencia: una sola mutación que
+escape es un fallo.
 
 ### El tercer vértice: quién emitió estos bytes
 

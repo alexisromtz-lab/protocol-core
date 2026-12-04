@@ -25,6 +25,9 @@ RC:   0 emite, reproduce o pasa el autotest · 1 no reproduce o el autotest
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib as _hashlib
+import importlib.util as _importlib_util
 import json
 import os
 import shutil
@@ -43,15 +46,32 @@ ARTEFACTOS = (
     "verificar_recibo.py",
     "DICTAMEN_EJECUTIVO.md",
 )
+ARTEFACTOS_RED = (
+    "recibo.json",
+    "procedencia.json",
+    "verificar_recibo.py",
+    "DICTAMEN_EJECUTIVO.md",
+)
+ESQUEMA_RED = "caso-red-b2b/1"
+ESQUEMA_CSV = "caso-csv-b2b/1"
+FORMATO_RED = "recibo-red/1"
+FORMATO_PROCEDENCIA_RED = "procedencia-red-b2b/1"
 
 if os.path.join(RAIZ, "src") not in sys.path:
     sys.path.insert(0, os.path.join(RAIZ, "src"))
 
 from protocol.composicion import (  # noqa: E402
+    FORMATO_DAG,
+    CaudalDeRama,
+    FlujoDeRed,
     ReciboDag,
+    ReciboRed,
     a_dict_dag,
+    a_dict_red,
     componer_desde_externos,
+    componer_red_dag,
     desde_dict_dag,
+    desde_dict_red,
     procedencia_de_externos,
 )
 
@@ -64,6 +84,18 @@ def _leer(ruta: str) -> Dict[str, object]:
     return datos
 
 
+def _leer_caso(ruta: str) -> Dict[str, object]:
+    """Un JSON declara el caso; un CSV es el caso, sin envoltorio obligatorio."""
+
+    if ruta.lower().endswith(".csv"):
+        return {
+            "esquema": ESQUEMA_CSV,
+            "titulo": "Inventario B2B desde %s" % os.path.basename(ruta),
+            "csv": ruta,
+        }
+    return _leer(ruta)
+
+
 def _escribir(ruta: str, texto: str) -> int:
     with open(ruta, "wb") as flujo:
         flujo.write(texto.encode("utf-8"))
@@ -72,6 +104,10 @@ def _escribir(ruta: str, texto: str) -> int:
 
 def _json_canonico(datos: object) -> str:
     return json.dumps(datos, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+
+
+def _canonico(datos: object) -> str:
+    return json.dumps(datos, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _procedencia(caso: Dict[str, object]) -> Dict[str, object]:
@@ -92,10 +128,351 @@ def _procedencia(caso: Dict[str, object]) -> Dict[str, object]:
     }
 
 
+def _es_red(caso: Dict[str, object]) -> bool:
+    """La entrada es una red cuando trae etapas, un recibo-red o un CSV."""
+
+    if caso.get("formato") == FORMATO_RED:
+        return True
+    if caso.get("esquema") in (ESQUEMA_RED, ESQUEMA_CSV):
+        return True
+    return isinstance(caso.get("etapas"), list)
+
+
+def _entero_de_csv(valor: object, campo: str) -> int:
+    if isinstance(valor, bool):
+        raise ValueError("el CSV no declara un entero en %s" % campo)
+    texto = str(valor).strip()
+    if not texto or any(c not in "0123456789" for c in texto):
+        raise ValueError("el CSV no declara un entero no negativo en %s" % campo)
+    return int(texto)
+
+
+def _pagina_del_csv(filas: Sequence[Dict[str, str]]) -> List[Dict[str, str]]:
+    """Una fila por SKU, con un digesto que se sigue de su propio total."""
+
+    totales: Dict[str, int] = {}
+    for fila in filas:
+        sku = fila["sku"]
+        totales[sku] = totales.get(sku, 0) + _entero_de_csv(fila["cantidad"], "cantidad")
+    pagina = []
+    for sku in sorted(totales):
+        texto = "sku=%s;total=%d\n" % (sku, totales[sku])
+        pagina.append(
+            {
+                "ruta": "%s.tsv" % sku,
+                "digest": _hashlib.sha256(texto.encode("utf-8")).hexdigest(),
+                "motivo": "",
+            }
+        )
+    return pagina
+
+
+def _recibo_del_csv(
+    origen: str, destino: str, pagina: Sequence[Dict[str, str]], campo: str
+) -> Dict[str, object]:
+    carga: Dict[str, object] = {
+        "esquema": "recibo-externo/1",
+        "origen": origen,
+        "destino": destino,
+        campo: [dict(fila) for fila in pagina],
+        "criticos": 0,
+        "no_medidos": 0,
+    }
+    digesto = _hashlib.sha256(_canonico(carga).encode("utf-8")).hexdigest()
+    carga["digesto"] = {"algoritmo": "sha256", "sha256": digesto}
+    return carga
+
+
+def _red_desde_csv(caso: Dict[str, object]) -> Dict[str, object]:
+    """Convierte un inventario CSV en una red `Proveedores -> Bodegas -> Canal`.
+
+    Columnas: `origen,destino,sku,cantidad[,cantidad_entregada]`. El caudal de
+    cada borde es la suma exacta de `cantidad`; `cantidad_entregada` es opcional
+    y por defecto igual a la declarada. La pagina del catalogo es comun a todas
+    las etapas: dos etapas que declaran el mismo SKU declaran la misma fila, y
+    la red mide la continuidad sin inventar un segundo objeto.
+    """
+
+    ruta = caso.get("csv")
+    if not isinstance(ruta, str) or not ruta.strip():
+        raise ValueError("el caso CSV no declara archivo")
+    if not os.path.isabs(ruta):
+        ruta = os.path.join(RAIZ, ruta)
+    with open(ruta, "r", encoding="utf-8", newline="") as flujo:
+        lector = csv.DictReader(flujo)
+        columnas = set(lector.fieldnames or ())
+        faltan = {"origen", "destino", "sku", "cantidad"} - columnas
+        if faltan:
+            raise ValueError("el CSV no trae las columnas %s" % ", ".join(sorted(faltan)))
+        crudas = list(lector)
+    if not crudas:
+        raise ValueError("el CSV no trae filas")
+    for fila in crudas:
+        for campo in ("origen", "destino", "sku"):
+            if not isinstance(fila.get(campo), str) or not fila[campo].strip():
+                raise ValueError("el CSV no nombra %s" % campo)
+        fila["cantidad_entregada"] = (fila.get("cantidad_entregada") or "").strip() or fila["cantidad"]
+    pagina = _pagina_del_csv(crudas)
+    aristas: Dict[Tuple[str, str], List[int]] = {}
+    for fila in crudas:
+        clave = (fila["origen"].strip(), fila["destino"].strip())
+        montos = aristas.setdefault(clave, [0, 0])
+        montos[0] += _entero_de_csv(fila["cantidad"], "cantidad")
+        montos[1] += _entero_de_csv(fila["cantidad_entregada"], "cantidad_entregada")
+    nodos = {destino for _origen, destino in aristas}
+    orden: List[str] = []
+    pendientes = set(nodos)
+    while pendientes:
+        libres = sorted(
+            nodo
+            for nodo in pendientes
+            if not any(origen in pendientes and destino == nodo for origen, destino in aristas)
+        )
+        if not libres:
+            raise ValueError("el CSV describe un ciclo entre etapas")
+        orden.extend(libres)
+        pendientes -= set(libres)
+    etapas = []
+    for nodo in orden:
+        origenes = sorted({origen for origen, destino in aristas if destino == nodo})
+        etapas.append(
+            {
+                "esquema": "caso-b2b/1",
+                "nodo": nodo,
+                "pagina": [dict(fila) for fila in pagina],
+                "ramas": [
+                    _recibo_del_csv(origen, nodo, pagina, "pagina_destino")
+                    for origen in origenes
+                ],
+            }
+        )
+    destinos = {destino for _origen, destino in aristas}
+    origenes = {origen for origen, _destino in aristas}
+    sumideros = sorted(destinos - origenes)
+    if len(sumideros) != 1:
+        raise ValueError(
+            "el CSV no tiene un unico nodo final: %s"
+            % (", ".join(sumideros) if sumideros else "ninguno")
+        )
+    final = sumideros[0]
+    if orden[-1] != final:
+        raise ValueError("el orden de etapas no termina en el nodo final")
+    etapas[-1]["salida"] = _recibo_del_csv(final, "cliente", pagina, "pagina_origen")
+    flujo = {
+        "ramas": [
+            {
+                "etiqueta": "%s->%s" % (origen, destino),
+                "cantidad_declarada": aristas[(origen, destino)][0],
+                "cantidad_entregada": aristas[(origen, destino)][1],
+            }
+            for (origen, destino) in sorted(aristas)
+            if destino == final
+        ]
+    }
+    return {
+        "esquema": ESQUEMA_RED,
+        "titulo": caso.get("titulo", "Red de inventario desde CSV"),
+        "cliente": caso.get("cliente", "cliente no declarado"),
+        "etapas": etapas,
+        "flujo": flujo,
+    }
+
+
+def _normalizar_red(caso: Dict[str, object]) -> Dict[str, object]:
+    if caso.get("formato") == FORMATO_RED:
+        return {"formato": FORMATO_RED, "recibo": caso}
+    if caso.get("esquema") == ESQUEMA_CSV:
+        return _red_desde_csv(caso)
+    return caso
+
+
+def _flujo_de_caso(caso: Dict[str, object]) -> object:
+    crudo = caso.get("flujo")
+    if crudo is None:
+        return None
+    if not isinstance(crudo, dict) or not isinstance(crudo.get("ramas"), list):
+        raise ValueError("el caudal del caso no declara ramas")
+    return FlujoDeRed(
+        tuple(
+            CaudalDeRama(
+                str(rama.get("etiqueta")),
+                rama.get("cantidad_declarada"),
+                rama.get("cantidad_entregada"),
+            )
+            for rama in crudo["ramas"]
+        )
+    )
+
+
+def _red(caso: Dict[str, object]) -> ReciboRed:
+    caso = _normalizar_red(caso)
+    if caso.get("formato") == FORMATO_RED:
+        return desde_dict_red(caso["recibo"])
+    etapas = caso.get("etapas")
+    if not isinstance(etapas, list) or len(etapas) < 2:
+        raise ValueError("la red no trae al menos dos etapas")
+    compuestas = [componer_desde_externos(etapa) for etapa in etapas]
+    nodo = caso.get("nodo")
+    return componer_red_dag(
+        tuple(compuestas),
+        nodo if isinstance(nodo, str) and nodo.strip() else None,
+        flujo=_flujo_de_caso(caso),
+    )
+
+
+def _procedencia_red(caso: Dict[str, object]) -> Dict[str, object]:
+    if caso.get("formato") == FORMATO_RED:
+        recibo = caso["recibo"]
+        etapas = [
+            {"nodo": etapa["nodo"], "ramas": [], "salida": None}
+            for etapa in recibo.get("etapas", [])
+        ]
+        return {
+            "esquema": FORMATO_PROCEDENCIA_RED,
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": etapas,
+        }
+    etapas = caso.get("etapas")
+    if not isinstance(etapas, list):
+        raise ValueError("la red no trae etapas")
+    salida_etapas = []
+    for etapa in etapas:
+        procedencia = _procedencia(etapa)
+        salida_etapas.append(
+            {
+                "nodo": etapa.get("nodo"),
+                "ramas": procedencia["ramas"],
+                "salida": procedencia["salida"],
+            }
+        )
+    return {
+        "esquema": FORMATO_PROCEDENCIA_RED,
+        "fuente": "examples/generar_dictamen_b2b.py",
+        "etapas": sorted(salida_etapas, key=lambda etapa: str(etapa["nodo"])),
+    }
+
+
+def _tabla_red(red: ReciboRed) -> List[str]:
+    lineas = [
+        "| etapa | borde | frontera | veredicto | ¿sostiene? |",
+        "|---|---|---|---|---|",
+    ]
+    etapas = {etapa.nodo: etapa for etapa in red.etapas}
+    for frontera in red.fronteras:
+        etapa = etapas[frontera.destino]
+        lineas.append(
+            "| `%s` | `%s` | %s | %s | %s |"
+            % (
+                frontera.destino,
+                frontera.etiqueta,
+                frontera.estado.value,
+                etapa.veredicto.value,
+                "si" if frontera.cierra and etapa.sostiene else "no",
+            )
+        )
+    if red.flujo is not None:
+        lineas.extend(
+            [
+                "",
+                "| borde final | declarado | entregado | delta |",
+                "|---|---|---|---|",
+            ]
+        )
+        for rama in red.flujo.ramas:
+            lineas.append(
+                "| `%s` | %d | %d | %+d |"
+                % (
+                    rama.etiqueta,
+                    rama.cantidad_declarada,
+                    rama.cantidad_entregada,
+                    rama.delta,
+                )
+            )
+    return lineas
+
+
+def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
+    titulo = str(caso.get("titulo", "Dictamen de red multi-etapa"))
+    cliente = str(caso.get("cliente", "cliente no declarado"))
+    binario = "CONSERVA" if red.conservado else "NO CONSERVA"
+    lineas = [
+        "# %s" % titulo,
+        "",
+        "**Cliente:** %s  " % cliente,
+        "**Nodo final:** `%s`  " % red.nodo,
+        "**Etapas:** %d · **fuentes raiz:** %d · **masa:** %d (ingenua %d)  "
+        % (len(red.etapas), len(red.fuentes_raiz), red.masa, red.masa_ingenua),
+        "**Veredicto:** `%s` — **%s**  " % (red.veredicto.value, binario),
+        "**Digest de la red:** `%s`" % red.digest(),
+        "",
+        "## Tabla de etapas y caudal",
+        "",
+        *_tabla_red(red),
+        "",
+        "## Caudal del nodo final",
+        "",
+    ]
+    if red.flujo is None:
+        lineas.append(
+            "La red no declara caudal: certifica continuidad de bytes entre etapas, "
+            "no cantidades. Un lote sin pesar no se publica como cuadrado."
+        )
+    else:
+        lineas.append(
+            "La particion declara **%d** y entrega **%d**; `delta_flujo = %+d` y la "
+            "frontera global **%s**."
+            % (
+                red.flujo.cantidad_declarada,
+                red.flujo.cantidad_entregada,
+                red.flujo.delta_flujo,
+                "cierra" if red.flujo.cierra else "no cierra",
+            )
+        )
+    lineas.extend(
+        [
+            "",
+            "## Impacto operativo",
+            "",
+        ]
+    )
+    if red.conservado:
+        lineas.append(
+            "La red conserva: cada etapa habla de la misma pagina que la anterior y, "
+            "cuando hay caudal, cada borde final entrega lo que declaro. El gate de "
+            "CI puede cargar el catalogo y cerrar la orden."
+        )
+    else:
+        lineas.append(
+            "La red **no** conserva. El gate de CI debe detenerse en RC 1: alguna "
+            "etapa rompio la frontera, alguna rama no sostiene, o la particion del "
+            "nodo final no cuadra. La tabla nombra el borde exacto."
+        )
+    lineas.extend(
+        [
+            "",
+            "## Verificacion independiente",
+            "",
+            "```",
+            "python3 verificar_recibo.py",
+            "```",
+            "",
+            "`RC 0` si la red es valida y conserva; `RC 1` si es valida y no conserva; "
+            "`RC 2` si un digesto, una etapa o el caudal no se siguen de sus fuentes.",
+            "",
+            "## Limite",
+            "",
+            "La red certifica continuidad de bytes entre etapas y aritmetica exacta del "
+            "caudal declarado; no prueba que cada etapa pesara el lote ni que la unidad "
+            "sea la misma en todos los bordes.",
+            "",
+        ]
+    )
+    return "\n".join(lineas)
+
+
 def _tabla(dag: ReciboDag) -> List[str]:
     lineas = [
-        "| rama | frontera | veredicto | ¿sostiene? |",
-        "|---|---|---|---|",
+        "| rama | frontera | veredicto | ¿sostiene? |",        "|---|---|---|---|",
     ]
     for frontera, rama in zip(dag.fronteras, dag.ramas):
         lineas.append(
@@ -190,20 +567,64 @@ def _dictamen(caso: Dict[str, object], dag: ReciboDag) -> str:
     return "\n".join(lineas)
 
 
-def generar(caso: Dict[str, object], directorio: str) -> List[int]:
-    dag = componer_desde_externos(caso)
+def _nombres(caso: Dict[str, object]) -> Tuple[str, ...]:
+    return ARTEFACTOS_RED if _es_red(caso) else ARTEFACTOS
+
+
+def generar(
+    caso: Dict[str, object], directorio: str
+) -> Tuple[Tuple[str, ...], List[int]]:
+    nombres = _nombres(caso)
     os.makedirs(directorio, exist_ok=True)
-    escritos = []
-    escritos.append(
+    if _es_red(caso):
+        red = _red(caso)
+        if caso.get("formato") == FORMATO_RED and any(
+            etapa.metadatos for etapa in red.etapas
+        ):
+            raise ValueError("una red precompuesta con metadatos no trae su procedencia")
+        normalizado = _normalizar_red(caso)
+        cuerpo = a_dict_red(red)
+        procedencia = _procedencia_red(normalizado)
+        escritos = [
+            _escribir(os.path.join(directorio, "recibo.json"), _json_canonico(cuerpo)),
+            _escribir(
+                os.path.join(directorio, "procedencia.json"),
+                _json_canonico(procedencia),
+            ),
+        ]
+        with open(PLANTILLA, "rb") as flujo:
+            plantilla = flujo.read()
+        with open(os.path.join(directorio, "verificar_recibo.py"), "wb") as flujo:
+            flujo.write(plantilla)
+        escritos.append(len(plantilla))
+        escritos.append(
+            _escribir(
+                os.path.join(directorio, "DICTAMEN_EJECUTIVO.md"),
+                _dictamen_red(normalizado, red),
+            )
+        )
+        return nombres, escritos
+    if caso.get("formato") == FORMATO_DAG:
+        dag = desde_dict_dag(caso)
+        if dag.metadatos:
+            raise ValueError("un recibo precompuesto con metadatos no trae su procedencia")
+        procedencia: Dict[str, object] = {
+            "esquema": "procedencia-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "ramas": [],
+            "salida": None,
+        }
+    else:
+        dag = componer_desde_externos(caso)
+        procedencia = _procedencia(caso)
+    escritos = [
         _escribir(
             os.path.join(directorio, "recibo_dag.json"), _json_canonico(a_dict_dag(dag))
-        )
-    )
-    escritos.append(
+        ),
         _escribir(
-            os.path.join(directorio, "procedencia.json"), _json_canonico(_procedencia(caso))
-        )
-    )
+            os.path.join(directorio, "procedencia.json"), _json_canonico(procedencia)
+        ),
+    ]
     with open(PLANTILLA, "rb") as flujo:
         plantilla = flujo.read()
     with open(os.path.join(directorio, "verificar_recibo.py"), "wb") as flujo:
@@ -214,7 +635,7 @@ def generar(caso: Dict[str, object], directorio: str) -> List[int]:
             os.path.join(directorio, "DICTAMEN_EJECUTIVO.md"), _dictamen(caso, dag)
         )
     )
-    return escritos
+    return nombres, escritos
 
 
 def _correr_verificador(directorio: str) -> Tuple[int, str]:
@@ -234,15 +655,21 @@ def _bytes(directorio: str, nombre: str) -> bytes:
 
 
 def auto_test(caso: Dict[str, object]) -> int:
-    """Cinco comprobaciones, sin red y sin relojes."""
+    """Cinco comprobaciones para el DAG; seis para la red, sin red ni relojes."""
 
+    if _es_red(caso):
+        return _auto_test_red(caso)
+    return _auto_test_dag(caso)
+
+
+def _auto_test_dag(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-b2b-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-b2b-b-")
     try:
-        generar(caso, primero)
+        nombres, _ = generar(caso, primero)
         generar(caso, segundo)
         # 1 · el paquete se emite completo y es determinista byte a byte.
-        for nombre in ARTEFACTOS:
+        for nombre in nombres:
             if _bytes(primero, nombre) != _bytes(segundo, nombre):
                 print("AUTOTEST | fallo | %s no es determinista" % nombre)
                 return 1
@@ -283,12 +710,102 @@ def auto_test(caso: Dict[str, object]) -> int:
         shutil.rmtree(segundo, ignore_errors=True)
 
 
+def _cargar_verificador(directorio: str):
+    ruta = os.path.join(directorio, "verificar_recibo.py")
+    especificacion = _importlib_util.spec_from_file_location("verificador_red", ruta)
+    if especificacion is None or especificacion.loader is None:
+        raise RuntimeError("no se pudo cargar el verificador")
+    modulo = _importlib_util.module_from_spec(especificacion)
+    especificacion.loader.exec_module(modulo)
+    return modulo
+
+
+def _mutaciones_que_escapan(verificar, documento, referencia) -> int:
+    """Cuenta mutaciones de un byte significativo que el verificador no ve.
+
+    Se recorre la serializacion canonica y se cambia cada byte que no sea
+    espacio por otro distinto: un cambio tiene que romper el JSON o el
+    veredicto. Los bytes de espacio se omiten porque no son parte del
+    documento, no de su representacion.
+    """
+
+    escapadas = 0
+    texto = _json_canonico(documento)
+    for indice in range(len(texto)):
+        original = texto[indice]
+        if original in " \n\t\r":
+            continue
+        reemplazo = "x" if original != "x" else "y"
+        mutado = texto[:indice] + reemplazo + texto[indice + 1 :]
+        try:
+            datos = json.loads(mutado)
+        except ValueError:
+            continue
+        try:
+            verificar(datos, referencia)
+        except Exception:  # noqa: BLE001 - cualquier rechazo cuenta
+            continue
+        escapadas += 1
+    return escapadas
+
+
+def _auto_test_red(caso: Dict[str, object]) -> int:
+    primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
+    segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
+    try:
+        nombres, _ = generar(caso, primero)
+        generar(caso, segundo)
+        # 1 · determinismo byte a byte de los cuatro artefactos.
+        for nombre in nombres:
+            if _bytes(primero, nombre) != _bytes(segundo, nombre):
+                print("AUTOTEST | fallo | %s no es determinista" % nombre)
+                return 1
+        # 2 · la red revalida por la puerta de atras.
+        datos = _leer(os.path.join(primero, "recibo.json"))
+        vuelta = desde_dict_red(datos)
+        if vuelta.digest() != datos.get("digest_red"):
+            print("AUTOTEST | fallo | la red no revalida")
+            return 1
+        # 3 · el verificador autonomo acepta el documento con su RC.
+        codigo, salida = _correr_verificador(primero)
+        if codigo not in (0, 1) or "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador de red devolvio RC %d" % codigo)
+            print(salida)
+            return 1
+        if (codigo == 0) != vuelta.conservado:
+            print("AUTOTEST | fallo | el RC no coincide con la invariante de la red")
+            return 1
+        # 4 · el verificador emitido no importa `protocol`.
+        with open(os.path.join(segundo, "verificar_recibo.py"), encoding="utf-8") as flujo:
+            fuente = flujo.read()
+        if "import protocol" in fuente or "from protocol" in fuente:
+            print("AUTOTEST | fallo | el verificador emitido importa protocol")
+            return 1
+        # 5 y 6 · toda mutacion de un byte significativo se detecta, en el
+        # recibo y en la procedencia.
+        verificador = _cargar_verificador(segundo)
+        procedencia = _leer(os.path.join(segundo, "procedencia.json"))
+        escapadas = _mutaciones_que_escapan(verificador.verificar_red, datos, procedencia)
+        escapadas += _mutaciones_que_escapan(
+            lambda mutada, _referencia: verificador.verificar_red(datos, mutada),
+            procedencia,
+            procedencia,
+        )
+        if escapadas:
+            print("AUTOTEST | fallo | %d mutaciones escaparon al verificador" % escapadas)
+            return 1
+        print("AUTOTEST | 6 comprobaciones | conforme")
+        return 0
+    finally:
+        shutil.rmtree(primero, ignore_errors=True)
+        shutil.rmtree(segundo, ignore_errors=True)
+
+
 def comprobar(caso: Dict[str, object], directorio: str) -> int:
     temporal = tempfile.mkdtemp(prefix="dictamen-b2b-check-")
     try:
-        generar(caso, temporal)
-        for nombre in ARTEFACTOS:
-            ruta = os.path.join(directorio, nombre)
+        nombres, _ = generar(caso, temporal)
+        for nombre in nombres:
             try:
                 previo = _bytes(directorio, nombre)
             except OSError as fallo:
@@ -306,13 +823,13 @@ def comprobar(caso: Dict[str, object], directorio: str) -> int:
 
 def main(argumentos: Sequence[str]) -> int:
     analizador = argparse.ArgumentParser(description=__doc__)
-    analizador.add_argument("--entrada", default=CASO, help="caso JSON de ramas externas")
+    analizador.add_argument("--entrada", default=CASO, help="caso JSON o inventario CSV")
     analizador.add_argument("--salida-dir", default=SALIDA, help="directorio del paquete")
     analizador.add_argument("--check", action="store_true", help="re-emite y coteja")
     analizador.add_argument("--self-test", action="store_true", help="autotest del generador")
     opciones = analizador.parse_args(argumentos)
     try:
-        caso = _leer(opciones.entrada)
+        caso = _leer_caso(opciones.entrada)
     except (OSError, ValueError) as fallo:
         print("NO_MEDIDO | %s" % fallo)
         return 2
@@ -321,11 +838,11 @@ def main(argumentos: Sequence[str]) -> int:
     if opciones.check:
         return comprobar(caso, opciones.salida_dir)
     try:
-        tamanos = generar(caso, opciones.salida_dir)
+        nombres, tamanos = generar(caso, opciones.salida_dir)
     except (OSError, ValueError) as fallo:
         print("NO_MEDIDO | %s" % fallo)
         return 2
-    for nombre, tamano in zip(ARTEFACTOS, tamanos):
+    for nombre, tamano in zip(nombres, tamanos):
         print("pagina | %s | %d bytes" % (nombre, tamano))
     print("EMITE | %s" % os.path.basename(opciones.salida_dir))
     return 0
