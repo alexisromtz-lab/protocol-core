@@ -2667,8 +2667,13 @@ def _reparacion_entera(
     inferiores: Sequence[int],
     superiores: Sequence[Optional[int]],
     limite_puntos: int = 200000,
+    pesos: Optional[Sequence[int]] = None,
 ) -> Optional[Tuple[int, Tuple[int, ...], Tuple[int, ...]]]:
-    """Punto entero de la caja que minimiza `sum_i |(M x - b)_i|` (anillo 14c)."""
+    """Punto entero de la caja que minimiza la distancia L1 a las filas.
+
+    Sin `pesos` minimiza `sum_i |(M x - b)_i|` (anillo 14c). Con `pesos`
+    minimiza `sum_i w_i |(M x - b)_i|` con `w_i >= 1` (anillo 15a).
+    """
 
     filas = len(matriz)
     columnas = len(matriz[0]) if filas else 0
@@ -2678,6 +2683,17 @@ def _reparacion_entera(
         return None
     if any(techo is None for techo in superiores):
         return None
+    if pesos is not None:
+        if len(pesos) != filas:
+            return None
+        if any(
+            isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+            for peso in pesos
+        ):
+            return None
+        pesos_filas = tuple(int(peso) for peso in pesos)
+    else:
+        pesos_filas = None
     lows = tuple(int(bajo) for bajo in inferiores)
     highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
     puntos = _puntos_de_caja(lows, highs, limite_puntos)
@@ -2691,7 +2707,12 @@ def _reparacion_entera(
             sum(matriz[i][j] * punto[j] for j in range(columnas)) - terminos[i]
             for i in range(filas)
         )
-        distancia = sum(abs(valor) for valor in residuo)
+        if pesos_filas is None:
+            distancia = sum(abs(valor) for valor in residuo)
+        else:
+            distancia = sum(
+                pesos_filas[i] * abs(residuo[i]) for i in range(filas)
+            )
         if (
             mejor_distancia is None
             or distancia < mejor_distancia
@@ -2703,6 +2724,167 @@ def _reparacion_entera(
     if mejor_distancia is None or mejor_punto is None or mejor_residuo is None:
         return None
     return mejor_distancia, mejor_punto, mejor_residuo
+
+
+def _multiplo_en_banda(bajo: int, alto: int, modulo: int) -> bool:
+    """¿Hay algun multiplo entero de `modulo` en `[bajo, alto]`?"""
+
+    if modulo <= 0:
+        return True
+    primero = -((-bajo) // modulo) * modulo
+    return primero <= alto
+
+
+def _certificado_minimalidad(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    testigo: Sequence[int],
+    limite_puntos: int = 200000,
+) -> Optional[Dict[str, object]]:
+    """Certifica que ningun punto de la caja mejora la reparacion (15a).
+
+    Con una sola fila y una banda prohibida sin multiplos del `gcd`, la
+    congruencia certifica el minimo. En cualquier otro caso se publica la
+    constancia del barrido lexicografico completo.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(pesos) != filas or len(testigo) != columnas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)
+    if any(alto is None for alto in highs):
+        return None
+    if filas == 1:
+        coeficientes = tuple(int(valor) for valor in matriz[0])
+        divisor = 0
+        for coeficiente in coeficientes:
+            divisor = _gcd(divisor, abs(coeficiente))
+        peso = int(pesos[0])
+        banda_t = (int(distancia) - 1) // peso
+        banda = (int(terminos[0]) - banda_t, int(terminos[0]) + banda_t)
+        residuo = (
+            sum(
+                coeficientes[indice] * int(testigo[indice])
+                for indice in range(columnas)
+            )
+            - int(terminos[0])
+        )
+        if divisor > 0 and not _multiplo_en_banda(banda[0], banda[1], divisor):
+            return {
+                "metodo": "congruencia",
+                "filas": 1,
+                "columnas": columnas,
+                "distancia": int(distancia),
+                "modulo": divisor,
+                "residuo": residuo,
+                "banda_prohibida": list(banda),
+                "limite_puntos": limite_puntos,
+            }
+    return {
+        "metodo": "barrido_lexicografico",
+        "filas": filas,
+        "columnas": columnas,
+        "distancia": int(distancia),
+        "puntos_explorados": min(_volumen_de_caja(lows, highs), limite_puntos),  # type: ignore[arg-type]
+        "limite_puntos": limite_puntos,
+    }
+
+
+def _primer_punto_entero(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    lows: Sequence[int],
+    highs: Sequence[int],
+) -> Optional[Tuple[int, ...]]:
+    """Primer punto de la caja, en orden lexicografico, que cierra `M x = b`."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    for punto in _itertools.product(
+        *(range(bajo, alto + 1) for bajo, alto in zip(lows, highs))
+    ):
+        if all(
+            sum(matriz[i][j] * punto[j] for j in range(columnas)) == terminos[i]
+            for i in range(filas)
+        ):
+            return tuple(punto)
+    return None
+
+
+LIMITE_RADIO = 16
+
+
+def _radio_estabilidad(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    indice_vertice: int,
+    direccion: int,
+    limite_radio: int = LIMITE_RADIO,
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[int, bool, Tuple[int, ...], int, str, Optional[Tuple[int, Tuple[int, ...], Tuple[int, ...]]]]
+]:
+    """Mayor paso `t` que conserva un plan entero bajo `b_i += t * direccion` (15b)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if indice_vertice < 0 or indice_vertice >= filas:
+        return None
+    if (
+        isinstance(direccion, bool)
+        or not isinstance(direccion, int)
+        or direccion == 0
+    ):
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if _volumen_de_caja(lows, highs) > limite_puntos:
+        return None
+
+    def desplazados(paso: int) -> List[int]:
+        valores = [int(valor) for valor in terminos]
+        valores[indice_vertice] += paso * direccion
+        return valores
+
+    inicial = _primer_punto_entero(matriz, desplazados(0), lows, highs)
+    if inicial is None:
+        reparacion = _reparacion_entera(
+            matriz, desplazados(0), inferiores, superiores, limite_puntos
+        )
+        return 0, False, (), 0, "sin_plan_entero_inicial", reparacion
+    ultimo = inicial
+    for paso in range(1, limite_radio + 1):
+        punto = _primer_punto_entero(matriz, desplazados(paso), lows, highs)
+        if punto is None:
+            reparacion = _reparacion_entera(
+                matriz, desplazados(paso), inferiores, superiores, limite_puntos
+            )
+            return paso - 1, True, ultimo, paso, "", reparacion
+        ultimo = punto
+    return limite_radio, True, ultimo, limite_radio + 1, "limite_de_radio", None
 
 
 def _margen_entero_minimo(
@@ -3101,6 +3283,8 @@ def _analisis_cortes_red(
     capacidades: Dict[Tuple[str, str, str], Tuple[int, object]],
     compartidas: Sequence[Dict[str, object]] = (),
     objetivo_declarado: Optional[Dict[str, object]] = None,
+    ponderaciones_declaradas: Sequence[Dict[str, object]] = (),
+    perturbaciones_declaradas: Sequence[Dict[str, object]] = (),
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -3115,13 +3299,19 @@ def _analisis_cortes_red(
     List[Dict[str, object]],
     List[Dict[str, object]],
     List[Dict[str, object]],
+    List[Dict[str, object]],
 ]:
-    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 14)."""
+    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 15)."""
 
     aristas = _aristas_de_red(indices)
     arista_por_etiqueta = {
         etiqueta: (origen, destino) for etiqueta, origen, destino in aristas
     }
+    ponderaciones_por_vertice = {
+        str(ponderacion["etiqueta"]): int(ponderacion["peso"])
+        for ponderacion in ponderaciones_declaradas
+    }
+    perturbaciones_declaradas = tuple(perturbaciones_declaradas)
     medido = {
         (str(partida["etiqueta"]), str(partida["sku"]), str(partida["unidad"])): partida
         for partida in partidas
@@ -3177,6 +3367,7 @@ def _analisis_cortes_red(
     brechas: List[Dict[str, object]] = []
     reparaciones: List[Dict[str, object]] = []
     margenes: List[Dict[str, object]] = []
+    radios: List[Dict[str, object]] = []
     granularidades = _granularidad_de_red(grafos)
 
     for miembros in grupos.values():
@@ -3547,21 +3738,94 @@ def _analisis_cortes_red(
                         "mochila_acotada_infactible",
                     )
                 )
+                pesos_de_filas = (
+                    tuple(ponderaciones_por_vertice[vertice] for vertice in vertices)
+                    if ponderaciones_por_vertice
+                    else None
+                )
                 reparacion = _reparacion_entera(
-                    matriz_lp, terminos, inferiores, superiores
+                    matriz_lp,
+                    terminos,
+                    inferiores,
+                    superiores,
+                    pesos=pesos_de_filas,
                 )
                 if reparacion is not None and reparacion[0] > 0:
-                    reparaciones.append(
-                        {
-                            "vertices": list(vertices),
-                            "sku": sku,
-                            "unidad": unidad,
-                            "bordes": list(variables),
-                            "distancia_l1_minima": reparacion[0],
-                            "testigo_x": list(reparacion[1]),
-                            "residuo_filas": list(reparacion[2]),
-                        }
-                    )
+                    entrada_reparacion: Dict[str, object] = {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "distancia_l1_minima": reparacion[0],
+                        "testigo_x": list(reparacion[1]),
+                        "residuo_filas": list(reparacion[2]),
+                    }
+                    if pesos_de_filas is not None:
+                        entrada_reparacion["ponderaciones"] = [
+                            [vertice, peso]
+                            for vertice, peso in zip(vertices, pesos_de_filas)
+                        ]
+                        certificado = _certificado_minimalidad(
+                            matriz_lp,
+                            terminos,
+                            inferiores,
+                            superiores,
+                            pesos_de_filas,
+                            reparacion[0],
+                            reparacion[1],
+                        )
+                        if certificado is not None:
+                            entrada_reparacion["certificado"] = certificado
+                    reparaciones.append(entrada_reparacion)
+            for perturbacion in perturbaciones_declaradas:
+                vertice_perturbado = str(perturbacion["vertice"])
+                if vertice_perturbado not in vertices:
+                    continue
+                indice_vertice = vertices.index(vertice_perturbado)
+                radio = _radio_estabilidad(
+                    matriz_lp,
+                    terminos,
+                    inferiores,
+                    superiores,
+                    indice_vertice,
+                    int(perturbacion["direccion"]),
+                )
+                if radio is None:
+                    continue
+                (
+                    paso_estable,
+                    estable,
+                    punto_estable,
+                    ruptura,
+                    motivo,
+                    reparacion_ruptura,
+                ) = radio
+                distancia_ruptura = 0
+                testigo_ruptura: Tuple[int, ...] = ()
+                residuo_ruptura: Tuple[int, ...] = ()
+                if reparacion_ruptura is not None:
+                    distancia_ruptura = reparacion_ruptura[0]
+                    testigo_ruptura = reparacion_ruptura[1]
+                    residuo_ruptura = reparacion_ruptura[2]
+                radios.append(
+                    {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "vertice": vertice_perturbado,
+                        "direccion": int(perturbacion["direccion"]),
+                        "radio": paso_estable,
+                        "estable": estable,
+                        "punto_estable": list(punto_estable),
+                        "ruptura": ruptura,
+                        "motivo": motivo,
+                        "distancia_ruptura": distancia_ruptura,
+                        "testigo_ruptura": list(testigo_ruptura),
+                        "residuo_ruptura": list(residuo_ruptura),
+                    }
+                )
+
             if fila_mochila is not None:
                 continue
 
@@ -4028,6 +4292,15 @@ def _analisis_cortes_red(
             str(margen["etiqueta"]),
         )
     )
+    radios.sort(
+        key=lambda radio: (
+            tuple(radio["vertices"]),
+            str(radio["sku"]),
+            str(radio["unidad"]),
+            str(radio["vertice"]),
+            int(radio["direccion"]),  # type: ignore[arg-type]
+        )
+    )
     return (
         cortes,
         obstrucciones,
@@ -4042,6 +4315,7 @@ def _analisis_cortes_red(
         brechas,
         reparaciones,
         margenes,
+        radios,
     )
 
 
@@ -4323,6 +4597,8 @@ def verificar_red(
             "capacidades",
             "restricciones_compartidas",
             "objetivo",
+            "ponderaciones",
+            "perturbaciones",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -4677,6 +4953,72 @@ def verificar_red(
                 "pesos": [[etiqueta, peso] for etiqueta, peso in pares_objetivo],
             }
 
+        ponderaciones_red: List[Dict[str, object]] = []
+        if "ponderaciones" in flujo_tipado:
+            crudas_ponderaciones = flujo_tipado["ponderaciones"]
+            if not isinstance(crudas_ponderaciones, list) or not crudas_ponderaciones:
+                raise ValueError("las ponderaciones no declaran ninguna entrada")
+            etiquetas_ponderadas: List[str] = []
+            for crudo in crudas_ponderaciones:
+                if (
+                    not isinstance(crudo, dict)
+                    or set(crudo) != {"etiqueta", "peso"}
+                    or not isinstance(crudo.get("etiqueta"), str)
+                ):
+                    raise ValueError("la ponderacion no declara solo etiqueta/peso")
+                etiqueta_p = crudo["etiqueta"]
+                peso_p = crudo["peso"]
+                if not etiqueta_p.strip() or etiqueta_p != etiqueta_p.strip():
+                    raise ValueError("el vertice de la ponderacion no esta canonizado")
+                if etiqueta_p not in indices:
+                    raise ValueError("la ponderacion nombra un vertice que la red no tiene")
+                if (
+                    isinstance(peso_p, bool)
+                    or not isinstance(peso_p, int)
+                    or peso_p < 1
+                ):
+                    raise ValueError("el peso de la reparacion no es un entero positivo")
+                etiquetas_ponderadas.append(etiqueta_p)
+                ponderaciones_red.append({"etiqueta": etiqueta_p, "peso": peso_p})
+            if len(set(etiquetas_ponderadas)) != len(etiquetas_ponderadas):
+                raise ValueError("las ponderaciones repiten un vertice")
+            if etiquetas_ponderadas != sorted(etiquetas_ponderadas):
+                raise ValueError("las ponderaciones no estan en orden canonico")
+
+        perturbaciones_red: List[Dict[str, object]] = []
+        if "perturbaciones" in flujo_tipado:
+            crudas_perturbaciones = flujo_tipado["perturbaciones"]
+            if not isinstance(crudas_perturbaciones, list) or not crudas_perturbaciones:
+                raise ValueError("las perturbaciones no declaran ninguna entrada")
+            claves_perturbacion: List[Tuple[str, int]] = []
+            for crudo in crudas_perturbaciones:
+                if (
+                    not isinstance(crudo, dict)
+                    or set(crudo) != {"vertice", "direccion"}
+                    or not isinstance(crudo.get("vertice"), str)
+                ):
+                    raise ValueError("la perturbacion no declara solo vertice/direccion")
+                vertice_p = crudo["vertice"]
+                direccion_p = crudo["direccion"]
+                if not vertice_p.strip() or vertice_p != vertice_p.strip():
+                    raise ValueError("el vertice de la perturbacion no esta canonizado")
+                if vertice_p not in indices:
+                    raise ValueError("la perturbacion nombra un vertice que la red no tiene")
+                if (
+                    isinstance(direccion_p, bool)
+                    or not isinstance(direccion_p, int)
+                    or direccion_p == 0
+                ):
+                    raise ValueError("la direccion de la perturbacion no es un entero no nulo")
+                claves_perturbacion.append((vertice_p, direccion_p))
+                perturbaciones_red.append(
+                    {"vertice": vertice_p, "direccion": direccion_p}
+                )
+            if len(set(claves_perturbacion)) != len(claves_perturbacion):
+                raise ValueError("las perturbaciones repiten una entrada")
+            if claves_perturbacion != sorted(claves_perturbacion):
+                raise ValueError("las perturbaciones no estan en orden canonico")
+
         fugas = _fugas_nodales(indices, recomputadas)
         if fugas:
             if datos.get("nodos_con_fuga") != fugas:
@@ -4697,6 +5039,7 @@ def verificar_red(
             brechas_integralidad,
             reparaciones_enteras,
             margenes_enteros,
+            radios_estabilidad,
         ) = _analisis_cortes_red(
             indices,
             recomputadas,
@@ -4705,6 +5048,8 @@ def verificar_red(
             capacidades_map,
             compartidas_red,
             objetivo_red,
+            ponderaciones_red,
+            perturbaciones_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
@@ -4720,6 +5065,7 @@ def verificar_red(
             ("brechas_integralidad", brechas_integralidad),
             ("reparaciones_enteras", reparaciones_enteras),
             ("margenes_enteros", margenes_enteros),
+            ("radios_estabilidad", radios_estabilidad),
         ):
             if recomputado:
                 if datos.get(clave) != recomputado:

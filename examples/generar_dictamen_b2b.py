@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 from typing import Dict, List, Sequence, Tuple
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -63,6 +64,7 @@ if os.path.join(RAIZ, "src") not in sys.path:
 from protocol.ausencia import pagina_desde_manifiesto  # noqa: E402
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
+    BrechaIntegralidad,
     CapacidadDeArista,
     CaudalDeRama,
     ConversionUnidad,
@@ -71,6 +73,8 @@ from protocol.composicion import (  # noqa: E402
     FlujoTipado,
     ObjetivoDeAristas,
     PartidaTipada,
+    PerturbacionDeclarada,
+    PonderacionDeVertice,
     Recibo,
     ReciboDag,
     ReciboRed,
@@ -78,6 +82,7 @@ from protocol.composicion import (  # noqa: E402
     Tramo,
     VeredictoDeComposicion,
     a_dict_dag,
+    _defecto_de_frontera,
     a_dict_red,
     componer_dag,
     componer_desde_externos,
@@ -1157,7 +1162,7 @@ def _bytes(directorio: str, nombre: str) -> bytes:
 
 
 def auto_test(caso: Dict[str, object]) -> int:
-    """Cinco comprobaciones para el DAG; diez para la red, sin red ni relojes."""
+    """Cinco comprobaciones para el DAG; las de red para una red, sin relojes."""
 
     if _es_red(caso):
         return _auto_test_red(caso)
@@ -2245,6 +2250,198 @@ def _auto_test_anillo14(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo15(directorio: str) -> int:
+    """Ejercita reparacion ponderada, radio direccional y defecto de frontera.
+
+    Con `12 x1 + 10 x2 = 24`, `x1 <= 1`, `x2 <= 2` y peso `3` en el vertice,
+    la reparacion mas barata pesa `6` y viaja con su certificado. Con
+    `2 x1 + 3 x2 = 6`, `x1 <= 3`, `x2 <= 2` y la fila negativa, la direccion
+    `+1` aguanta cuatro pasos y rompe en `t = 5`. Un corte `12 x1 + 10 x2 = 23`
+    ya nace sin entero: radio `0` y motivo. El defecto de frontera del
+    contraejemplo de superaditividad es `-1/2`.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        origenes: Sequence[str],
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        ponderaciones=(),
+        perturbaciones=(),
+    ) -> ReciboRed:
+        v = etapa("v", origenes)
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                (),
+                None,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+            ),
+        )
+
+    empaques_pesados = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+    )
+    techos_pesados = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+
+    # 1 · reparacion ponderada: el peso 3 lleva la distancia de 2 a 6 y el
+    # certificado por barrido acompana al testigo (1, 1).
+    red_pesada = red_de(
+        ("a", "u"),
+        24,
+        empaques_pesados,
+        techos_pesados,
+        ponderaciones=(PonderacionDeVertice("v", 3),),
+    )
+    if len(red_pesada.reparaciones_enteras) != 1:
+        print("AUTOTEST | fallo | la reparacion ponderada no se publico")
+        return 1
+    reparacion = red_pesada.reparaciones_enteras[0]
+    if (
+        reparacion.distancia_l1_minima,
+        reparacion.testigo_x,
+        reparacion.ponderaciones,
+    ) != (6, (1, 1), (("v", 3),)):
+        print("AUTOTEST | fallo | la reparacion ponderada no es (1, 1) a 6")
+        return 1
+    certificado = reparacion.certificado
+    if certificado is None or certificado.metodo != "barrido_lexicografico":
+        print("AUTOTEST | fallo | el certificado ponderado no es el barrido")
+        return 1
+    if certificado.distancia != 6 or certificado.puntos_explorados != 6:
+        print("AUTOTEST | fallo | el barrido del certificado no exploro 6 puntos")
+        return 1
+
+    # 2 · radio direccional: 2 x1 + 3 x2 = 6 aguanta 4 pasos y rompe en 5.
+    red_radio = red_de(
+        ("a", "u"),
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        perturbaciones=(PerturbacionDeclarada("v", 1),),
+    )
+    if len(red_radio.radios_estabilidad) != 1:
+        print("AUTOTEST | fallo | el radio direccional no se publico")
+        return 1
+    radio = red_radio.radios_estabilidad[0]
+    if (
+        radio.radio,
+        radio.estable,
+        radio.ruptura,
+        radio.punto_estable,
+        radio.distancia_ruptura,
+    ) != (4, True, 5, (1, 0), 1):
+        print("AUTOTEST | fallo | el radio direccional no es 4 con ruptura en 5")
+        return 1
+
+    # 3 · un corte que nace roto publica radio cero y su motivo.
+    red_rota = red_de(
+        ("a", "u"),
+        23,
+        empaques_pesados,
+        techos_pesados,
+        perturbaciones=(PerturbacionDeclarada("v", 1),),
+    )
+    if len(red_rota.radios_estabilidad) != 1:
+        print("AUTOTEST | fallo | el radio del corte roto no se publico")
+        return 1
+    radio_roto = red_rota.radios_estabilidad[0]
+    if (
+        radio_roto.radio,
+        radio_roto.estable,
+        radio_roto.motivo,
+        radio_roto.distancia_ruptura,
+    ) != (0, False, "sin_plan_entero_inicial", 1):
+        print("AUTOTEST | fallo | el corte roto no publico radio cero y motivo")
+        return 1
+
+    # 4 · defecto de frontera: cada parte y la compuesta tienen deficit 1/2;
+    # la superaditividad falla con Delta_I = -1/2.
+    def brecha(nombre: str) -> BrechaIntegralidad:
+        return BrechaIntegralidad(
+            vertices=(nombre,),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=(nombre + "->x",),
+            sentido="maximizar",
+            optimo_racional=Fraction(1, 2),
+            optimo_entero=0,
+            brecha=Fraction(1, 2),
+            testigo_entero=(0,),
+        )
+
+    izquierda = brecha("g1")
+    derecha = brecha("g2")
+    compuesta = brecha("g1+g2")
+    defecto = _defecto_de_frontera(izquierda, derecha, compuesta)
+    if defecto != (Fraction(-1, 2), Fraction(1, 2), Fraction(0)):
+        print("AUTOTEST | fallo | el defecto de frontera no es -1/2")
+        return 1
+
+    # 5 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = (
+        (red_pesada, 1),
+        (red_radio, 0),
+        (red_rota, 1),
+    )
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo15-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 15 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -2318,7 +2515,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # integralidad y reparacion L1) pasan por el mismo verificador.
         if _auto_test_anillo14(segundo) != 0:
             return 1
-        print("AUTOTEST | 13 comprobaciones | conforme")
+        # 14 · los casos sinteticos del anillo 15 (reparacion ponderada,
+        # radio direccional y defecto de frontera) pasan por el verificador.
+        if _auto_test_anillo15(segundo) != 0:
+            return 1
+        print("AUTOTEST | 14 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

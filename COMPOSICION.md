@@ -1095,6 +1095,67 @@ movido a mano levanta `ContratoViolado` (P-141i), y el verificador autónomo
 rehace los tres bloques desde las partidas: RC 0 para un recibo conservador,
 RC 1 para uno no conservador y RC 2 ante una mutación de un byte (P-141j).
 
+### Reparación ponderada, radio direccional y defecto de frontera
+
+El anillo 15 separa tres preguntas que el 14 dejaba juntas: cuánto cuesta
+corregir un corte cuando cada vértice pesa distinto, cuánto aguanta el plan
+entero si el balance se mueve en una dirección declarada, y qué pierde —o
+gana— la composición frente a la suma de sus partes.
+
+**15a — la reparación L1 admite pesos por vértice y certificado de
+minimalidad.** `PonderacionDeVertice(etiqueta, peso)` declara `w_i ∈ ℤ_{>0}`
+sobre la fila del vértice `i`; si el flujo pondera, `reparaciones_enteras`
+minimiza `Σ_i w_i |(M x − b)_i|` sobre la misma caja entera y publica las
+`ponderaciones` usadas junto con un `certificado`. Para
+`M = [[1, 1], [1, 2]]`, `b = (0, 2)`, `0 ≤ x ≤ 2`, sin pesos gana `(0, 1)` a
+distancia `1`; con pesos `(3, 1)` gana `(0, 0)` a distancia ponderada `2`
+(P-151a). Con una sola fila, el certificado es por congruencia cuando la
+banda `[b − t, b + t]`, `t = (d* − 1) // w`, no contiene ningún múltiplo de
+`g = gcd(fila)`; si lo contiene, la caja puede impedir el punto y se publica
+el barrido lexicográfico completo con `puntos_explorados` (P-151b). Con más
+de una fila no se finge un dual pequeño: solo existe la constancia del
+barrido. El certificado y las ponderaciones viajan en el recibo y se
+recomputan desde las partidas (P-151c).
+
+**15b — el radio de estabilidad es direccional, no omnidireccional.**
+`PerturbacionDeclarada(vertice, direccion)` declara un entero no nulo
+`direccion`; el análisis reemplaza la fila del vértice por
+`b_i + t · direccion` y busca el mayor `t ≥ 0` con algún punto entero de la
+caja. Publica `radio`, `estable`, `punto_estable`, `ruptura` y la reparación
+L1 mínima del primer paso roto (`distancia_ruptura`, `testigo_ruptura`,
+`residuo_ruptura`). La dirección se aplica al término **tal como se guarda**
+en la matriz, de modo que su signo depende de la orientación de la fila. Para
+`2 x₁ + 3 x₂ = 6` con `x₁ ≤ 3`, `x₂ ≤ 2` y la fila negativa, la dirección
+`+1` baja el término un paso: `5, 4, 3, 2` siguen alcanzables y `1` rompe en
+`t = 5`, así que `radio = 4`, `ruptura = 5` (P-151d). Si el corte ya nace sin
+plan entero, `radio = 0`, `estable = False` y
+`motivo = "sin_plan_entero_inicial"` (P-151e). El barrido se detiene en
+`LIMITE_RADIO = 16` y entonces `motivo = "limite_de_radio"`: el radio
+publicado es una cota, no una promesa de infinitud. Un radio omnidireccional
+no se publica porque, cuando `M` no es sobreyectiva sobre `ℤ^m`, casi siempre
+vale `0` y no informa.
+
+**15c — el defecto de frontera reemplaza la superaditividad, que es falsa.**
+Con `deficit(G) = optimo_racional(G) − optimo_entero(G)` **firmado**,
+`deficit(G1 ⊕ G2) = deficit(G1) + deficit(G2) + Δ_I`, donde
+`Δ_I = L_Z − L_Q`, `L_Q = W_Q1 + W_Q2 − W_Q(G1 ⊕ G2)` y
+`L_Z = W_Z1 + W_Z2 − W_Z(G1 ⊕ G2)`. `Δ_I` mide el lazo que la frontera
+compartida cierra o abre. Los tres cortes deben compartir sentido; mezclar
+maximización con minimización levanta `ContratoViolado`. El contraejemplo
+canónico usa `G1: max a`, `2a ≤ 1`, `a ≤ x`; `G2: max b`, `2b ≤ 1`, `x = 0`;
+compuestas por `x = 0`. Cada una tiene déficit `1/2`, pero la compuesta
+también: `1/2 < 1/2 + 1/2`, con `Δ_I = −1/2` (P-151f). No se publica una
+desigualdad superaditiva porque es falsa; se publica la identidad exacta.
+
+**La forma vieja no se rompe.** `ponderaciones`, `perturbaciones`,
+`radios_estabilidad`, `certificado` y las ponderaciones por reparación solo
+se emiten cuando el flujo las declara. Sin anillo 15 el cuerpo del anillo 14
+conserva su digest byte a byte (P-151i). Toda ponderación, certificado,
+perturbación o radio movido a mano levanta `ContratoViolado` (P-151g), y el
+verificador autónomo rehace los tres bloques desde las partidas: RC 1 para un
+recibo no conservador, RC 0 para uno conservador y RC 2 ante una mutación de
+un byte (P-151h).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1372,3 +1433,12 @@ RC 1 para uno no conservador y RC 2 ante una mutación de un byte (P-141j).
 | reparación y margen viajan en el recibo | P-141h |
 | toda densidad, brecha, dual, reparación o margen manipulado levanta | P-141i |
 | el verificador autónomo da RC 0, 0, 1 y 0 sin importar `protocol` | P-141j |
+| pesos `(3,1)` mueven el testigo de `(0,1)` a `(0,0)` a distancia `2` | P-151a |
+| la congruencia módulo `gcd` certifica el mínimo y el barrido su constancia | P-151b |
+| la reparación ponderada viaja con su certificado y se recomputa | P-151c |
+| `2x1+3x2=6` aguanta `4` pasos y rompe en `t = 5` | P-151d |
+| un corte roto en `t = 0` publica radio `0` y su motivo | P-151e |
+| el defecto de frontera `−1/2` refuta la superaditividad | P-151f |
+| toda ponderación, certificado, perturbación o radio manipulado levanta | P-151g |
+| el verificador autónomo rehace el anillo 15 sin importar `protocol` | P-151h |
+| sin anillo 15 el cuerpo del anillo 14 conserva su digest | P-151i |

@@ -66,6 +66,7 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_EXTERNO,
     FORMATO_RED,
     RANGO,
+    BrechaIntegralidad,
     CapacidadDeArista,
     CaudalDeRama,
     ConversionUnidad,
@@ -75,6 +76,8 @@ from protocol.composicion import (  # noqa: E402
     FlujoTipado,
     ObjetivoDeAristas,
     PartidaTipada,
+    PerturbacionDeclarada,
+    PonderacionDeVertice,
     Recibo,
     RestriccionCompartida,
     Tramo,
@@ -83,9 +86,12 @@ from protocol.composicion import (  # noqa: E402
     _brecha_integralidad,
     _casco_entero,
     _certificado_compartido,
+    _certificado_minimalidad,
+    _defecto_de_frontera,
     _dimension_racional,
     _farkas_extendido,
     _margen_entero_minimo,
+    _radio_estabilidad,
     _reparacion_entera,
     _testigo_reticulo_acoplado,
     a_dict,
@@ -5916,6 +5922,8 @@ class TestRedAnillo14(_unittest.TestCase):
         capacidades=(),
         compartidas=(),
         objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U", "W"))
@@ -5932,6 +5940,8 @@ class TestRedAnillo14(_unittest.TestCase):
                 tuple(capacidades),
                 tuple(compartidas),
                 objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
             ),
         )
 
@@ -5942,6 +5952,8 @@ class TestRedAnillo14(_unittest.TestCase):
         capacidades=(),
         compartidas=(),
         objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U"))
@@ -5958,6 +5970,8 @@ class TestRedAnillo14(_unittest.TestCase):
                 tuple(capacidades),
                 tuple(compartidas),
                 objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
             ),
         )
 
@@ -6383,4 +6397,389 @@ class TestRedAnillo14(_unittest.TestCase):
             )
         _sys.stderr.write(
             "MEDICION | P-141j | verificador RC 0, 0, 1 y 0 | sin protocol\n"
+        )
+
+
+class TestRedAnillo15(_unittest.TestCase):
+    """Falsadores del anillo 15: L1 ponderada, radio direccional y frontera."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+            ),
+        )
+
+    def _mutar(self, base, ruta, valor):
+        alterado = _json.loads(_json.dumps(base))
+        puntero = alterado
+        for clave in ruta[:-1]:
+            puntero = puntero[clave]
+        puntero[ruta[-1]] = valor
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+
+    def _cargar(self, ruta: str, nombre: str):
+        especificacion = _importlib_util.spec_from_file_location(nombre, ruta)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def test_p151a_la_ponderacion_mueve_el_testigo_de_la_reparacion(self) -> None:
+        # M = [[1, 1], [1, 2]], b = (0, 2), caja [0, 2]^2. Sin pesos gana
+        # (0, 1) a distancia 1; con pesos (3, 1) gana (0, 0) a distancia 2.
+        self.assertEqual(
+            _reparacion_entera([[1, 1], [1, 2]], [0, 2], [0, 0], [2, 2]),
+            (1, (0, 1), (1, 0)),
+        )
+        self.assertEqual(
+            _reparacion_entera(
+                [[1, 1], [1, 2]], [0, 2], [0, 0], [2, 2], pesos=(3, 1)
+            ),
+            (2, (0, 0), (0, -2)),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-151a | pesos (3,1) mueven (0,1)->(0,0) | 2\n"
+        )
+
+    def test_p151b_el_certificado_por_congruencia_es_solido(self) -> None:
+        # 4 x1 + 6 x2 = 1 no tiene entero; (0, 0) deja residuo -1 a distancia
+        # 2 con peso 2. La banda [1, 1] no contiene multiplos de gcd(4,6)=2.
+        certificado = _certificado_minimalidad(
+            [[4, 6]], [1], [0, 0], [1, 1], [2], 2, (0, 0)
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "congruencia")
+        self.assertEqual(certificado.modulo, 2)
+        self.assertEqual(certificado.residuo, -1)
+        self.assertEqual(certificado.banda_prohibida, (1, 1))
+        # Con dos filas no se publica un dual pequeno: solo el barrido exacto.
+        barrido = _certificado_minimalidad(
+            [[1, 1], [1, 2]],
+            [0, 2],
+            [0, 0],
+            [2, 2],
+            [3, 1],
+            2,
+            (0, 0),
+        )
+        self.assertIsNotNone(barrido)
+        assert barrido is not None
+        self.assertEqual(barrido.metodo, "barrido_lexicografico")
+        self.assertEqual(barrido.puntos_explorados, 9)
+        _sys.stderr.write(
+            "MEDICION | P-151b | congruencia modulo 2 y barrido de 9 | solidos\n"
+        )
+
+    def test_p151c_la_reparacion_ponderada_viaja_con_su_certificado(self) -> None:
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+        )
+        self.assertEqual(len(red.reparaciones_enteras), 1)
+        reparacion = red.reparaciones_enteras[0]
+        self.assertEqual(reparacion.distancia_l1_minima, 6)
+        self.assertEqual(reparacion.testigo_x, (1, 1))
+        self.assertEqual(reparacion.ponderaciones, (("V", 3),))
+        self.assertIsNotNone(reparacion.certificado)
+        assert reparacion.certificado is not None
+        self.assertEqual(reparacion.certificado.metodo, "barrido_lexicografico")
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["flujo_tipado"]["ponderaciones"], [{"etiqueta": "V", "peso": 3}]
+        )
+        entrada = datos["reparaciones_enteras"][0]
+        self.assertEqual(entrada["ponderaciones"], [["V", 3]])
+        self.assertEqual(entrada["certificado"]["metodo"], "barrido_lexicografico")
+        self.assertEqual(entrada["certificado"]["distancia"], 6)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-151c | reparacion ponderada 6 y certificado | viajan\n"
+        )
+
+    def test_p151d_el_radio_direccional_aguanta_cuatro_pasos(self) -> None:
+        # 2 x1 + 3 x2 = 6 con x1 <= 3, x2 <= 2. La fila se guarda
+        # negativa, asi que la direccion +1 baja el termino en 1 por paso:
+        # 5, 4, 3 y 2 siguen alcanzables; 1 rompe en t = 5.
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(PerturbacionDeclarada("V", 1),),
+        )
+        self.assertEqual(len(red.radios_estabilidad), 1)
+        radio = red.radios_estabilidad[0]
+        self.assertEqual((radio.radio, radio.estable, radio.ruptura), (4, True, 5))
+        self.assertEqual(radio.punto_estable, (1, 0))
+        self.assertEqual(radio.motivo, "")
+        self.assertEqual(radio.distancia_ruptura, 1)
+        self.assertEqual(radio.testigo_ruptura, (0, 0))
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["flujo_tipado"]["perturbaciones"],
+            [{"vertice": "V", "direccion": 1}],
+        )
+        entrada = datos["radios_estabilidad"][0]
+        self.assertEqual((entrada["radio"], entrada["ruptura"]), (4, 5))
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-151d | radio 4, ruptura 5 | viajan\n"
+        )
+
+    def test_p151e_sin_plan_inicial_el_radio_es_cero(self) -> None:
+        red = self._red_dos(
+            23,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(PerturbacionDeclarada("V", 1),),
+        )
+        radio = red.radios_estabilidad[0]
+        self.assertEqual((radio.radio, radio.estable, radio.ruptura), (0, False, 0))
+        self.assertEqual(radio.motivo, "sin_plan_entero_inicial")
+        self.assertEqual(radio.distancia_ruptura, 1)
+        self.assertEqual(radio.testigo_ruptura, (1, 1))
+        self.assertEqual(radio.punto_estable, ())
+        _sys.stderr.write(
+            "MEDICION | P-151e | corte roto en t=0 | radio 0\n"
+        )
+
+    def test_p151f_el_defecto_de_frontera_refuta_la_superaditividad(self) -> None:
+        # G1 y G2 tienen deficit firmado 1/2 cada uno; la compuesta tambien.
+        # El defecto de frontera es -1/2: el todo es MENOS que las partes.
+        def brecha(nombre: str, racional, entero: int) -> BrechaIntegralidad:
+            return BrechaIntegralidad(
+                vertices=(nombre,),
+                sku="SKU-1",
+                unidad="pieza",
+                bordes=(nombre + "->x",),
+                sentido="maximizar",
+                optimo_racional=_Fraction(racional),
+                optimo_entero=entero,
+                brecha=_Fraction(racional) - entero,
+                testigo_entero=(entero,),
+            )
+
+        izquierda = brecha("G1", _Fraction(1, 2), 0)
+        derecha = brecha("G2", _Fraction(1, 2), 0)
+        compuesta = brecha("G1+G2", _Fraction(1, 2), 0)
+        defecto, lazo_racional, lazo_entero = _defecto_de_frontera(
+            izquierda, derecha, compuesta
+        )
+        self.assertEqual(defecto, _Fraction(-1, 2))
+        self.assertEqual(lazo_racional, _Fraction(1, 2))
+        self.assertEqual(lazo_entero, 0)
+        # deficit(G1+G2) = 1/2 < 1 = deficit(G1) + deficit(G2): la
+        # superaditividad es falsa y la identidad exacta la reemplaza.
+        deficit_compuesta = (
+            compuesta.optimo_racional - compuesta.optimo_entero
+        )
+        self.assertEqual(
+            deficit_compuesta,
+            (
+                izquierda.optimo_racional
+                - izquierda.optimo_entero
+                + derecha.optimo_racional
+                - derecha.optimo_entero
+                + defecto
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-151f | defecto -1/2 | superaditividad refutada\n"
+        )
+
+    def test_p151g_las_mutaciones_del_anillo15_se_levantan(self) -> None:
+        ponderada = a_dict_red(
+            self._red_dos(
+                24,
+                (
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+                ),
+                (
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                ponderaciones=(PonderacionDeVertice("V", 3),),
+            )
+        )
+        perturbada = a_dict_red(
+            self._red_dos(
+                22,
+                (
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+                ),
+                (
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                perturbaciones=(PerturbacionDeclarada("V", -1),),
+            )
+        )
+        mutaciones = (
+            (ponderada, ("flujo_tipado", "ponderaciones", 0, "peso"), 1),
+            (ponderada, ("reparaciones_enteras", 0, "distancia_l1_minima"), 2),
+            (ponderada, ("reparaciones_enteras", 0, "ponderaciones", 0, 1), 1),
+            (ponderada, ("reparaciones_enteras", 0, "certificado", "metodo"), "congruencia"),
+            (ponderada, ("reparaciones_enteras", 0, "certificado", "puntos_explorados"), 1),
+            (perturbada, ("flujo_tipado", "perturbaciones", 0, "direccion"), 1),
+            (perturbada, ("radios_estabilidad", 0, "radio"), 5),
+            (perturbada, ("radios_estabilidad", 0, "ruptura"), 7),
+            (perturbada, ("radios_estabilidad", 0, "punto_estable"), [0, 1]),
+        )
+        for base, ruta, valor in mutaciones:
+            self._mutar(base, ruta, valor)
+        _sys.stderr.write(
+            "MEDICION | P-151g | 9 mutaciones del anillo 15 | levantadas\n"
+        )
+
+    def test_p151h_el_verificador_autonomo_recomputa_el_anillo15(self) -> None:
+        generador = self._cargar(
+            _os.path.join(_RAIZ, "examples", "generar_dictamen_b2b.py"),
+            "generador_anillo15",
+        )
+        ponderada = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+        )
+        perturbada = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(PerturbacionDeclarada("V", 1),),
+        )
+        with _tempfile.TemporaryDirectory() as temporal:
+            for indice, (red, esperado) in enumerate(
+                ((ponderada, 1), (perturbada, 0))
+            ):
+                destino = _os.path.join(temporal, "paquete-%d" % indice)
+                generador.generar(a_dict_red(red), destino)
+                resultado = _subprocess.run(
+                    [
+                        _sys.executable,
+                        "-B",
+                        _os.path.join(destino, "verificar_recibo.py"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(
+                    resultado.returncode,
+                    esperado,
+                    resultado.stdout + resultado.stderr,
+                )
+            with _io.open(
+                _os.path.join(temporal, "paquete-1", "verificar_recibo.py"),
+                encoding="utf-8",
+            ) as flujo:
+                fuente = flujo.read()
+            self.assertNotIn("import protocol", fuente)
+            self.assertNotIn("from protocol", fuente)
+            ruta = _os.path.join(temporal, "paquete-1", "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                texto = flujo.read()
+            self.assertIn('"radios_estabilidad"', texto)
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(texto.replace('"radio": 4', '"radio": 5', 1))
+            resultado = _subprocess.run(
+                [
+                    _sys.executable,
+                    "-B",
+                    _os.path.join(temporal, "paquete-1", "verificar_recibo.py"),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                resultado.returncode, 2, resultado.stdout + resultado.stderr
+            )
+        _sys.stderr.write(
+            "MEDICION | P-151h | verificador RC 1 y 0 | radio mutado RC 2\n"
+        )
+
+    def test_p151i_sin_anillo15_el_cuerpo_del_anillo14_no_cambia(self) -> None:
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+        )
+        datos = a_dict_red(red)
+        self.assertNotIn("ponderaciones", datos["flujo_tipado"])
+        self.assertNotIn("perturbaciones", datos["flujo_tipado"])
+        self.assertNotIn("radios_estabilidad", datos)
+        entrada = datos["reparaciones_enteras"][0]
+        self.assertNotIn("ponderaciones", entrada)
+        self.assertNotIn("certificado", entrada)
+        self.assertEqual(entrada["distancia_l1_minima"], 2)
+        _sys.stderr.write(
+            "MEDICION | P-151i | anillo 14 intacto sin anillo 15 | conserva\n"
         )

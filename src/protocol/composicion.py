@@ -1891,6 +1891,75 @@ def _clave_de_capacidad(
 
 
 @dataclass(frozen=True)
+class PonderacionDeVertice:
+    """Peso entero positivo de la fila de un vertice en la reparacion L1.
+
+    La reparacion del anillo 14 mide `sum_i |(M x - b)_i|`: cada vertice pesa
+    lo mismo. El anillo 15 permite declarar `w_i >= 1` por vertice para que un
+    desbalance operativamente caro cueste mas en la enmienda. Un peso cero no
+    tiene sentido (borraria la fila de la medida) y un peso negativo haria que
+    empeorar una fila bajara el costo; ambos levantan `ContratoViolado`.
+    """
+
+    etiqueta: str
+    peso: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.etiqueta, str) or not self.etiqueta.strip():
+            raise ContratoViolado(
+                "la ponderacion no nombra su vertice", valor=self.etiqueta
+            )
+        if self.etiqueta != self.etiqueta.strip():
+            raise ContratoViolado(
+                "el vertice de la ponderacion no esta canonizado",
+                valor=self.etiqueta,
+            )
+        if (
+            isinstance(self.peso, bool)
+            or not isinstance(self.peso, int)
+            or self.peso < 1
+        ):
+            raise ContratoViolado(
+                "el peso de la reparacion no es un entero positivo",
+                valor=self.peso,
+            )
+
+
+@dataclass(frozen=True)
+class PerturbacionDeclarada:
+    """Una perturbacion direccional del balance de un vertice (anillo 15b).
+
+    `direccion` multiplica el paso entero `t >= 0` que se suma al termino
+    independiente de la fila `vertice`: `b_i(t) = b_i + t * direccion`. El
+    radio de estabilidad es el mayor `t` que conserva algun plan entero. Una
+    direccion cero no perturba nada y se rechaza; el signo si importa.
+    """
+
+    vertice: str
+    direccion: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.vertice, str) or not self.vertice.strip():
+            raise ContratoViolado(
+                "la perturbacion no nombra su vertice", valor=self.vertice
+            )
+        if self.vertice != self.vertice.strip():
+            raise ContratoViolado(
+                "el vertice de la perturbacion no esta canonizado",
+                valor=self.vertice,
+            )
+        if (
+            isinstance(self.direccion, bool)
+            or not isinstance(self.direccion, int)
+            or self.direccion == 0
+        ):
+            raise ContratoViolado(
+                "la direccion de la perturbacion no es un entero no nulo",
+                valor=self.direccion,
+            )
+
+
+@dataclass(frozen=True)
 class FlujoTipado:
     """El caudal descompuesto por `(sku, unidad)`: una fibra, no un promedio.
 
@@ -1911,6 +1980,12 @@ class FlujoTipado:
     capacidades: Tuple[CapacidadDeArista, ...] = ()
     restricciones_compartidas: Tuple[RestriccionCompartida, ...] = ()
     objetivo: Optional[ObjetivoDeAristas] = None
+    #: Anillo 15a: peso entero positivo de la fila de un vertice en la
+    #: reparacion L1 ponderada. Vacio conserva la reparacion del anillo 14.
+    ponderaciones: Tuple[PonderacionDeVertice, ...] = ()
+    #: Anillo 15b: perturbaciones direccionales del balance de un vertice.
+    #: Vacio conserva el cuerpo de los anillos 5 a 14 byte a byte.
+    perturbaciones: Tuple[PerturbacionDeclarada, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -1956,6 +2031,40 @@ class FlujoTipado:
                 "el objetivo del flujo no es un objetivo de aristas",
                 valor=type(self.objetivo),
             )
+        ponderaciones = tuple(
+            sorted(self.ponderaciones, key=lambda ponderacion: ponderacion.etiqueta)
+        )
+        for ponderacion in ponderaciones:
+            if not isinstance(ponderacion, PonderacionDeVertice):
+                raise ContratoViolado(
+                    "la ponderacion del flujo no es una ponderacion de vertice",
+                    valor=type(ponderacion),
+                )
+        claves_ponderacion = [ponderacion.etiqueta for ponderacion in ponderaciones]
+        if len(set(claves_ponderacion)) != len(claves_ponderacion):
+            raise ContratoViolado(
+                "el flujo tipado declara dos ponderaciones para un vertice"
+            )
+        perturbaciones = tuple(
+            sorted(
+                self.perturbaciones,
+                key=lambda perturbacion: (perturbacion.vertice, perturbacion.direccion),
+            )
+        )
+        for perturbacion in perturbaciones:
+            if not isinstance(perturbacion, PerturbacionDeclarada):
+                raise ContratoViolado(
+                    "la perturbacion del flujo no es una perturbacion declarada",
+                    valor=type(perturbacion),
+                )
+        claves_perturbacion = [
+            (perturbacion.vertice, perturbacion.direccion)
+            for perturbacion in perturbaciones
+        ]
+        if len(set(claves_perturbacion)) != len(claves_perturbacion):
+            raise ContratoViolado(
+                "el flujo tipado declara dos perturbaciones iguales"
+            )
         claves_empaque = [
             (empaque.etiqueta, empaque.sku, empaque.unidad) for empaque in empaques
         ]
@@ -1991,6 +2100,8 @@ class FlujoTipado:
         object.__setattr__(self, "empaques", empaques)
         object.__setattr__(self, "capacidades", capacidades)
         object.__setattr__(self, "restricciones_compartidas", restricciones)
+        object.__setattr__(self, "ponderaciones", ponderaciones)
+        object.__setattr__(self, "perturbaciones", perturbaciones)
         object.__setattr__(
             self,
             "partidas",
@@ -2490,6 +2601,33 @@ class BrechaIntegralidad:
 
 
 @dataclass(frozen=True)
+class CertificadoMinimalidad:
+    """Por que una reparacion L1 ponderada no se puede mejorar (anillo 15a).
+
+    Para una sola fila, todos los valores alcanzables `c . x` son multiplos de
+    `modulo = gcd(c)`. Si la banda prohibida `[b - t, b + t]`, con
+    `t = (distancia - 1) // peso`, no contiene ningun multiplo de `modulo`,
+    entonces ningun punto de la caja puede bajar la distancia: el testigo y la
+    congruencia juntos certifican el minimo. Cuando la caja deja fuera al
+    multiplo mas cercano, la congruencia sola no alcanza y el certificado
+    declara el barrido lexicografico completo (`puntos_explorados`).
+
+    El certificado **no** es un dual pequeno cuando hay mas de una fila: ahi
+    solo se publica la constancia del barrido exacto con su limite declarado.
+    """
+
+    metodo: str
+    filas: int
+    columnas: int
+    distancia: int
+    modulo: int = 0
+    residuo: int = 0
+    banda_prohibida: Tuple[int, int] = ()
+    puntos_explorados: int = 0
+    limite_puntos: int = 0
+
+
+@dataclass(frozen=True)
 class ReparacionEntera:
     """La enmienda entera mas cercana a un corte que ningun entero satisface.
 
@@ -2499,6 +2637,12 @@ class ReparacionEntera:
     filas: `distancia_l1_minima = min sum_i |(M x - b)_i|`, `testigo_x` el
     punto que la alcanza y `residuo_filas = M x - b` (anillo 14c). No es una
     solucion: es el plan entero mas barato de corregir y cuanto cuesta.
+
+    Cuando el flujo declara `ponderaciones` sobre los vertices, la distancia
+    pasa a ser `sum_i w_i |(M x - b)_i|` y `ponderaciones` publica los pares
+    `(vertice, peso)` que la ordenaron (anillo 15a). `certificado` explica por
+    que ningun otro punto de la caja la mejora; solo viaja en la variante
+    ponderada, para que un recibo del anillo 14 conserve su cuerpo.
     """
 
     vertices: Tuple[str, ...]
@@ -2508,6 +2652,8 @@ class ReparacionEntera:
     distancia_l1_minima: int
     testigo_x: Tuple[int, ...]
     residuo_filas: Tuple[int, ...]
+    ponderaciones: Tuple[Tuple[str, int], ...] = ()
+    certificado: Optional[CertificadoMinimalidad] = None
 
 
 @dataclass(frozen=True)
@@ -2527,6 +2673,39 @@ class MargenEntero:
     etiqueta: str
     margen_entero_minimo: int
     testigo: Tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class RadioEstabilidad:
+    """Cuanto aguanta un corte ante una perturbacion direccional (anillo 15b).
+
+    `direccion` desplaza el termino independiente de la fila `vertice` en
+    `t * direccion` para `t >= 0`. `radio` es el mayor `t` con algun plan
+    entero; `punto_estable` es el primer plan entero (lexicografico) que
+    sobrevive en ese radio. `ruptura` es el primer `t` sin plan entero y
+    `distancia_ruptura`, `testigo_ruptura` y `residuo_ruptura` publican la
+    reparacion L1 mas barata en ese paso.
+
+    Si el corte ya no tiene plan entero en `t = 0`, `estable` es falso,
+    `radio` vale `0`, `ruptura` vale `0` y `motivo` es
+    `"sin_plan_entero_inicial"`. Si el barrido llega al limite declarado sin
+    romperse, `radio` es el limite y `motivo` es `"limite_de_radio"`.
+    """
+
+    vertices: Tuple[str, ...]
+    sku: str
+    unidad: str
+    bordes: Tuple[str, ...]
+    vertice: str
+    direccion: int
+    radio: int
+    estable: bool
+    punto_estable: Tuple[int, ...]
+    ruptura: int
+    motivo: str = ""
+    distancia_ruptura: int = 0
+    testigo_ruptura: Tuple[int, ...] = ()
+    residuo_ruptura: Tuple[int, ...] = ()
 
 
 def _granularidad_de_conversiones(
@@ -4206,10 +4385,13 @@ def _reparacion_entera(
     inferiores: Sequence[int],
     superiores: Sequence[Optional[int]],
     limite_puntos: int = 200000,
+    pesos: Optional[Sequence[int]] = None,
 ) -> Optional[Tuple[int, Tuple[int, ...], Tuple[int, ...]]]:
-    """Punto entero de la caja que minimiza `sum_i |(M x - b)_i|` (anillo 14c).
+    """Punto entero de la caja que minimiza la distancia L1 a las filas.
 
-    Devuelve `(distancia_l1_minima, testigo_x, residuo_filas)`. Si el corte ya
+    Sin `pesos` minimiza `sum_i |(M x - b)_i|` (anillo 14c). Con `pesos`
+    minimiza `sum_i w_i |(M x - b)_i|` con `w_i >= 1` entero (anillo 15a).
+    Devuelve `(distancia_minima, testigo_x, residuo_filas)`. Si el corte ya
     tiene un plan entero la distancia es `0` y no hay reparacion que publicar;
     el llamador decide. Una caja infinita o demasiado grande devuelve `None`.
     """
@@ -4222,6 +4404,17 @@ def _reparacion_entera(
         return None
     if any(techo is None for techo in superiores):
         return None
+    if pesos is not None:
+        if len(pesos) != filas:
+            return None
+        if any(
+            isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+            for peso in pesos
+        ):
+            return None
+        pesos_filas = tuple(int(peso) for peso in pesos)
+    else:
+        pesos_filas = None
     lows = tuple(int(bajo) for bajo in inferiores)
     highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
     puntos = _puntos_de_caja(lows, highs, limite_puntos)
@@ -4235,7 +4428,12 @@ def _reparacion_entera(
             sum(matriz[i][j] * punto[j] for j in range(columnas)) - terminos[i]
             for i in range(filas)
         )
-        distancia = sum(abs(valor) for valor in residuo)
+        if pesos_filas is None:
+            distancia = sum(abs(valor) for valor in residuo)
+        else:
+            distancia = sum(
+                pesos_filas[i] * abs(residuo[i]) for i in range(filas)
+            )
         if (
             mejor_distancia is None
             or distancia < mejor_distancia
@@ -4247,6 +4445,216 @@ def _reparacion_entera(
     if mejor_distancia is None or mejor_punto is None or mejor_residuo is None:
         return None
     return mejor_distancia, mejor_punto, mejor_residuo
+
+
+def _multiplo_en_banda(bajo: int, alto: int, modulo: int) -> bool:
+    """¿Hay algun multiplo entero de `modulo` en `[bajo, alto]`?"""
+
+    if modulo <= 0:
+        return True
+    primero = -((-bajo) // modulo) * modulo
+    return primero <= alto
+
+
+def _certificado_minimalidad(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    testigo: Sequence[int],
+    limite_puntos: int = 200000,
+) -> Optional[CertificadoMinimalidad]:
+    """Certifica que ningun punto de la caja mejora la reparacion ponderada.
+
+    Con una sola fila, si la banda prohibida no contiene un multiplo del
+    `gcd` de sus coeficientes, la congruencia y el testigo certifican el
+    minimo. Si la caja restringe los valores alcanzables tanto que la
+    congruencia no alcanza, se publica el barrido lexicografico completo. Con
+    mas de una fila solo existe la constancia del barrido exacto.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(pesos) != filas or len(testigo) != columnas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)
+    if any(alto is None for alto in highs):
+        return None
+    volumen = _volumen_de_caja(lows, highs)  # type: ignore[arg-type]
+    if filas == 1:
+        coeficientes = tuple(int(valor) for valor in matriz[0])
+        divisor = 0
+        for coeficiente in coeficientes:
+            divisor = gcd(divisor, abs(coeficiente))
+        peso = int(pesos[0])
+        banda_t = (int(distancia) - 1) // peso
+        banda = (int(terminos[0]) - banda_t, int(terminos[0]) + banda_t)
+        residuo = (
+            sum(
+                coeficientes[indice] * int(testigo[indice])
+                for indice in range(columnas)
+            )
+            - int(terminos[0])
+        )
+        if divisor > 0 and not _multiplo_en_banda(banda[0], banda[1], divisor):
+            return CertificadoMinimalidad(
+                metodo="congruencia",
+                filas=1,
+                columnas=columnas,
+                distancia=int(distancia),
+                modulo=divisor,
+                residuo=residuo,
+                banda_prohibida=banda,
+                limite_puntos=limite_puntos,
+            )
+    return CertificadoMinimalidad(
+        metodo="barrido_lexicografico",
+        filas=filas,
+        columnas=columnas,
+        distancia=int(distancia),
+        puntos_explorados=min(volumen, limite_puntos),
+        limite_puntos=limite_puntos,
+    )
+
+
+def _primer_punto_entero(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    lows: Sequence[int],
+    highs: Sequence[int],
+) -> Optional[Tuple[int, ...]]:
+    """Primer punto de la caja, en orden lexicografico, que cierra `M x = b`."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    for punto in itertools.product(
+        *(range(bajo, alto + 1) for bajo, alto in zip(lows, highs))
+    ):
+        if all(
+            sum(matriz[i][j] * punto[j] for j in range(columnas)) == terminos[i]
+            for i in range(filas)
+        ):
+            return tuple(punto)
+    return None
+
+
+#: Limite declarado del barrido direccional del anillo 15b. No es un techo de
+#: exactitud: al alcanzarlo el radio se publica con `motivo = "limite_de_radio"`.
+LIMITE_RADIO = 16
+
+
+def _radio_estabilidad(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    indice_vertice: int,
+    direccion: int,
+    limite_radio: int = LIMITE_RADIO,
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[int, bool, Tuple[int, ...], int, str, Optional[Tuple[int, Tuple[int, ...], Tuple[int, ...]]]]
+]:
+    """Mayor paso `t` que conserva un plan entero bajo `b_i += t * direccion`.
+
+    Devuelve `(radio, estable, punto_estable, ruptura, motivo, reparacion)`.
+    `reparacion` es la tupla de `_reparacion_entera` en el primer paso sin
+    plan entero (o en `t = 0` si el corte ya nacia roto). `None` si la caja es
+    infinita, vacia o demasiado grande para enumerarla.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if indice_vertice < 0 or indice_vertice >= filas:
+        return None
+    if (
+        isinstance(direccion, bool)
+        or not isinstance(direccion, int)
+        or direccion == 0
+    ):
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if _volumen_de_caja(lows, highs) > limite_puntos:
+        return None
+
+    def desplazados(paso: int) -> List[int]:
+        valores = [int(valor) for valor in terminos]
+        valores[indice_vertice] += paso * direccion
+        return valores
+
+    inicial = _primer_punto_entero(matriz, desplazados(0), lows, highs)
+    if inicial is None:
+        reparacion = _reparacion_entera(
+            matriz, desplazados(0), inferiores, superiores, limite_puntos
+        )
+        return 0, False, (), 0, "sin_plan_entero_inicial", reparacion
+    ultimo = inicial
+    for paso in range(1, limite_radio + 1):
+        punto = _primer_punto_entero(matriz, desplazados(paso), lows, highs)
+        if punto is None:
+            reparacion = _reparacion_entera(
+                matriz, desplazados(paso), inferiores, superiores, limite_puntos
+            )
+            return paso - 1, True, ultimo, paso, "", reparacion
+        ultimo = punto
+    return limite_radio, True, ultimo, limite_radio + 1, "limite_de_radio", None
+
+
+def _defecto_de_frontera(
+    izquierda: BrechaIntegralidad,
+    derecha: BrechaIntegralidad,
+    compuesta: BrechaIntegralidad,
+) -> Tuple[Fraction, Fraction, Fraction]:
+    """Defecto exacto de una frontera compuesta (anillo 15c).
+
+    Con `deficit(G) = optimo_racional(G) - optimo_entero(G)` firmado, la
+    identidad exacta es
+
+        deficit(G1 + G2) = deficit(G1) + deficit(G2) + Delta_I
+
+    con `Delta_I = L_Z - L_Q`, `L_Q = W_Q1 + W_Q2 - W_Qc` y
+    `L_Z = W_Z1 + W_Z2 - W_Zc`. `Delta_I` mide el lazo que la composicion
+    cierra o abre y **no** es superaditivo en general: basta que la frontera
+    compartida elimine la relajacion que cada subnet usaba por separado.
+    Devuelve `(Delta_I, L_Q, L_Z)`. Los tres cortes deben compartir el sentido:
+    comparar un maximo con un minimo no es una identidad, es una confusion.
+    """
+
+    if izquierda.sentido != derecha.sentido or izquierda.sentido != compuesta.sentido:
+        raise ContratoViolado(
+            "el defecto de frontera mezcla sentidos de optimizacion",
+            sentidos=(izquierda.sentido, derecha.sentido, compuesta.sentido),
+        )
+    lazo_racional = (
+        izquierda.optimo_racional
+        + derecha.optimo_racional
+        - compuesta.optimo_racional
+    )
+    lazo_entero = Fraction(
+        izquierda.optimo_entero
+        + derecha.optimo_entero
+        - compuesta.optimo_entero
+    )
+    return lazo_entero - lazo_racional, lazo_racional, lazo_entero
 
 
 def _margen_entero_minimo(
@@ -4987,9 +5395,13 @@ def _brecha_integralidad_dict(
 def _reparacion_entera_dict(
     reparacion: ReparacionEntera,
 ) -> Dict[str, object]:
-    """Serializa la reparacion L1 minima de un corte sin plan entero."""
+    """Serializa la reparacion L1 minima de un corte sin plan entero.
 
-    return {
+    La variante del anillo 15a agrega `ponderaciones` y `certificado`; la del
+    anillo 14 conserva su cuerpo exacto porque ambos campos son opcionales.
+    """
+
+    cuerpo: Dict[str, object] = {
         "vertices": list(reparacion.vertices),
         "sku": reparacion.sku,
         "unidad": reparacion.unidad,
@@ -4997,6 +5409,58 @@ def _reparacion_entera_dict(
         "distancia_l1_minima": reparacion.distancia_l1_minima,
         "testigo_x": list(reparacion.testigo_x),
         "residuo_filas": list(reparacion.residuo_filas),
+    }
+    if reparacion.ponderaciones:
+        cuerpo["ponderaciones"] = [
+            [etiqueta, peso]
+            for etiqueta, peso in reparacion.ponderaciones
+        ]
+    if reparacion.certificado is not None:
+        certificado = reparacion.certificado
+        cuerpo["certificado"] = {
+            "metodo": certificado.metodo,
+            "filas": certificado.filas,
+            "columnas": certificado.columnas,
+            "distancia": certificado.distancia,
+            **(
+                {
+                    "modulo": certificado.modulo,
+                    "residuo": certificado.residuo,
+                    "banda_prohibida": list(certificado.banda_prohibida),
+                }
+                if certificado.metodo == "congruencia"
+                else {}
+            ),
+            **(
+                {
+                    "puntos_explorados": certificado.puntos_explorados,
+                }
+                if certificado.metodo == "barrido_lexicografico"
+                else {}
+            ),
+            "limite_puntos": certificado.limite_puntos,
+        }
+    return cuerpo
+
+
+def _radio_estabilidad_dict(radio: RadioEstabilidad) -> Dict[str, object]:
+    """Serializa el radio direccional de estabilidad de un corte (15b)."""
+
+    return {
+        "vertices": list(radio.vertices),
+        "sku": radio.sku,
+        "unidad": radio.unidad,
+        "bordes": list(radio.bordes),
+        "vertice": radio.vertice,
+        "direccion": radio.direccion,
+        "radio": radio.radio,
+        "estable": radio.estable,
+        "punto_estable": list(radio.punto_estable),
+        "ruptura": radio.ruptura,
+        "motivo": radio.motivo,
+        "distancia_ruptura": radio.distancia_ruptura,
+        "testigo_ruptura": list(radio.testigo_ruptura),
+        "residuo_ruptura": list(radio.residuo_ruptura),
     }
 
 
@@ -5030,6 +5494,7 @@ def _analisis_cortes(
     Tuple[BrechaIntegralidad, ...],
     Tuple[ReparacionEntera, ...],
     Tuple[MargenEntero, ...],
+    Tuple[RadioEstabilidad, ...],
 ]:
     """Contrae los cortes ciegos y decide que se puede deducir de ellos.
 
@@ -5056,7 +5521,7 @@ def _analisis_cortes(
     """
 
     if flujo_tipado is None:
-        return (), (), (), (), (), (), (), (), (), (), (), (), ()
+        return (), (), (), (), (), (), (), (), (), (), (), (), (), ()
     granularidades = _granularidad_de_conversiones(flujo_tipado.conversiones)
     empaques = {
         (empaque.etiqueta, empaque.sku, empaque.unidad): empaque.factor_entero
@@ -5075,6 +5540,11 @@ def _analisis_cortes(
     }
     etiquetas_medidas = set(flujo_tipado.etiquetas)
     partidas = {(partida.etiqueta, partida.tipo): partida for partida in flujo_tipado.partidas}
+    ponderaciones_por_vertice = {
+        ponderacion.etiqueta: ponderacion.peso
+        for ponderacion in flujo_tipado.ponderaciones
+    }
+    perturbaciones_declaradas = tuple(flujo_tipado.perturbaciones)
     por_etiqueta: Dict[str, List[PartidaTipada]] = {}
     for partida in flujo_tipado.partidas:
         por_etiqueta.setdefault(partida.etiqueta, []).append(partida)
@@ -5125,6 +5595,7 @@ def _analisis_cortes(
     brechas: List[BrechaIntegralidad] = []
     reparaciones: List[ReparacionEntera] = []
     margenes: List[MargenEntero] = []
+    radios: List[RadioEstabilidad] = []
 
     for miembros in grupos.values():
         vertices = tuple(sorted(miembros))
@@ -5498,11 +5969,37 @@ def _analisis_cortes(
                 )
                 # 14c: ningun entero satisface la fila. En vez de callar, se
                 # publica el punto entero de la caja mas barato de corregir y
-                # el residuo que deja en cada fila de la igualdad.
+                # el residuo que deja en cada fila de la igualdad. 15a: si el
+                # flujo pondera vertices, el barrido minimiza la distancia
+                # ponderada y publica el certificado de minimalidad.
+                pesos_de_filas = (
+                    tuple(ponderaciones_por_vertice[vertice] for vertice in vertices)
+                    if ponderaciones_por_vertice
+                    else None
+                )
                 reparacion = _reparacion_entera(
-                    matriz_lp, terminos, inferiores, superiores
+                    matriz_lp,
+                    terminos,
+                    inferiores,
+                    superiores,
+                    pesos=pesos_de_filas,
                 )
                 if reparacion is not None and reparacion[0] > 0:
+                    ponderaciones_publicadas: Tuple[Tuple[str, int], ...] = ()
+                    certificado: Optional[CertificadoMinimalidad] = None
+                    if pesos_de_filas is not None:
+                        ponderaciones_publicadas = tuple(
+                            zip(vertices, pesos_de_filas)
+                        )
+                        certificado = _certificado_minimalidad(
+                            matriz_lp,
+                            terminos,
+                            inferiores,
+                            superiores,
+                            pesos_de_filas,
+                            reparacion[0],
+                            reparacion[1],
+                        )
                     reparaciones.append(
                         ReparacionEntera(
                             vertices=vertices,
@@ -5512,8 +6009,64 @@ def _analisis_cortes(
                             distancia_l1_minima=reparacion[0],
                             testigo_x=reparacion[1],
                             residuo_filas=reparacion[2],
+                            ponderaciones=ponderaciones_publicadas,
+                            certificado=certificado,
                         )
                     )
+
+            # 15b: radio direccional de estabilidad. Solo se publica si el
+            # flujo declara perturbaciones y el vertice pertenece al corte.
+            # Es opt-in: sin perturbaciones el cuerpo no cambia. Se calcula
+            # antes del corte por mochila: un corte que ya nace roto tiene
+            # radio cero y su motivo importa.
+            for perturbacion in perturbaciones_declaradas:
+                if perturbacion.vertice not in vertices:
+                    continue
+                indice_vertice = vertices.index(perturbacion.vertice)
+                radio = _radio_estabilidad(
+                    matriz_lp,
+                    terminos,
+                    inferiores,
+                    superiores,
+                    indice_vertice,
+                    perturbacion.direccion,
+                )
+                if radio is None:
+                    continue
+                (
+                    paso_estable,
+                    estable,
+                    punto_estable,
+                    ruptura,
+                    motivo,
+                    reparacion_ruptura,
+                ) = radio
+                distancia_ruptura = 0
+                testigo_ruptura: Tuple[int, ...] = ()
+                residuo_ruptura: Tuple[int, ...] = ()
+                if reparacion_ruptura is not None:
+                    distancia_ruptura = reparacion_ruptura[0]
+                    testigo_ruptura = reparacion_ruptura[1]
+                    residuo_ruptura = reparacion_ruptura[2]
+                radios.append(
+                    RadioEstabilidad(
+                        vertices=vertices,
+                        sku=tipo[0],
+                        unidad=tipo[1],
+                        bordes=tuple(variables),
+                        vertice=perturbacion.vertice,
+                        direccion=perturbacion.direccion,
+                        radio=paso_estable,
+                        estable=estable,
+                        punto_estable=punto_estable,
+                        ruptura=ruptura,
+                        motivo=motivo,
+                        distancia_ruptura=distancia_ruptura,
+                        testigo_ruptura=testigo_ruptura,
+                        residuo_ruptura=residuo_ruptura,
+                    )
+                )
+
             if fila_mochila is not None:
                 continue
 
@@ -5960,6 +6513,15 @@ def _analisis_cortes(
             margen.etiqueta,
         )
     )
+    radios.sort(
+        key=lambda radio: (
+            radio.vertices,
+            radio.sku,
+            radio.unidad,
+            radio.vertice,
+            radio.direccion,
+        )
+    )
     return (
         tuple(cortes),
         tuple(obstrucciones),
@@ -5974,6 +6536,7 @@ def _analisis_cortes(
         tuple(brechas),
         tuple(reparaciones),
         tuple(margenes),
+        tuple(radios),
     )
 
 
@@ -6426,6 +6989,14 @@ class ReciboRed:
         return _analisis_cortes_cache(self.etapas, self.flujo_tipado)[12]
 
     @property
+    def radios_estabilidad(self) -> Tuple[RadioEstabilidad, ...]:
+        """Radio direccional de cada perturbacion declarada (15b)."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes_cache(self.etapas, self.flujo_tipado)[13]
+
+    @property
     def declarado(self) -> Optional[int]:
         return self.cantidad_declarada
 
@@ -6797,6 +7368,20 @@ class ReciboRed:
                         " ".join(str(valor) for valor in margen.testigo),
                     )
                 )
+            for radio in self.radios_estabilidad:
+                salida.append(
+                    "radio de estabilidad | %s | %s | %s | %s | direccion %d | radio %d | %s | punto %s"
+                    % (
+                        " ".join(radio.vertices),
+                        radio.sku,
+                        radio.unidad,
+                        radio.vertice,
+                        radio.direccion,
+                        radio.radio,
+                        radio.motivo or "ruptura_en_%d" % radio.ruptura,
+                        " ".join(str(valor) for valor in radio.punto_estable),
+                    )
+                )
         salida.append("-> %s" % self.veredicto.value)
         return salida
 
@@ -6940,6 +7525,19 @@ class ReciboRed:
                         for etiqueta, peso in self.flujo_tipado.objetivo.pesos
                     ],
                 }
+            if self.flujo_tipado.ponderaciones:
+                cuerpo["flujo_tipado"]["ponderaciones"] = [
+                    {"etiqueta": ponderacion.etiqueta, "peso": ponderacion.peso}
+                    for ponderacion in self.flujo_tipado.ponderaciones
+                ]
+            if self.flujo_tipado.perturbaciones:
+                cuerpo["flujo_tipado"]["perturbaciones"] = [
+                    {
+                        "vertice": perturbacion.vertice,
+                        "direccion": perturbacion.direccion,
+                    }
+                    for perturbacion in self.flujo_tipado.perturbaciones
+                ]
             incidencia = self.incidencia
             assert incidencia is not None
             if incidencia["grados_libertad_no_medidos"] == 0:
@@ -7073,6 +7671,11 @@ class ReciboRed:
             if margenes:
                 cuerpo["margenes_enteros"] = [
                     _margen_entero_dict(margen) for margen in margenes
+                ]
+            radios = self.radios_estabilidad
+            if radios:
+                cuerpo["radios_estabilidad"] = [
+                    _radio_estabilidad_dict(radio) for radio in radios
                 ]
         return cuerpo
 
@@ -7449,6 +8052,32 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
                 sentido=crudo_objetivo.get("sentido"),
                 pesos=tuple(pares),
             )
+        crudas_ponderaciones = crudo_tipado.get("ponderaciones", [])
+        if not isinstance(crudas_ponderaciones, list):
+            raise ContratoViolado("las ponderaciones del caudal no son una lista")
+        ponderaciones: List[PonderacionDeVertice] = []
+        for crudo in crudas_ponderaciones:
+            if not isinstance(crudo, dict):
+                raise ContratoViolado("la ponderacion del caudal no es un objeto")
+            ponderaciones.append(
+                PonderacionDeVertice(
+                    etiqueta=crudo.get("etiqueta"),
+                    peso=crudo.get("peso"),
+                )
+            )
+        crudas_perturbaciones = crudo_tipado.get("perturbaciones", [])
+        if not isinstance(crudas_perturbaciones, list):
+            raise ContratoViolado("las perturbaciones del caudal no son una lista")
+        perturbaciones: List[PerturbacionDeclarada] = []
+        for crudo in crudas_perturbaciones:
+            if not isinstance(crudo, dict):
+                raise ContratoViolado("la perturbacion del caudal no es un objeto")
+            perturbaciones.append(
+                PerturbacionDeclarada(
+                    vertice=crudo.get("vertice"),
+                    direccion=crudo.get("direccion"),
+                )
+            )
         flujo_tipado = FlujoTipado(
             tuple(partidas),
             tuple(conversiones),
@@ -7456,6 +8085,8 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             tuple(capacidades),
             tuple(compartidas),
             objetivo,
+            tuple(ponderaciones),
+            tuple(perturbaciones),
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
