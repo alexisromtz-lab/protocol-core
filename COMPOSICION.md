@@ -933,6 +933,60 @@ etapas y de las tablas no cambia el digest (P-138i). El verificador autónomo
 rehace los empaques por arista, el semigrupo, los techos, el exceso y el
 testigo desde las partidas, sin importar `protocol`.
 
+### Mochila acotada, contracción entera y testigo de Gomory
+
+El anillo 11 acotaba por arriba y certificaba la infactibilidad racional. El
+anillo 12 añade el **piso por arista**, contrae la banda racional a sus
+extremos enteros y da a cada obstrucción un testigo de Chvátal-Gomory que se
+comprueba con aritmética entera, sin LP, sin reempaquetar y sin ramificar.
+
+**12a — la caja puede no contener un entero.** `capacidad_minima: int ≥ 0`
+declara `l_e ≤ x_e ≤ u_e`; cualquiera de las dos cotas puede faltar. El caso
+`12 x₁ + 10 x₂ = 24` con `u = (1, 2)` pasa la LP con cotas y pasa el
+semigrupo sin cotas (`24 = 2 · 12`), pero la caja no contiene ningún entero.
+El recibo publica `obstrucciones_integridad` con
+`motivo = "mochila_acotada_infactible"`, `objetivo = 24`, `empaques` y
+`cotas`, y la frontera cae a `frontera_rota` (P-139a). El mismo corte con
+`= 32` se cierra con `x₁ = 1, x₂ = 2` y no se marca (P-139b). La comprobación
+de mochila solo se ejecuta cuando hay cotas y ninguna otra prueba —residuo o
+Frobenius— ya declaró la fila, para no duplicar el mismo defecto. El piso
+entra también en el testigo de Farkas generalizado:
+`yᵀM + βᵀ − αᵀ ≥ 0` y `yᵀb + βᵀu − αᵀl < 0`, con `α, β ≥ 0`; `3 x₁ + 2 x₂
+= 4` con `l = (1, 1)` se refuta con `y = -1`, `α = (3, 2)` (P-139e).
+
+**12b — el extremo entero no es el extremo racional.** La banda LP de cada
+arista se contrae a `[x_e^{min,ℤ}, x_e^{max,ℤ}]` y solo se publica cuando es
+más estrecha que la banda racional. `3 x₁ + 2 x₂ = 7` deja `x₁ ∈ [0, 7/3]`
+en racionales, pero `7 − 3 x₁` debe ser par: la proyección entera fuerza
+`x₁ = 1, x₂ = 2` y ambos se promueven a `flujos_deducidos` con
+`motivo = "deduccion_diofantica"`, dejando `grados_libertad_no_medidos = 0`
+(P-139c). Con `= 22` y `x₁ ≥ 1` la banda se contrae a `x₁ ∈ [2, 6]` y
+`x₂ ∈ [2, 8]` (en paquetes `[6, 18]` y `[4, 16]`) sin cerrar el corte
+(P-139d). Un mínimo igual al máximo deduce; un mínimo menor solo estrecha.
+
+**12c — el testigo de Gomory cierra por congruencia.** Cada obstrucción de
+integridad viaja con `testigos_gomory`: los coeficientes de la fila, su
+término, un `módulo`, un `residuo`, la `variable` aislada y las cotas
+implicadas. Cuando una congruencia sola refuta la fila se publica con su
+módulo; cuando no, se publica `módulo = 0` y el verificador cierra por
+proyección entera o por semigrupo. El testigo de `12 x₁ + 10 x₂ = 24` con
+`u = (1, 2)` es `(-12, -10)`, término `-24`, `módulo = 5`, `residuo = 2` y
+`variable = "A->V"`: `x₁ ≡ 2 (mod 5)` no cabe en la banda implicada `[0, 1]`
+(P-139f). El verificador autónomo comprueba el gcd, el inverso modular, el
+residuo y la banda implicada **multiplicando enteros**, sin LP y sin importar
+`protocol`. Un testigo, una cota o una `capacidad_minima` movidos a mano
+levantan `ContratoViolado` (P-139i).
+
+**La forma vieja no se rompe.** `capacidad_minima` solo se emite cuando es
+positiva; `testigos_gomory`, `cotas` y el `motivo` de una deducción solo
+aparecen cuando existen. El recibo tipado del anillo 8 conserva su digest
+`d194c70f…`, el del anillo 10 conserva `fa3992cb…` y un recibo del anillo 11
+conserva `f34f53f…` sin ganar claves nuevas (P-139g, P-139h). El orden de las
+etapas, de las tablas y de las cotas no cambia el digest (P-139j). El
+verificador autónomo rehace la mochila acotada, la contracción entera y el
+testigo desde las partidas: RC 1 para un recibo válido no conservador, RC 0
+para uno conservador y RC 2 ante una mutación de un byte (P-139j).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1180,3 +1234,13 @@ testigo desde las partidas, sin importar `protocol`.
 | el techo convierte el rayo en banda o delata el corte | P-138h |
 | el orden de etapas y empaques no cambia el digest | P-138i |
 | el exceso de capacidad es un techo exacto, no un piso | P-138j |
+| `12x1 + 10x2 = 24` no cabe en la caja y rompe la frontera | P-139a |
+| `12x1 + 10x2 = 32` sí cabe y deduce `(1, 2)` | P-139b |
+| `3x1 + 2x2 = 7` fuerza `(1, 2)` y cierra los grados de libertad | P-139c |
+| la banda entera contrae la banda racional sin cerrar el corte | P-139d |
+| el piso declarado entra en el testigo de Farkas con `alpha` | P-139e |
+| el testigo de Gomory cierra por aritmética entera | P-139f |
+| los recibos de los anillos 8 y 10 conservan su digest | P-139g |
+| un recibo del anillo 11 conserva cuerpo y digest | P-139h |
+| toda cota, testigo o piso manipulado levanta | P-139i |
+| el verificador autónomo da RC 1, 0 y 2 sin importar `protocol` | P-139j |

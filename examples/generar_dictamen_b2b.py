@@ -1760,6 +1760,144 @@ def _auto_test_anillo11(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo12(directorio: str) -> int:
+    """Ejercita mochila acotada, deduccion diofantica y testigos de Gomory.
+
+    Sobre el mismo corte ciego: `12 x1 + 10 x2 = 24` con techos `(1, 2)` pasa
+    la LP y el Frobenius sin cotas, pero no tiene solucion entera; publica
+    `mochila_acotada_infactible` con sus cotas y un testigo de Gomory. Con
+    objetivo 32 la solucion entera existe y se deduce `(1, 2)`. Con empaques
+    `(3, 2)` y objetivo 7 la banda racional es amplia, pero la congruencia
+    entera fuerza `(1, 2)` y se publica `deduccion_diofantica`.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    v = etapa("v", ("a", "u"))
+    z = etapa("z", ("v", "zz"))
+
+    def red_de(cantidad: int, empaques, capacidades=()) -> ReciboRed:
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+            ),
+        )
+
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+    )
+    techos = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+
+    # 1 · 12a: 12 x1 + 10 x2 = 24 pasa la LP y el Frobenius, pero con techos
+    # (1, 2) no hay entero: mochila acotada infactible con sus cotas.
+    red_mochila = red_de(24, empaques, techos)
+    if [
+        (o.motivo, o.objetivo, o.cotas, o.vertices)
+        for o in red_mochila.obstrucciones_integridad
+    ] != [
+        (
+            "mochila_acotada_infactible",
+            24,
+            (("a->v", 0, 1), ("u->v", 0, 2)),
+            ("v",),
+        )
+    ]:
+        print("AUTOTEST | fallo | 12x1 + 10x2 = 24 con techos no se publico")
+        return 1
+    if red_mochila.conservado:
+        print("AUTOTEST | fallo | la mochila acotada conservo")
+        return 1
+
+    # 2 · 12c: el testigo de Gomory aisla el residuo de a->v.
+    if [
+        (t.motivo, t.variable, t.modulo, t.residuo)
+        for t in red_mochila.testigos_gomory
+    ] != [("mochila_acotada_infactible", "a->v", 5, 2)]:
+        print("AUTOTEST | fallo | el testigo de Gomory de la mochila no cerro")
+        return 1
+
+    # 3 · 12a: el mismo corte con 32 si tiene entero: (1, 2), sin obstruccion.
+    red_representable = red_de(32, empaques, techos)
+    if red_representable.obstrucciones_integridad or not red_representable.conservado:
+        print("AUTOTEST | fallo | 12x1 + 10x2 = 32 se marco como obstruccion")
+        return 1
+    if [
+        (d.etiqueta, d.cantidad, d.motivo) for d in red_representable.flujos_deducidos
+    ] != [("a->v", 12, ""), ("u->v", 20, "")]:
+        print("AUTOTEST | fallo | 12x1 + 10x2 = 32 no dedujo (1, 2)")
+        return 1
+
+    # 4 · 12b: 3 x1 + 2 x2 = 7 tiene banda racional amplia, pero fuerza (1, 1)
+    # y (2, 2) en piezas: deduccion diofantica de 3 y 4.
+    empaques_finos = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 3),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    red_diofantica = red_de(7, empaques_finos)
+    if red_diofantica.obstrucciones_integridad or not red_diofantica.conservado:
+        print("AUTOTEST | fallo | 3x1 + 2x2 = 7 se marco como obstruccion")
+        return 1
+    if [
+        (d.etiqueta, d.cantidad, d.motivo)
+        for d in red_diofantica.flujos_deducidos
+    ] != [("a->v", 3, "deduccion_diofantica"), ("u->v", 4, "deduccion_diofantica")]:
+        print("AUTOTEST | fallo | 3x1 + 2x2 = 7 no dedujo (1, 2)")
+        return 1
+
+    # 5 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = (
+        (red_mochila, 1),
+        (red_representable, 0),
+        (red_diofantica, 0),
+    )
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo12-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 12 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -1821,7 +1959,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # techos y testigos de Farkas) pasan por el mismo verificador emitido.
         if _auto_test_anillo11(segundo) != 0:
             return 1
-        print("AUTOTEST | 10 comprobaciones | conforme")
+        # 11 · los casos sinteticos del anillo 12 (mochila acotada, deduccion
+        # diofantica y testigos de Gomory) pasan por el mismo verificador.
+        if _auto_test_anillo12(segundo) != 0:
+            return 1
+        print("AUTOTEST | 11 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

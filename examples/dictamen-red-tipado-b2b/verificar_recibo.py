@@ -979,6 +979,135 @@ def _lp_max_con_cotas(
     return "optimo", valor, solucion[:m]
 
 
+def _lp_con_cotas_equilibrio(
+    matriz: Sequence[Sequence[object]],
+    terminos: Sequence[object],
+    objetivo: Sequence[object],
+    cotas: Sequence[object],
+) -> Tuple[str, object, object]:
+    """Nucleo de techos exactos; acepta `int` y `Fraction` ya validados."""
+
+    n = len(matriz)
+    m = len(objetivo)
+    if len(terminos) != n:
+        raise ValueError("el corte no tiene un termino por ecuacion")
+    if len(cotas) != m:
+        raise ValueError("el corte no tiene una cota por variable")
+    for fila in matriz:
+        if len(fila) != m:
+            raise ValueError("la matriz del corte no es rectangular")
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, (int, Fraction)):
+                raise ValueError("la matriz del corte no es exacta")
+    for valor in terminos:
+        if isinstance(valor, bool) or not isinstance(valor, (int, Fraction)):
+            raise ValueError("el termino del corte no es exacto")
+    for valor in objetivo:
+        if isinstance(valor, bool) or not isinstance(valor, (int, Fraction)):
+            raise ValueError("el objetivo del corte no es exacto")
+    acotadas = [indice for indice, cota in enumerate(cotas) if cota is not None]
+    if not acotadas:
+        return _lp_max(matriz, terminos, objetivo)
+    extra = len(acotadas)
+    filas: List[List[object]] = [
+        [Fraction(valor) for valor in fila] + [Fraction(0)] * extra
+        for fila in matriz
+    ]
+    derechos: List[object] = [Fraction(valor) for valor in terminos]
+    for posicion, columna in enumerate(acotadas):
+        cota = cotas[columna]
+        if isinstance(cota, bool) or not isinstance(cota, (int, Fraction)):
+            raise ValueError("la cota del corte no es exacta")
+        if Fraction(cota) < 0:
+            raise ValueError("la cota del corte es negativa")
+        fila = [Fraction(0)] * (m + extra)
+        fila[columna] = Fraction(1)
+        fila[m + posicion] = Fraction(1)
+        filas.append(fila)
+        derechos.append(Fraction(cota))
+    estado, valor, solucion = _lp_max(
+        filas,
+        derechos,
+        [Fraction(valor) for valor in objetivo] + [Fraction(0)] * extra,
+    )
+    if estado != "optimo" or solucion is None:
+        return estado, valor, None
+    return "optimo", valor, solucion[:m]
+
+
+def _lp_max_con_rango(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    objetivo: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[object],
+) -> Tuple[str, object, object]:
+    """`_lp_max` con piso `x_j >= l_j` y techo `x_j <= u_j`.
+
+    El cambio `x = l + z` deja `z >= 0`, `z <= u - l` y un derecho `b - M l`;
+    el valor devuelto vuelve al espacio original sumando `c . l`.
+    """
+
+    n = len(matriz)
+    m = len(objetivo)
+    if len(terminos) != n:
+        raise ValueError("el corte no tiene un termino por ecuacion")
+    if len(inferiores) != m or len(superiores) != m:
+        raise ValueError("el corte no tiene una cota por variable")
+    for fila in matriz:
+        if len(fila) != m:
+            raise ValueError("la matriz del corte no es rectangular")
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ValueError("la matriz del corte no es entera")
+    for valor in terminos:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ValueError("el termino del corte no es entero")
+    for valor in objetivo:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ValueError("el objetivo del corte no es entero")
+    pisos: List[Fraction] = []
+    for valor in inferiores:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ValueError("el piso del corte no es entero")
+        if valor < 0:
+            raise ValueError("el piso del corte es negativo")
+        pisos.append(Fraction(valor))
+    cotas: List[object] = []
+    for columna, valor in enumerate(superiores):
+        if valor is not None:
+            if isinstance(valor, bool) or not isinstance(valor, (int, Fraction)):
+                raise ValueError("la cota del corte no es exacta")
+            if Fraction(valor) < pisos[columna]:
+                raise ValueError("la cota del corte es menor que su piso")
+            cotas.append(Fraction(valor) - pisos[columna])
+        else:
+            cotas.append(None)
+    derechos = [
+        Fraction(terminos[indice])
+        - sum(
+            (
+                Fraction(matriz[indice][columna]) * pisos[columna]
+                for columna in range(m)
+            ),
+            Fraction(0),
+        )
+        for indice in range(n)
+    ]
+    estado, valor, solucion = _lp_con_cotas_equilibrio(
+        matriz, derechos, objetivo, cotas
+    )
+    if estado != "optimo" or valor is None or solucion is None:
+        return estado, valor, None
+    original = valor + sum(
+        (Fraction(objetivo[columna]) * pisos[columna] for columna in range(m)),
+        Fraction(0),
+    )
+    return "optimo", original, tuple(
+        pisos[columna] + solucion[columna] for columna in range(m)
+    )
+
+
 def _lp_rango(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -1008,21 +1137,23 @@ def _lp_rango_ext(
     terminos: Sequence[int],
     columna: int,
     cotas: Sequence[object] = (),
+    inferiores: Sequence[int] = (),
 ) -> Tuple[str, object, object]:
     """Rango exacto `[minimo, maximo]`, con `maximo = None` cuando es `inf`.
 
-    El piso de una variable `x >= 0` siempre es finito; solo el techo puede
-    faltar. Una arista `[10, inf)` conserva su minimo aunque no tenga cota
-    superior. Con `cotas`, un techo declarado convierte el rayo en banda finita
-    o vuelve el corte `infactible` (anillo 11b).
+    A diferencia de `_lp_rango`, no pierde el minimo cuando la variable es
+    ilimitada por arriba. Con `cotas` (techo) e `inferiores` (piso) un corte
+    declarado convierte el rayo en banda finita o vuelve el corte infactible.
     """
 
     m = len(matriz[0]) if matriz else 0
     if not cotas:
         cotas = [None] * m
+    if not inferiores:
+        inferiores = [0] * m
 
     def resolver(objetivo: Sequence[int]):
-        return _lp_max_con_cotas(matriz, terminos, objetivo, cotas)
+        return _lp_max_con_rango(matriz, terminos, objetivo, inferiores, cotas)
 
     estado, _valor, _solucion = resolver([0] * m)
     if estado != "optimo":
@@ -1129,23 +1260,441 @@ def _semigrupo_contiene(generadores: Sequence[int], objetivo: int) -> bool:
     return distancia[objetivo % modulo] <= objetivo
 
 
+#: Tope de estados de la proyeccion entera de una fila. Un corte ciego tiene
+#: pocas variables y numeros chicos; si el producto de rangos lo supera, el
+#: anillo 12 se calla en vez de publicar una contraccion que no puede probar.
+_TOPE_PROYECCION = 200000
+
+
+def _piso_fraccion(valor: Fraction) -> int:
+    """Mayor entero `<= valor`, exacto y sin `float`."""
+
+    return valor.numerator // valor.denominator
+
+
+def _techo_fraccion(valor: Fraction) -> int:
+    """Menor entero `>= valor`, exacto y sin `float`."""
+
+    return -((-valor.numerator) // valor.denominator)
+
+
+def _cotas_implicadas(
+    coeficientes: Sequence[int],
+    objetivo: int,
+    inferiores: Sequence[int],
+    superiores: Sequence[object],
+) -> Tuple[List[int], List[object]]:
+    """Aprieta `l_j <= x_j <= u_j` usando una fila y las cotas de las demas."""
+
+    lows = [int(valor) for valor in inferiores]
+    highs: List[object] = list(superiores)
+    for _ in range(len(coeficientes) + 1):
+        cambio = False
+        for indice, coeficiente in enumerate(coeficientes):
+            if coeficiente == 0:
+                continue
+            minimo = Fraction(0)
+            maximo = Fraction(0)
+            infinito_abajo = False
+            infinito_arriba = False
+            for otro, otro_coeficiente in enumerate(coeficientes):
+                if otro == indice or otro_coeficiente == 0:
+                    continue
+                piso = lows[otro]
+                techo = highs[otro]
+                if otro_coeficiente > 0:
+                    minimo += otro_coeficiente * piso
+                    if techo is None:
+                        infinito_arriba = True
+                    else:
+                        maximo += otro_coeficiente * techo
+                else:
+                    if techo is None:
+                        infinito_abajo = True
+                    else:
+                        minimo += otro_coeficiente * techo
+                    maximo += otro_coeficiente * piso
+            if coeficiente > 0:
+                bajo = (
+                    None
+                    if infinito_arriba
+                    else (Fraction(objetivo) - maximo) / coeficiente
+                )
+                alto = (
+                    None
+                    if infinito_abajo
+                    else (Fraction(objetivo) - minimo) / coeficiente
+                )
+            else:
+                bajo = (
+                    None
+                    if infinito_abajo
+                    else (Fraction(objetivo) - minimo) / coeficiente
+                )
+                alto = (
+                    None
+                    if infinito_arriba
+                    else (Fraction(objetivo) - maximo) / coeficiente
+                )
+            nuevo_bajo = lows[indice]
+            if bajo is not None:
+                nuevo_bajo = max(nuevo_bajo, _techo_fraccion(bajo))
+            nuevo_alto = highs[indice]
+            if alto is not None:
+                techo_entero = _piso_fraccion(alto)
+                nuevo_alto = (
+                    techo_entero
+                    if nuevo_alto is None
+                    else min(int(nuevo_alto), techo_entero)
+                )
+            if nuevo_bajo != lows[indice] or nuevo_alto != highs[indice]:
+                lows[indice] = nuevo_bajo
+                highs[indice] = nuevo_alto
+                cambio = True
+        if not cambio:
+            break
+    return lows, highs
+
+
+def _proyeccion_entera_fila(
+    coeficientes: Sequence[int],
+    objetivo: int,
+    inferiores: Sequence[int],
+    superiores: Sequence[object],
+) -> object:
+    """Valores enteros que cada variable puede tomar en una fila.
+
+    Devuelve `("factible", rangos)` con los extremos enteros alcanzables por
+    cada variable, `("infactible", None)` si la fila no tiene solucion entera,
+    o `None` si el espacio de busqueda supera `_TOPE_PROYECCION`.
+    """
+
+    lows, highs = _cotas_implicadas(
+        coeficientes, objetivo, inferiores, superiores
+    )
+    for indice, alto in enumerate(highs):
+        if alto is not None and lows[indice] > int(alto):
+            return "infactible", None
+    activos = [
+        indice for indice, coeficiente in enumerate(coeficientes) if coeficiente != 0
+    ]
+    if not activos:
+        if objetivo != 0:
+            return "infactible", None
+        return "factible", [
+            (lows[indice], highs[indice]) for indice in range(len(coeficientes))
+        ]
+    if any(highs[indice] is None for indice in activos):
+        return None
+    tope = 1
+    for indice in activos:
+        alto = int(highs[indice])
+        tope *= alto - lows[indice] + 1
+        if tope > _TOPE_PROYECCION:
+            return None
+    sumas = {0}
+    for indice in activos:
+        coeficiente = coeficientes[indice]
+        alto = int(highs[indice])
+        nuevas = set()
+        for suma in sumas:
+            for valor in range(lows[indice], alto + 1):
+                nuevas.add(suma + coeficiente * valor)
+        sumas = nuevas
+        if len(sumas) > _TOPE_PROYECCION:
+            return None
+    if objetivo not in sumas:
+        return "infactible", None
+    rangos: List[Tuple[int, object]] = []
+    for indice, coeficiente in enumerate(coeficientes):
+        if coeficiente == 0:
+            rangos.append((lows[indice], highs[indice]))
+            continue
+        otros = {0}
+        for otro in activos:
+            if otro == indice:
+                continue
+            otro_coeficiente = coeficientes[otro]
+            alto = int(highs[otro])
+            nuevas = set()
+            for suma in otros:
+                for valor in range(lows[otro], alto + 1):
+                    nuevas.add(suma + otro_coeficiente * valor)
+            otros = nuevas
+            if len(otros) > _TOPE_PROYECCION:
+                return None
+        valores = [
+            valor
+            for valor in range(lows[indice], int(highs[indice]) + 1)
+            if objetivo - coeficiente * valor in otros
+        ]
+        if not valores:
+            return "infactible", None
+        rangos.append((valores[0], valores[-1]))
+    return "factible", rangos
+
+
+def _residuo_aislado(
+    coeficientes: Sequence[int],
+    objetivo: int,
+    inferiores: Sequence[int],
+    superiores: Sequence[object],
+    indice: int,
+) -> object:
+    """Congruencia que refuta la fila aislando una variable, si existe."""
+
+    coeficiente = coeficientes[indice]
+    if coeficiente == 0:
+        return None
+    divisor_otros = 0
+    for otro, otro_coeficiente in enumerate(coeficientes):
+        if otro != indice and otro_coeficiente != 0:
+            divisor_otros = _gcd(divisor_otros, abs(otro_coeficiente))
+    comun = _gcd(abs(coeficiente), divisor_otros)
+    if objetivo % comun != 0:
+        return None, comun, objetivo % comun
+    if divisor_otros == 0:
+        return None
+    modulo = divisor_otros // comun
+    if modulo <= 1:
+        return None
+    factor = (coeficiente // comun) % modulo
+    if _gcd(factor, modulo) != 1:
+        return None
+    inverso = pow(factor, -1, modulo)
+    residuo = (((objetivo // comun) % modulo) * inverso) % modulo
+    lows, highs = _cotas_implicadas(
+        coeficientes, objetivo, inferiores, superiores
+    )
+    piso = lows[indice]
+    techo = highs[indice]
+    primero = piso + ((residuo - piso) % modulo)
+    if techo is None or primero <= int(techo):
+        return None
+    return indice, modulo, residuo
+
+
+def _certificado_congruencia(
+    coeficientes: Sequence[int],
+    objetivo: int,
+    inferiores: Sequence[int],
+    superiores: Sequence[object],
+) -> object:
+    """Primer residuo aislado que refuta la fila, probando cada variable."""
+
+    for indice in range(len(coeficientes)):
+        resultado = _residuo_aislado(
+            coeficientes, objetivo, inferiores, superiores, indice
+        )
+        if resultado is not None:
+            return resultado
+    return None
+
+
+def _testigo_gomory_de_fila(
+    vertices: Sequence[str],
+    sku: str,
+    unidad: str,
+    bordes: Sequence[str],
+    coeficientes: Sequence[int],
+    termino: int,
+    inferiores: Sequence[int],
+    superiores: Sequence[object],
+    motivo: str,
+) -> Dict[str, object]:
+    """Certificado entero para una fila sin solucion entera (anillo 12c)."""
+
+    coeficientes_enteros = tuple(int(valor) for valor in coeficientes)
+    divisor = 0
+    for coeficiente in coeficientes_enteros:
+        divisor = _gcd(divisor, abs(coeficiente))
+
+    def cuerpo(modulo: int, residuo: int, variable: str) -> Dict[str, object]:
+        return {
+            "vertices": list(vertices),
+            "sku": sku,
+            "unidad": unidad,
+            "bordes": list(bordes),
+            "motivo": motivo,
+            "variable": variable,
+            "coeficientes": list(coeficientes_enteros),
+            "termino": termino,
+            "modulo": modulo,
+            "residuo": residuo,
+            "inferiores": [int(valor) for valor in inferiores],
+            "superiores": list(superiores),
+        }
+
+    if divisor > 0:
+        residuo_total = termino % divisor
+        if residuo_total != 0:
+            return cuerpo(divisor, residuo_total, "")
+    certificado = _certificado_congruencia(
+        coeficientes_enteros, termino, inferiores, superiores
+    )
+    if certificado is not None:
+        indice, modulo, residuo = certificado
+        return cuerpo(modulo, residuo, "" if indice is None else bordes[indice])
+    return cuerpo(0, 0, "")
+
+
+def _testigo_gomory_cierra(testigo: Dict[str, object]) -> bool:
+    """Comprueba un certificado de Chvatal-Gomory con enteros, sin LP.
+
+    Una congruencia aislada se cierra comprobando que el residuo de la variable
+    no cae dentro de su banda entera. El respaldo `modulo = 0` se cierra por
+    semigrupo cuando todos los coeficientes tienen el mismo signo, o por
+    proyeccion entera exacta cuando la fila esta acotada. Nunca se reempaqueta
+    ni se ramifica: solo se suman enteros y se recorre un rango declarado.
+    """
+
+    if not isinstance(testigo, dict):
+        return False
+    claves = {
+        "vertices",
+        "sku",
+        "unidad",
+        "bordes",
+        "motivo",
+        "variable",
+        "coeficientes",
+        "termino",
+        "modulo",
+        "residuo",
+        "inferiores",
+        "superiores",
+    }
+    if set(testigo) != claves:
+        return False
+    bordes = testigo["bordes"]
+    coeficientes = testigo["coeficientes"]
+    inferiores = testigo["inferiores"]
+    superiores = testigo["superiores"]
+    if not isinstance(bordes, list) or not all(isinstance(x, str) for x in bordes):
+        return False
+    for lista in (coeficientes, inferiores):
+        if not isinstance(lista, list):
+            return False
+        for valor in lista:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                return False
+    if not isinstance(superiores, list):
+        return False
+    for valor in superiores:
+        if valor is not None and (
+            isinstance(valor, bool) or not isinstance(valor, int)
+        ):
+            return False
+    termino = testigo["termino"]
+    modulo = testigo["modulo"]
+    residuo = testigo["residuo"]
+    for valor in (termino, modulo, residuo):
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            return False
+    if not isinstance(testigo["variable"], str):
+        return False
+    if not isinstance(testigo["motivo"], str) or not testigo["motivo"]:
+        return False
+    if not isinstance(testigo["sku"], str) or not isinstance(testigo["unidad"], str):
+        return False
+    if not isinstance(testigo["vertices"], list):
+        return False
+    columnas = len(bordes)
+    if not (
+        len(coeficientes) == columnas
+        and len(inferiores) == columnas
+        and len(superiores) == columnas
+    ):
+        return False
+    for indice in range(columnas):
+        if inferiores[indice] < 0:
+            return False
+        alto = superiores[indice]
+        if alto is not None and int(alto) < inferiores[indice]:
+            return False
+    if modulo < 0 or residuo < 0:
+        return False
+    if modulo == 0:
+        if residuo != 0:
+            return False
+        activos = [
+            (indice, coeficiente)
+            for indice, coeficiente in enumerate(coeficientes)
+            if coeficiente != 0
+        ]
+        if not activos:
+            return termino != 0
+        signos = {1 if coeficiente > 0 else -1 for _indice, coeficiente in activos}
+        if len(signos) == 1:
+            generadores = [abs(coeficiente) for _indice, coeficiente in activos]
+            if not _semigrupo_contiene(generadores, abs(termino)):
+                return True
+        proyeccion = _proyeccion_entera_fila(
+            coeficientes, termino, inferiores, superiores
+        )
+        return proyeccion is not None and proyeccion[0] == "infactible"
+    if modulo == 1 or residuo >= modulo:
+        return False
+    variable = testigo["variable"]
+    if variable:
+        if bordes.count(variable) != 1:
+            return False
+        indice = bordes.index(variable)
+        coeficiente = coeficientes[indice]
+        if coeficiente == 0:
+            return False
+        divisor_otros = 0
+        for otro, otro_coeficiente in enumerate(coeficientes):
+            if otro != indice and otro_coeficiente != 0:
+                divisor_otros = _gcd(divisor_otros, abs(otro_coeficiente))
+        comun = _gcd(abs(coeficiente), divisor_otros)
+        if termino % comun != 0:
+            return False
+        if divisor_otros == 0 or modulo != divisor_otros // comun:
+            return False
+        factor = (coeficiente // comun) % modulo
+        if _gcd(factor, modulo) != 1:
+            return False
+        if (factor * residuo) % modulo != (termino // comun) % modulo:
+            return False
+        lows, highs = _cotas_implicadas(
+            coeficientes, termino, inferiores, superiores
+        )
+        alto = highs[indice]
+        if alto is None:
+            return False
+        piso = lows[indice]
+        primero = piso + ((residuo - piso) % modulo)
+        return primero > int(alto)
+    divisor = 0
+    for coeficiente in coeficientes:
+        divisor = _gcd(divisor, abs(coeficiente))
+    return divisor == modulo and termino % divisor == residuo != 0
+
+
 def _farkas(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
-    cotas: Sequence[object],
+    cotas: Sequence[object] = (),
+    inferiores: Sequence[int] = (),
 ) -> object:
-    """Certificado entero de infactibilidad, escalado por el mcm (anillo 11c).
+    """Certificado entero de infactibilidad, escalado por el mcm.
 
-    Busca `y` libre y `beta >= 0` (solo para variables acotadas) con
-    `y^T M + beta^T >= 0` y `y^T b + beta^T u = -1`, y multiplica por el mcm
-    de los denominadores. Devuelve `(y, beta)` o `None`.
+    Busca `y` libre, `beta >= 0` (techos) y `alpha >= 0` (pisos) con
+    `y^T M + beta^T - alpha^T >= 0` y `y^T b + beta^T u - alpha^T l = -1`;
+    despues multiplica por el mcm de los denominadores y comprueba el cierre
+    con multiplicacion entera. Devuelve `(y, beta, alpha)` o `None`.
     """
 
     filas = len(matriz)
     columnas = len(matriz[0]) if filas else 0
     if len(terminos) != filas:
         return None
-    if len(cotas) != columnas:
+    if not cotas:
+        cotas = [None] * columnas
+    if not inferiores:
+        inferiores = [0] * columnas
+    if len(cotas) != columnas or len(inferiores) != columnas:
         return None
     acotadas = {
         indice: posicion
@@ -1153,9 +1702,19 @@ def _farkas(
             indice for indice, cota in enumerate(cotas) if cota is not None
         )
     }
+    con_piso = {
+        indice: posicion
+        for posicion, indice in enumerate(
+            indice for indice, piso in enumerate(inferiores) if piso > 0
+        )
+    }
     total_y = filas
     total_beta = len(acotadas)
-    total_variables = 2 * total_y + total_beta + columnas
+    total_alpha = len(con_piso)
+    base_beta = 2 * total_y
+    base_alpha = base_beta + total_beta
+    base_slack = base_alpha + total_alpha
+    total_variables = base_slack + columnas
     matriz_lp: List[List[int]] = []
     derechos: List[int] = []
     for columna in range(columnas):
@@ -1165,8 +1724,10 @@ def _farkas(
             fila[indice] = coeficiente
             fila[total_y + indice] = -coeficiente
         if columna in acotadas:
-            fila[2 * total_y + acotadas[columna]] = 1
-        fila[2 * total_y + total_beta + columna] = -1
+            fila[base_beta + acotadas[columna]] = 1
+        if columna in con_piso:
+            fila[base_alpha + con_piso[columna]] = -1
+        fila[base_slack + columna] = -1
         matriz_lp.append(fila)
         derechos.append(0)
     normalizacion = [0] * total_variables
@@ -1178,7 +1739,9 @@ def _farkas(
         cota = cotas[columna]
         if cota is None:
             return None
-        normalizacion[2 * total_y + posicion] = int(cota)
+        normalizacion[base_beta + posicion] = int(cota)
+    for columna, posicion in con_piso.items():
+        normalizacion[base_alpha + posicion] = -int(inferiores[columna])
     matriz_lp.append(normalizacion)
     derechos.append(-1)
     estado, _valor, solucion = _lp_max(
@@ -1191,40 +1754,55 @@ def _farkas(
     )
     beta = [Fraction(0)] * columnas
     for columna, posicion in acotadas.items():
-        beta[columna] = solucion[2 * total_y + posicion]
-    denominadores = [valor.denominator for valor in y + tuple(beta) if valor]
+        beta[columna] = solucion[base_beta + posicion]
+    alpha = [Fraction(0)] * columnas
+    for columna, posicion in con_piso.items():
+        alpha[columna] = solucion[base_alpha + posicion]
+    denominadores = [
+        valor.denominator for valor in y + tuple(beta) + tuple(alpha) if valor
+    ]
     escala = _mcm(denominadores) if denominadores else 1
     y_entero = tuple(int(valor * escala) for valor in y)
     beta_entero = tuple(int(valor * escala) for valor in beta)
-    if not _testigo_cierra(matriz, terminos, cotas, y_entero, beta_entero):
+    alpha_entero = tuple(int(valor * escala) for valor in alpha)
+    if not _testigo_cierra(
+        matriz, terminos, cotas, inferiores, y_entero, beta_entero, alpha_entero
+    ):
         return None
-    return y_entero, beta_entero
+    return y_entero, beta_entero, alpha_entero
 
 
 def _testigo_cierra(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
     cotas: Sequence[object],
+    inferiores: Sequence[int],
     y: Sequence[int],
     beta: Sequence[int],
+    alpha: Sequence[int],
 ) -> bool:
     """Comprueba un testigo de Farkas con multiplicacion entera, sin LP."""
 
     filas = len(matriz)
     columnas = len(matriz[0]) if filas else 0
-    if len(y) != filas or len(beta) != columnas:
+    if len(y) != filas or len(beta) != columnas or len(alpha) != columnas:
         return False
     for columna in range(columnas):
-        izquierda = sum(
-            int(y[indice]) * int(matriz[indice][columna])
-            for indice in range(filas)
-        ) + (int(beta[columna]) if columna < len(beta) else 0)
+        izquierda = (
+            sum(
+                int(y[indice]) * int(matriz[indice][columna])
+                for indice in range(filas)
+            )
+            + int(beta[columna])
+            - int(alpha[columna])
+        )
         if izquierda < 0:
             return False
     derecha = sum(int(y[indice]) * int(terminos[indice]) for indice in range(filas))
     for columna in range(columnas):
-        if columna < len(beta) and cotas[columna] is not None:
+        if cotas[columna] is not None:
             derecha += int(beta[columna]) * int(cotas[columna])
+        derecha -= int(alpha[columna]) * int(inferiores[columna])
     return derecha < 0
 
 
@@ -1232,28 +1810,44 @@ def _exceso_de_capacidad(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
     cotas: Sequence[object],
+    inferiores: Sequence[int] = (),
 ) -> object:
-    """Ampliacion total minima de los techos que devuelve factibilidad."""
+    """Ampliacion total minima de los techos que devuelve factibilidad.
+
+    Con pisos `x_j >= l_j` se resuelve en el espacio desplazado `x = l + z`,
+    de modo que el techo efectivo es `u_j - l_j`.
+    """
 
     filas = len(matriz)
     columnas = len(matriz[0]) if filas else 0
+    if not inferiores:
+        inferiores = [0] * columnas
+    if len(inferiores) != columnas:
+        raise ValueError("el exceso no tiene un piso por variable")
     acotadas = [indice for indice, cota in enumerate(cotas) if cota is not None]
     if not acotadas:
         return Fraction(0)
     total = columnas + 2 * len(acotadas)
     nuevas_filas: List[List[int]] = []
     derechos: List[int] = []
+    desplazamiento = [int(valor) for valor in inferiores]
     for indice in range(filas):
         fila = [int(valor) for valor in matriz[indice]] + [0] * (2 * len(acotadas))
         nuevas_filas.append(fila)
-        derechos.append(int(terminos[indice]))
+        derechos.append(
+            int(terminos[indice])
+            - sum(
+                int(matriz[indice][columna]) * desplazamiento[columna]
+                for columna in range(columnas)
+            )
+        )
     for posicion, columna in enumerate(acotadas):
         fila = [0] * total
         fila[columna] = 1
         fila[columnas + posicion] = -1
         fila[columnas + len(acotadas) + posicion] = 1
         nuevas_filas.append(fila)
-        derechos.append(int(cotas[columna]))
+        derechos.append(int(cotas[columna]) - desplazamiento[columna])
     objetivo = [0] * total
     for posicion in range(len(acotadas)):
         objetivo[columnas + posicion] = -1
@@ -1268,7 +1862,7 @@ def _analisis_cortes_red(
     partidas: Sequence[Dict[str, object]],
     grafos: Dict[str, Dict[str, Tuple[str, int]]],
     empaques: Dict[Tuple[str, str, str], int],
-    capacidades: Dict[Tuple[str, str, str], int],
+    capacidades: Dict[Tuple[str, str, str], Tuple[int, object]],
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -1278,8 +1872,9 @@ def _analisis_cortes_red(
     List[Dict[str, object]],
     List[Dict[str, object]],
     List[Dict[str, object]],
+    List[Dict[str, object]],
 ]:
-    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9, 10 y 11)."""
+    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 12)."""
 
     aristas = _aristas_de_red(indices)
     arista_por_etiqueta = {
@@ -1335,6 +1930,7 @@ def _analisis_cortes_red(
     integridad: List[Dict[str, object]] = []
     capacidad: List[Dict[str, object]] = []
     testigos: List[Dict[str, object]] = []
+    testigos_gomory: List[Dict[str, object]] = []
     granularidades = _granularidad_de_red(grafos)
 
     for miembros in grupos.values():
@@ -1428,11 +2024,21 @@ def _analisis_cortes_red(
                 ]
                 for fila in matriz
             ]
-            cotas: List[object] = [
-                Fraction(capacidades[(etiqueta, sku, unidad)])
-                if (etiqueta, sku, unidad) in capacidades
-                else None
+            declaradas = [
+                capacidades.get((etiqueta, sku, unidad))
                 for etiqueta in variables
+            ]
+            inferiores = [
+                int(declarada[0]) if declarada is not None else 0
+                for declarada in declaradas
+            ]
+            superiores: List[object] = [
+                declarada[1] if declarada is not None else None
+                for declarada in declaradas
+            ]
+            cotas: List[object] = [
+                None if techo is None else Fraction(int(techo))
+                for techo in superiores
             ]
             sin_cotas: List[object] = [None] * len(variables)
             estado_libre, _valor, _solucion = _lp_max(
@@ -1463,11 +2069,17 @@ def _analisis_cortes_red(
                 continue
             if estado_libre != "optimo":
                 continue
-            estado, _valor, _solucion = _lp_max_con_cotas(
-                matriz_lp, terminos, [0] * len(variables), cotas
+            estado, _valor, _solucion = _lp_max_con_rango(
+                matriz_lp,
+                terminos,
+                [0] * len(variables),
+                inferiores,
+                cotas,
             )
             if estado == "infactible":
-                exceso = _exceso_de_capacidad(matriz_lp, terminos, cotas)
+                exceso = _exceso_de_capacidad(
+                    matriz_lp, terminos, cotas, inferiores
+                )
                 exceso_entero = 0
                 if exceso is not None:
                     exceso_entero = -(-exceso.numerator // exceso.denominator)
@@ -1484,7 +2096,7 @@ def _analisis_cortes_red(
                         "exceso": exceso_entero,
                     }
                 )
-                testigo = _farkas(matriz_lp, terminos, cotas)
+                testigo = _farkas(matriz_lp, terminos, cotas, inferiores)
                 if testigo is not None:
                     entrada: Dict[str, object] = {
                         "vertices": list(vertices),
@@ -1496,6 +2108,8 @@ def _analisis_cortes_red(
                     }
                     if any(testigo[1]):
                         entrada["beta"] = list(testigo[1])
+                    if any(testigo[2]):
+                        entrada["alpha"] = list(testigo[2])
                     testigos.append(entrada)
                 continue
             if estado != "optimo":
@@ -1536,6 +2150,9 @@ def _analisis_cortes_red(
                             divisor,
                         )
                     )
+            posicion_de_vertice = {
+                vertice: posicion for posicion, vertice in enumerate(vertices)
+            }
             if residuos:
                 integridad.append(
                     {
@@ -1547,6 +2164,20 @@ def _analisis_cortes_red(
                         "residuos": [[vertice, resto] for vertice, resto in residuos],
                         "delta_agregado": sum(terminos),
                     }
+                )
+                posicion = posicion_de_vertice[residuos[0][0]]
+                testigos_gomory.append(
+                    _testigo_gomory_de_fila(
+                        vertices,
+                        sku,
+                        unidad,
+                        variables,
+                        matriz_lp[posicion],
+                        terminos[posicion],
+                        inferiores,
+                        superiores,
+                        "residuo",
+                    )
                 )
             for vertice, objetivo, empaques_fila, divisor in frobenius:
                 integridad.append(
@@ -1566,9 +2197,102 @@ def _analisis_cortes_red(
                         ],
                     }
                 )
+                posicion = posicion_de_vertice[vertice]
+                testigos_gomory.append(
+                    _testigo_gomory_de_fila(
+                        (vertice,),
+                        sku,
+                        unidad,
+                        variables,
+                        matriz_lp[posicion],
+                        terminos[posicion],
+                        inferiores,
+                        superiores,
+                        "frobenius_no_representable",
+                    )
+                )
+
+            proyecciones = [
+                _proyeccion_entera_fila(
+                    matriz_lp[posicion],
+                    terminos[posicion],
+                    inferiores,
+                    superiores,
+                )
+                for posicion in range(len(vertices))
+            ]
+            hay_cotas = any(
+                piso > 0 or techo is not None
+                for piso, techo in zip(inferiores, superiores)
+            )
+            fila_mochila = next(
+                (
+                    posicion
+                    for posicion, proyeccion in enumerate(proyecciones)
+                    if proyeccion is not None and proyeccion[0] == "infactible"
+                ),
+                None,
+            )
+            if (
+                fila_mochila is not None
+                and hay_cotas
+                and not residuos
+                and not frobenius
+            ):
+                integridad.append(
+                    {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "granularidad": granularidad,
+                        "residuos": [],
+                        "delta_agregado": sum(terminos),
+                        "motivo": "mochila_acotada_infactible",
+                        "objetivo": abs(terminos[fila_mochila]),
+                        "empaques": [
+                            [etiqueta, factor]
+                            for etiqueta, factor in zip(variables, factores)
+                        ],
+                        "cotas": [
+                            [variables[indice], inferiores[indice], superiores[indice]]
+                            for indice in range(len(variables))
+                        ],
+                    }
+                )
+                testigos_gomory.append(
+                    _testigo_gomory_de_fila(
+                        vertices,
+                        sku,
+                        unidad,
+                        variables,
+                        matriz_lp[fila_mochila],
+                        terminos[fila_mochila],
+                        inferiores,
+                        superiores,
+                        "mochila_acotada_infactible",
+                    )
+                )
+            if fila_mochila is not None:
+                continue
+
+            rangos_enteros: List[Tuple[int, object]] = [
+                (inferiores[indice], superiores[indice])
+                for indice in range(len(variables))
+            ]
+            for proyeccion in proyecciones:
+                if proyeccion is None or proyeccion[1] is None:
+                    continue
+                for indice, (bajo, alto) in enumerate(proyeccion[1]):
+                    piso, techo = rangos_enteros[indice]
+                    piso = max(piso, bajo)
+                    if alto is not None:
+                        techo = alto if techo is None else min(int(techo), alto)
+                    rangos_enteros[indice] = (piso, techo)
+
             for posicion, etiqueta in enumerate(variables):
                 estado_j, minimo, maximo = _lp_rango_ext(
-                    matriz_lp, terminos, posicion, cotas
+                    matriz_lp, terminos, posicion, cotas, inferiores
                 )
                 if estado_j != "optimo" or minimo is None:
                     continue
@@ -1576,7 +2300,51 @@ def _analisis_cortes_red(
                     continue
                 factor = factores[posicion]
                 minimo_terminal = minimo * factor
-                if maximo is None:
+                if minimo == maximo:
+                    if minimo_terminal.denominator == 1:
+                        deducidos.append(
+                            {
+                                "etiqueta": etiqueta,
+                                "sku": sku,
+                                "unidad": unidad,
+                                "cantidad": _entero_del_corte(minimo_terminal),
+                            }
+                        )
+                    continue
+                bajo_entero, alto_entero = rangos_enteros[posicion]
+                bajo_entero = max(bajo_entero, _techo_fraccion(minimo))
+                if maximo is not None:
+                    techo_racional = _piso_fraccion(maximo)
+                    alto_entero = (
+                        techo_racional
+                        if alto_entero is None
+                        else min(int(alto_entero), techo_racional)
+                    )
+                if alto_entero is not None and bajo_entero > int(alto_entero):
+                    continue
+                estrecho = bajo_entero > _techo_fraccion(minimo) or (
+                    maximo is None
+                ) or (
+                    alto_entero is not None
+                    and maximo is not None
+                    and int(alto_entero) < _piso_fraccion(maximo)
+                )
+                if alto_entero is not None and int(alto_entero) == bajo_entero:
+                    deducidos.append(
+                        {
+                            "etiqueta": etiqueta,
+                            "sku": sku,
+                            "unidad": unidad,
+                            "cantidad": bajo_entero * factor,
+                            "motivo": "deduccion_diofantica",
+                        }
+                    )
+                    continue
+                minimo_terminal = Fraction(bajo_entero * factor)
+                maximo_terminal = (
+                    None if alto_entero is None else Fraction(int(alto_entero) * factor)
+                )
+                if maximo is None and maximo_terminal is None:
                     no_acotadas.append(
                         {
                             "vertices": list(vertices),
@@ -1589,15 +2357,18 @@ def _analisis_cortes_red(
                         }
                     )
                     continue
-                maximo_terminal = maximo * factor
-                if minimo_terminal == maximo_terminal:
-                    if minimo_terminal.denominator == 1:
-                        deducidos.append(
+                if maximo_terminal is None:
+                    continue
+                if estrecho:
+                    if maximo_terminal > minimo_terminal:
+                        intervalos.append(
                             {
+                                "vertices": list(vertices),
                                 "etiqueta": etiqueta,
                                 "sku": sku,
                                 "unidad": unidad,
-                                "cantidad": _entero_del_corte(minimo_terminal),
+                                "minimo": _texto_cota(minimo_terminal),
+                                "maximo": _texto_cota(maximo_terminal),
                             }
                         )
                     continue
@@ -1672,6 +2443,16 @@ def _analisis_cortes_red(
             str(testigo["motivo"]),
         )
     )
+    testigos_gomory.sort(
+        key=lambda testigo: (
+            tuple(testigo["vertices"]),
+            str(testigo["sku"]),
+            str(testigo["unidad"]),
+            str(testigo["motivo"]),
+            str(testigo["variable"]),
+            int(testigo["modulo"]),
+        )
+    )
     return (
         cortes,
         obstrucciones,
@@ -1681,6 +2462,7 @@ def _analisis_cortes_red(
         integridad,
         capacidad,
         testigos,
+        testigos_gomory,
     )
 
 
@@ -2124,16 +2906,22 @@ def verificar_red(
             raise ValueError("las capacidades del caudal no son una lista")
         if "capacidades" in flujo_tipado and not capacidades_declaradas:
             raise ValueError("el caudal tipado publica una tabla de capacidades vacia")
-        capacidades_map: Dict[Tuple[str, str, str], int] = {}
+        capacidades_map: Dict[Tuple[str, str, str], Tuple[int, object]] = {}
         orden_capacidades = []
         for capacidad in capacidades_declaradas:
-            if not isinstance(capacidad, dict) or set(capacidad) != {
+            if not isinstance(capacidad, dict):
+                raise ValueError("la capacidad de arista no es un objeto")
+            permitidas = {
                 "etiqueta",
                 "sku",
                 "unidad",
                 "capacidad_maxima",
-            }:
-                raise ValueError("la capacidad de arista no declara solo sus campos")
+                "capacidad_minima",
+            }
+            if not {"etiqueta", "sku", "unidad", "capacidad_maxima"} <= set(capacidad):
+                raise ValueError("la capacidad de arista no declara sus campos")
+            if not set(capacidad) <= permitidas:
+                raise ValueError("la capacidad de arista declara campos de mas")
             etiqueta = capacidad["etiqueta"]
             sku = capacidad["sku"]
             unidad = capacidad["unidad"]
@@ -2145,15 +2933,25 @@ def verificar_red(
             if unidad != unidad.lower():
                 raise ValueError("la unidad de la capacidad no esta en minusculas")
             techo = capacidad["capacidad_maxima"]
-            if isinstance(techo, bool) or not isinstance(techo, int) or techo <= 0:
-                raise ValueError("la capacidad no es un entero positivo")
+            if techo is not None:
+                if isinstance(techo, bool) or not isinstance(techo, int) or techo <= 0:
+                    raise ValueError("la capacidad no es un entero positivo")
+            piso = capacidad.get("capacidad_minima", 0)
+            if isinstance(piso, bool) or not isinstance(piso, int) or piso < 0:
+                raise ValueError("el piso de capacidad no es un entero no negativo")
+            if techo is None and piso == 0:
+                raise ValueError("la capacidad no declara ni piso ni techo")
+            if techo is not None and piso > techo:
+                raise ValueError("el piso de capacidad supera el techo")
             if etiqueta not in etiquetas_red:
                 raise ValueError("la capacidad nombra un borde que la red no tiene")
             clave = (etiqueta, sku, unidad)
             if clave in capacidades_map:
                 raise ValueError("el caudal tipado declara dos capacidades para un borde")
-            capacidades_map[clave] = techo
-            orden_capacidades.append((etiqueta, sku, unidad, techo))
+            capacidades_map[clave] = (piso, techo)
+            orden_capacidades.append(
+                (etiqueta, sku, unidad, -1 if techo is None else techo, piso)
+            )
         if orden_capacidades != sorted(orden_capacidades):
             raise ValueError("las capacidades no estan en orden canonico")
 
@@ -2172,6 +2970,7 @@ def verificar_red(
             integridad,
             capacidad,
             testigos,
+            testigos_gomory,
         ) = _analisis_cortes_red(
             indices, recomputadas, grafos, empaques_map, capacidades_map
         )
@@ -2184,6 +2983,7 @@ def verificar_red(
             ("obstrucciones_integridad", integridad),
             ("obstrucciones_capacidad", capacidad),
             ("testigos_farkas", testigos),
+            ("testigos_gomory", testigos_gomory),
         ):
             if recomputado:
                 if datos.get(clave) != recomputado:
@@ -2195,6 +2995,9 @@ def verificar_red(
                 raise ValueError(
                     "la red publica %s sin corte ciego que lo sostenga" % clave
                 )
+        for testigo in datos.get("testigos_gomory") or []:
+            if not _testigo_gomory_cierra(testigo):
+                raise ValueError("el testigo de gomory no cierra por enteros")
         if datos.get("incidencia") != _incidencia_red(
             indices, etiquetas_tipadas, deducidos
         ):
@@ -2210,6 +3013,7 @@ def verificar_red(
         or "obstrucciones_integridad" in datos
         or "obstrucciones_capacidad" in datos
         or "testigos_farkas" in datos
+        or "testigos_gomory" in datos
     ):
         raise ValueError("la red publica incidencia o cortes sin caudal tipado")
 
@@ -2353,15 +3157,15 @@ def verificar_red(
                 )
             )
         for deducido in datos.get("flujos_deducidos") or []:
-            lineas.append(
-                "flujo deducido | %s | %s | %s | cantidad %d"
-                % (
-                    deducido["etiqueta"],
-                    deducido["sku"],
-                    deducido["unidad"],
-                    deducido["cantidad"],
-                )
+            linea = "flujo deducido | %s | %s | %s | cantidad %d" % (
+                deducido["etiqueta"],
+                deducido["sku"],
+                deducido["unidad"],
+                deducido["cantidad"],
             )
+            if deducido.get("motivo"):
+                linea += " | %s" % deducido["motivo"]
+            lineas.append(linea)
         for intervalo in datos.get("intervalos_flujo_ciego") or []:
             lineas.append(
                 "intervalo de flujo ciego | %s | %s | %s | [%s, %s]"
@@ -2426,6 +3230,19 @@ def verificar_red(
                     testigo["sku"],
                     testigo["unidad"],
                     " ".join(str(valor) for valor in testigo["y"]),
+                )
+            )
+        for testigo in datos.get("testigos_gomory") or []:
+            lineas.append(
+                "testigo de gomory | %s | %s | %s | %s | variable %s | modulo %d | residuo %d"
+                % (
+                    testigo["motivo"],
+                    " ".join(testigo["vertices"]),
+                    testigo["sku"],
+                    testigo["unidad"],
+                    testigo["variable"] or "-",
+                    testigo["modulo"],
+                    testigo["residuo"],
                 )
             )
         if "pivotes_para_cerrar" in incidencia:

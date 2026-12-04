@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 489 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 519 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -456,6 +456,18 @@ corte no cabe, publica `obstrucciones_capacidad` con `capacidad_total` y un
 `exceso` entero. Cada infactibilidad viaja con un testigo de Farkas entero
 (`yᵀM + βᵀ ≥ 0`, `yᵀb + βᵀu < 0`) que el verificador autónomo comprueba por
 multiplicación de enteros, sin LP y sin importar `protocol`.
+
+**La caja también puede estar vacía.** El anillo 12 añade un
+`capacidad_minima` por arista (`l_e ≤ x_e ≤ u_e`) y contrae cada banda racional
+a sus extremos enteros. `12x₁ + 10x₂ = 24` con `u = (1, 2)` pasa la LP y el
+semigrupo sin cotas —`24 = 2 · 12`— pero no tiene solución entera dentro de la
+caja: se publica `mochila_acotada_infactible` con sus `cotas` y la frontera
+rompe; `= 32` sí se cierra con `(1, 2)`. `3x₁ + 2x₂ = 7` tiene banda racional
+`x₁ ∈ [0, 7/3]`, pero la paridad fuerza `(1, 2)` y ambos se deducen con
+`motivo = "deduccion_diofantica"`. Cada obstrucción lleva un testigo de
+Chvátal-Gomory (coeficientes, término, módulo, residuo y variable aislada) que
+el verificador cierra por gcd, inverso modular y banda implicada, con
+aritmética entera y sin LP.
 
 ### El tercer vértice: quién emitió estos bytes
 

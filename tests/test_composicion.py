@@ -41,6 +41,7 @@ import hashlib as _hashlib
 import importlib.util as _importlib_util
 import io as _io
 import json as _json
+import math as _math
 import os as _os
 import subprocess as _subprocess
 import sys as _sys
@@ -4917,4 +4918,421 @@ class TestRedAnillo11(_unittest.TestCase):
         self.assertFalse(red.conservado)
         _sys.stderr.write(
             "MEDICION | P-138j | 4x1 + 6x2 = 13, techos 1 | exceso 1 exacto\n"
+        )
+
+
+class TestRedAnillo12(_unittest.TestCase):
+    """P-139 — la mochila acotada, la contraccion entera y Gomory.
+
+    QUE MIDE. Que un corte ciego no se cierre con «hay solucion racional» cuando
+    los techos por arista convierten el Frobenius en una mochila acotada sin
+    solucion: `12 x1 + 10 x2 = 24` con `u = (1, 2)` pasa la LP y el semigrupo
+    sin cotas, pero no tiene entero; `= 32` si (`1, 2`) y no se marca. Que la
+    proyeccion entera contraiga la banda racional (`3 x1 + 2 x2 = 7` fuerza
+    `(1, 2)`; `= 22` con piso `x1 >= 1` deja `x1` par entre 2 y 6) y que un
+    piso declarado participe del testigo de Farkas con `alpha >= 0`. Y que cada
+    obstruccion viaje con un testigo de Chvatal-Gomory comprobable por
+    aritmetica entera, sin LP, reempaquetado ni ramificacion.
+    """
+
+    _DIGESTO_ANILLO8 = (
+        "d194c70f89d4461d410d7da3eaf75ec373b9d3ae9da3c73a65a0eace5df510ab"
+    )
+    _DIGESTO_ANILLO10 = (
+        "fa3992cbf4e2e6a9a11b500dd8a185733286aec196285d0cfb8232d6bd105279"
+    )
+    _DIGESTO_ANILLO11 = (
+        "f34f53f9ee7305f95ff4795c1f47d48890b4bc9aaeab8d02ca9a2985b83e1c61"
+    )
+    _GENERADOR = _os.path.join(_RAIZ, "examples", "generar_dictamen_b2b.py")
+    _PLANTILLA = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        etapas,
+        partidas: Sequence[Tuple[str, str, str, int, int]],
+        empaques: Sequence[EmpaqueDeArista] = (),
+        capacidades: Sequence[CapacidadDeArista] = (),
+    ) -> "ReciboRed":
+        return componer_red_dag(
+            etapas,
+            flujo_tipado=FlujoTipado(
+                tuple(PartidaTipada(*partida) for partida in partidas),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+            ),
+        )
+
+    def _canonica(
+        self,
+        cantidad: int,
+        empaques: Sequence[EmpaqueDeArista],
+        capacidades: Sequence[CapacidadDeArista] = (),
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return self._red(
+            (v, z),
+            (
+                ("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            empaques,
+            capacidades,
+        )
+
+    def _empaques(self, primero: int = 12, segundo: int = 10):
+        return (
+            EmpaqueDeArista("A->V", "SKU-1", "pieza", primero),
+            EmpaqueDeArista("U->V", "SKU-1", "pieza", segundo),
+        )
+
+    def _techos(self, primero, segundo):
+        return (
+            CapacidadDeArista("A->V", "SKU-1", "pieza", primero),
+            CapacidadDeArista("U->V", "SKU-1", "pieza", segundo),
+        )
+
+    def _cargar(self, ruta: str, nombre: str):
+        especificacion = _importlib_util.spec_from_file_location(nombre, ruta)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def test_p139a_la_mochila_acotada_publica_sus_cotas_y_su_motivo(self) -> None:
+        red = self._canonica(24, self._empaques(), self._techos(1, 2))
+        # 12 x1 + 10 x2 = 24: la LP con techos (1, 2) es factible (x1 = 2/3,
+        # x2 = 8/5) y el semigrupo sin cotas contiene 24 (2 * 12), pero no hay
+        # entero dentro de la caja. La obstruccion nombra la mochila.
+        self.assertEqual(red.obstrucciones_positividad, ())
+        self.assertEqual(red.obstrucciones_capacidad, ())
+        self.assertEqual(len(red.obstrucciones_integridad), 1)
+        obstruccion = red.obstrucciones_integridad[0]
+        self.assertEqual(obstruccion.motivo, "mochila_acotada_infactible")
+        self.assertEqual(obstruccion.objetivo, 24)
+        self.assertEqual(obstruccion.cotas, (("A->V", 0, 1), ("U->V", 0, 2)))
+        self.assertEqual(obstruccion.empaques, (("A->V", 12), ("U->V", 10)))
+        self.assertEqual(obstruccion.residuos, ())
+        self.assertFalse(red.conservado)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["obstrucciones_integridad"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "granularidad": 1,
+                    "residuos": [],
+                    "delta_agregado": -24,
+                    "motivo": "mochila_acotada_infactible",
+                    "objetivo": 24,
+                    "empaques": [["A->V", 12], ["U->V", 10]],
+                    "cotas": [["A->V", 0, 1], ["U->V", 0, 2]],
+                }
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-139a | 12x1 + 10x2 = 24, techos 1 y 2 | rota\n"
+        )
+
+    def test_p139b_el_mismo_corte_con_treinta_y_dos_deduce_uno_y_dos(self) -> None:
+        red = self._canonica(32, self._empaques(), self._techos(1, 2))
+        # 32 = 12 * 1 + 10 * 2: la caja contiene exactamente un entero.
+        self.assertEqual(red.obstrucciones_integridad, ())
+        self.assertEqual(red.testigos_gomory, ())
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        self.assertEqual(
+            [(d.etiqueta, d.cantidad, d.motivo) for d in red.flujos_deducidos],
+            [("A->V", 12, ""), ("U->V", 20, "")],
+        )
+        datos = a_dict_red(red)
+        self.assertNotIn("obstrucciones_integridad", datos)
+        self.assertNotIn("testigos_gomory", datos)
+        _sys.stderr.write(
+            "MEDICION | P-139b | 12x1 + 10x2 = 32, techos 1 y 2 | intacta\n"
+        )
+
+    def test_p139c_tres_por_uno_mas_dos_por_dos_igual_a_siete_fuerza_uno_y_dos(
+        self,
+    ) -> None:
+        red = self._canonica(7, self._empaques(3, 2))
+        # La banda racional de x1 es [0, 7/3], pero 7 - 3 x1 debe ser par:
+        # x1 = 1 y x2 = 2. La deduccion no es la banda clasica del anillo 9.
+        self.assertEqual(red.obstrucciones_integridad, ())
+        self.assertEqual(red.intervalos_flujo_ciego, ())
+        self.assertTrue(red.conservado)
+        self.assertEqual(
+            [(d.etiqueta, d.cantidad, d.motivo) for d in red.flujos_deducidos],
+            [("A->V", 3, "deduccion_diofantica"), ("U->V", 4, "deduccion_diofantica")],
+        )
+        self.assertEqual(red.grados_libertad_no_medidos, 0)
+        self.assertEqual(red.pivotes_para_cerrar, ())
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["flujos_deducidos"],
+            [
+                {
+                    "etiqueta": "A->V",
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "cantidad": 3,
+                    "motivo": "deduccion_diofantica",
+                },
+                {
+                    "etiqueta": "U->V",
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "cantidad": 4,
+                    "motivo": "deduccion_diofantica",
+                },
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-139c | 3x1 + 2x2 = 7 | (1, 2), DOF 0 | intacta\n"
+        )
+
+    def test_p139d_la_banda_entera_contrae_la_banda_racional(self) -> None:
+        # 3 x1 + 2 x2 = 22 con x1 >= 1: la LP deja x1 en [1, 22/3], pero la
+        # paridad fuerza x1 par entre 2 y 6 (x2 entre 2 y 8).
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        red = self._red(
+            (v, z),
+            (
+                ("V->Z", "SKU-1", "pieza", 22, 22),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            self._empaques(3, 2),
+            (CapacidadDeArista("A->V", "SKU-1", "pieza", None, 1),),
+        )
+        self.assertEqual(
+            [
+                (intervalo.etiqueta, intervalo.minimo, intervalo.maximo)
+                for intervalo in red.intervalos_flujo_ciego
+            ],
+            [("A->V", 6, 18), ("U->V", 4, 16)],
+        )
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        _sys.stderr.write(
+            "MEDICION | P-139d | 3x1 + 2x2 = 22, x1 >= 1 | [6,18] y [4,16]\n"
+        )
+
+    def test_p139e_el_piso_declarado_entra_en_el_testigo_de_farkas(self) -> None:
+        # 3 x1 + 2 x2 = 4 con x1, x2 >= 1: el minimo es 5 y el corte es
+        # infactible. Con y = -1, alpha = (3, 2): yM - alpha = 0 y
+        # yb - alpha l = -4 - 5 = -9 < 0.
+        red = self._canonica(
+            4,
+            self._empaques(3, 2),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", None, 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", None, 1),
+            ),
+        )
+        self.assertEqual(len(red.obstrucciones_capacidad), 1)
+        self.assertEqual(len(red.testigos_farkas), 1)
+        testigo = red.testigos_farkas[0]
+        self.assertEqual(testigo.motivo, "capacidad")
+        self.assertEqual(testigo.y, (-1,))
+        self.assertEqual(testigo.beta, (0, 0))
+        self.assertEqual(testigo.alpha, (3, 2))
+        matriz = [[-3, -2]]
+        terminos = [-4]
+        inferiores = [1, 1]
+        for columna in range(2):
+            izquierda = sum(
+                testigo.y[fila] * matriz[fila][columna]
+                for fila in range(len(matriz))
+            ) + testigo.beta[columna] - testigo.alpha[columna]
+            self.assertGreaterEqual(izquierda, 0)
+        derecha = sum(
+            testigo.y[fila] * terminos[fila] for fila in range(len(terminos))
+        ) + sum(
+            testigo.beta[columna] * 1 for columna in range(2)
+        ) - sum(
+            testigo.alpha[columna] * inferiores[columna] for columna in range(2)
+        )
+        self.assertLess(derecha, 0)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["testigos_farkas"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "y": [-1],
+                    "motivo": "capacidad",
+                    "alpha": [3, 2],
+                }
+            ],
+        )
+        self.assertNotIn("beta", datos["testigos_farkas"][0])
+        _sys.stderr.write(
+            "MEDICION | P-139e | piso 1 y 1, y=-1, alpha=3,2 | rota\n"
+        )
+
+    def test_p139f_el_testigo_de_gomory_cierra_por_aritmetica_entera(self) -> None:
+        red = self._canonica(24, self._empaques(), self._techos(1, 2))
+        self.assertEqual(len(red.testigos_gomory), 1)
+        testigo = red.testigos_gomory[0]
+        self.assertEqual(
+            (testigo.motivo, testigo.variable, testigo.modulo, testigo.residuo),
+            ("mochila_acotada_infactible", "A->V", 5, 2),
+        )
+        coeficientes = testigo.coeficientes
+        termino = testigo.termino
+        # Aritmetica entera: gcd(12, 10) = 2 divide a -24; aislando A->V queda
+        # (-12 / 2) x1 = -12 (mod 5), es decir 4 x1 = 3 (mod 5), x1 = 2 (mod 5).
+        self.assertEqual((coeficientes, termino), ((-12, -10), -24))
+        divisor = 0
+        for coeficiente in coeficientes:
+            divisor = _math.gcd(divisor, abs(coeficiente))
+        self.assertEqual((divisor, termino % divisor), (2, 0))
+        modulo = 5
+        factor = ((-12 // 2) % modulo)
+        self.assertEqual(_math.gcd(factor, modulo), 1)
+        inverso = pow(factor, -1, modulo)
+        self.assertEqual((factor * testigo.residuo) % modulo, ((-24 // 2) % modulo))
+        self.assertEqual((inverso * ((-24 // 2) % modulo)) % modulo, 2)
+        # La banda implicada de A->V es [1, 1]: el residuo 2 no cabe.
+        self.assertEqual((testigo.inferiores, testigo.superiores), ((0, 0), (1, 2)))
+        self.assertGreater(1 + ((testigo.residuo - 1) % modulo), 1)
+        plantilla = self._cargar(self._PLANTILLA, "plantilla_gomory")
+        self.assertTrue(plantilla._testigo_gomory_cierra(a_dict_red(red)["testigos_gomory"][0]))
+        mutado = a_dict_red(red)["testigos_gomory"][0]
+        mutado["residuo"] = 3
+        self.assertFalse(plantilla._testigo_gomory_cierra(mutado))
+        _sys.stderr.write(
+            "MEDICION | P-139f | Gomory mod 5, residuo 2 | cierra\n"
+        )
+
+    def test_p139g_los_recibos_de_los_anillos_8_y_10_conservan_su_digesto(
+        self,
+    ) -> None:
+        for directorio, digesto in (
+            ("dictamen-red-tipado-b2b", self._DIGESTO_ANILLO8),
+            ("dictamen-red-b2b", self._DIGESTO_ANILLO10),
+        ):
+            ruta = _os.path.join(_RAIZ, "examples", directorio, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            self.assertEqual(datos["digest_red"], digesto)
+            for clave in (
+                "obstrucciones_integridad",
+                "obstrucciones_capacidad",
+                "testigos_farkas",
+                "testigos_gomory",
+            ):
+                self.assertNotIn(clave, datos)
+            if "flujo_tipado" in datos:
+                for clave in ("empaques", "capacidades"):
+                    self.assertNotIn(clave, datos["flujo_tipado"])
+            red = desde_dict_red(datos)
+            self.assertEqual(red.digest(), digesto)
+            self.assertEqual(red.testigos_gomory, ())
+        _sys.stderr.write(
+            "MEDICION | P-139g | anillos 8 y 10 | d194c70f y fa3992cb\n"
+        )
+
+    def test_p139h_un_recibo_del_anillo_11_conserva_cuerpo_y_digesto(self) -> None:
+        red = self._canonica(30, self._empaques(), self._techos(1, 1))
+        self.assertEqual(red.digest(), self._DIGESTO_ANILLO11)
+        self.assertEqual(red.testigos_gomory, ())
+        self.assertEqual(red.flujos_deducidos, ())
+        self.assertEqual(len(red.obstrucciones_capacidad), 1)
+        self.assertEqual(red.obstrucciones_capacidad[0].exceso, 1)
+        self.assertEqual(
+            [(t.motivo, t.y, t.beta, t.alpha) for t in red.testigos_farkas],
+            [("capacidad", (1,), (12, 10), (0, 0))],
+        )
+        datos = a_dict_red(red)
+        self.assertNotIn("testigos_gomory", datos)
+        self.assertNotIn("cotas", datos["obstrucciones_capacidad"][0])
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), self._DIGESTO_ANILLO11)
+        _sys.stderr.write(
+            "MEDICION | P-139h | anillo 11, techos 1 y 1 | f34f53f9\n"
+        )
+
+    def test_p139i_toda_cota_o_testigo_manipulado_levanta(self) -> None:
+        mochila = a_dict_red(self._canonica(24, self._empaques(), self._techos(1, 2)))
+        for seccion, campo, valor in (
+            ("obstrucciones_integridad", "cotas", [["A->V", 0, 0], ["U->V", 0, 2]]),
+            ("obstrucciones_integridad", "motivo", "frobenius_no_representable"),
+            ("testigos_gomory", "residuo", 3),
+            ("testigos_gomory", "modulo", 4),
+            ("testigos_gomory", "variable", ""),
+            ("testigos_gomory", "inferiores", [0, 1]),
+        ):
+            alterado = _json.loads(_json.dumps(mochila))
+            alterado[seccion][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        for campo, valor in (
+            ("capacidad_maxima", 0),
+            ("capacidad_minima", 3),
+            ("capacidad_minima", -1),
+        ):
+            alterado = _json.loads(_json.dumps(mochila))
+            alterado["flujo_tipado"]["capacidades"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-139i | cotas y testigos | 9 levantadas\n"
+        )
+
+    def test_p139j_el_verificador_autonomo_distingue_rota_de_intacta_y_mutada(
+        self,
+    ) -> None:
+        generador = self._cargar(self._GENERADOR, "generador_anillo12")
+        casos = (
+            (self._canonica(24, self._empaques(), self._techos(1, 2)), 1),
+            (self._canonica(32, self._empaques(), self._techos(1, 2)), 0),
+            (self._canonica(7, self._empaques(3, 2)), 0),
+        )
+        with _tempfile.TemporaryDirectory() as temporal:
+            for indice, (red, esperado) in enumerate(casos):
+                destino = _os.path.join(temporal, "paquete-%d" % indice)
+                generador.generar(a_dict_red(red), destino)
+                resultado = _subprocess.run(
+                    [_sys.executable, "-B", _os.path.join(destino, "verificar_recibo.py")],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(resultado.returncode, esperado, resultado.stdout + resultado.stderr)
+                self.assertIn("red |", resultado.stdout)
+            with _io.open(_os.path.join(destino, "verificar_recibo.py"), encoding="utf-8") as flujo:
+                fuente = flujo.read()
+            self.assertNotIn("import protocol", fuente)
+            self.assertNotIn("from protocol", fuente)
+            roto = _os.path.join(temporal, "paquete-0")
+            ruta = _os.path.join(roto, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                texto = flujo.read()
+            self.assertIn('"modulo": 5', texto)
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(texto.replace('"modulo": 5', '"modulo": 6', 1))
+            resultado = _subprocess.run(
+                [_sys.executable, "-B", _os.path.join(roto, "verificar_recibo.py")],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(resultado.returncode, 2, resultado.stdout + resultado.stderr)
+        _sys.stderr.write(
+            "MEDICION | P-139j | verificador RC 1, 0 y 2 | sin protocol\n"
         )
