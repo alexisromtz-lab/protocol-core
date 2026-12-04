@@ -67,6 +67,8 @@ from protocol.composicion import (  # noqa: E402
     CaudalDeRama,
     EstadoDeFrontera,
     FlujoDeRed,
+    FlujoTipado,
+    PartidaTipada,
     Recibo,
     Tramo,
     VeredictoDeComposicion,
@@ -2764,4 +2766,386 @@ class TestFlujoDeRed(_unittest.TestCase):
         self.assertEqual([rama.delta for rama in red.flujo.ramas], [5, -5])
         _sys.stderr.write(
             "MEDICION | P-133h | sustitucion | 65+35=100 | delta 0 | rota\n"
+        )
+
+
+class TestRedTipada(_unittest.TestCase):
+    """P-134 — el caudal por `(sku, unidad)`, la incidencia y la procedencia.
+
+    QUE MIDE. Que el anillo 6 no pueda cerrar un lote cambiando un SKU por otro:
+    `SKU-A: -5` y `SKU-B: +5` suman cero en el escalar y no se compensan en la
+    fibra. Mide tambien que dos unidades del mismo SKU sean una obstruccion y no
+    una conversion implicita, que `partial_1` tenga rango exacto sin `float`, que
+    `grados_libertad_no_medidos` cuente las sustituciones que el auditor todavia
+    no puede descartar, y que la procedencia por borde viaje dentro del digesto.
+    """
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _diamante(self):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("B", pagina, ("A1", "A2")),
+            self._etapa("C", pagina, ("A1", "A2")),
+            self._etapa("D", pagina, ("B", "C")),
+        )
+
+    def _partida(
+        self,
+        etiqueta: str,
+        sku: str,
+        unidad: str,
+        declarado: int,
+        entregado: int,
+        actor_declarante: str = "",
+        actor_receptor: str = "",
+    ) -> PartidaTipada:
+        return PartidaTipada(
+            etiqueta,
+            sku,
+            unidad,
+            declarado,
+            entregado,
+            actor_declarante,
+            actor_receptor,
+        )
+
+    def _tipado(self, partidas: Sequence[Tuple[str, str, str, int, int]]) -> FlujoTipado:
+        return FlujoTipado(
+            tuple(self._partida(*partida) for partida in partidas)
+        )
+
+    def _sustitucion(self, b, c, d) -> "ReciboRed":
+        return componer_red_dag(
+            (b, c, d),
+            flujo_tipado=self._tipado(
+                (
+                    ("B->D", "SKU-A", "pieza", 10, 5),
+                    ("B->D", "SKU-B", "pieza", 5, 10),
+                    ("C->D", "SKU-A", "pieza", 10, 10),
+                    ("C->D", "SKU-B", "pieza", 5, 5),
+                )
+            ),
+        )
+
+    def test_p134a_la_sustitucion_entre_skus_no_se_compensa(self) -> None:
+        _, b, c, d = self._diamante()
+        red = self._sustitucion(b, c, d)
+        self.assertEqual(red.cantidad_declarada, 30)
+        self.assertEqual(red.cantidad_entregada, 30)
+        self.assertEqual(red.delta_flujo, 0)
+        self.assertEqual(
+            red.delta_por_tipo,
+            (
+                ("SKU-A", "pieza", 20, 15, -5),
+                ("SKU-B", "pieza", 10, 15, 5),
+            ),
+        )
+        self.assertFalse(red.flujo_tipado.cierra)
+        self.assertFalse(red.cierra_flujo)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.sostiene)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        lineas = "\n".join(red.lineas())
+        self.assertIn("tipo | SKU-A | pieza | declarado 20 | entregado 15 | delta -5", lineas)
+        self.assertIn("tipo | SKU-B | pieza | declarado 10 | entregado 15 | delta +5", lineas)
+        _sys.stderr.write(
+            "MEDICION | P-134a | sustitucion entre skus | total 0 | A -5 | B +5 | rota\n"
+        )
+
+    def test_p134b_dos_unidades_del_mismo_sku_son_una_obstruccion(self) -> None:
+        with self.assertRaises(ContratoViolado) as unidad:
+            FlujoTipado(
+                (
+                    self._partida("B->D", "SKU-A", "pieza", 10, 10),
+                    self._partida("C->D", "SKU-A", "CAJA", 10, 10),
+                )
+            )
+        self.assertIn("unidades incompatibles", str(unidad.exception))
+        # La unidad se canoniza, pero no se convierte: `Caja` y `caja` son la
+        # misma unidad; `caja` y `pieza` no lo son.
+        una = FlujoTipado(
+            (
+                self._partida("B->D", "SKU-A", " Caja ", 10, 10),
+                self._partida("C->D", "SKU-A", "caja", 10, 10),
+            )
+        )
+        self.assertEqual(una.tipos, (("SKU-A", "caja"),))
+        _sys.stderr.write(
+            "MEDICION | P-134b | unidades | 1 obstruccion | 1 canonizacion\n"
+        )
+
+    def test_p134c_el_diamante_con_todos_los_bordes_medidos_no_tiene_grados_libres(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag(
+            (b, c, d),
+            flujo_tipado=self._tipado(
+                (
+                    ("A1->B", "SKU-A", "pieza", 10, 10),
+                    ("A2->B", "SKU-A", "pieza", 10, 10),
+                    ("A1->C", "SKU-A", "pieza", 10, 10),
+                    ("A2->C", "SKU-A", "pieza", 10, 10),
+                    ("B->D", "SKU-A", "pieza", 20, 20),
+                    ("C->D", "SKU-A", "pieza", 20, 20),
+                )
+            ),
+        )
+        self.assertEqual(red.grados_libertad_no_medidos, 0)
+        incidencia = red.incidencia
+        assert incidencia is not None
+        self.assertEqual(incidencia["sin_medir"], [])
+        self.assertEqual(incidencia["rango_sin_medir"], 0)
+        self.assertEqual(incidencia["nucleo"], 2)
+        self.assertEqual(incidencia["columnas"] - incidencia["rango"], 2)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        _sys.stderr.write(
+            "MEDICION | P-134c | diamante medido | bordes 6 | grados 0\n"
+        )
+
+    def test_p134d_el_borde_sin_medir_deja_un_grado_de_libertad(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag(
+            (b, c, d),
+            flujo_tipado=self._tipado(
+                (
+                    ("B->D", "SKU-A", "pieza", 20, 20),
+                    ("C->D", "SKU-A", "pieza", 20, 20),
+                )
+            ),
+        )
+        incidencia = red.incidencia
+        assert incidencia is not None
+        self.assertEqual(
+            incidencia["sin_medir"],
+            ["A1->B", "A1->C", "A2->B", "A2->C"],
+        )
+        self.assertEqual(incidencia["rango_sin_medir"], 3)
+        self.assertEqual(incidencia["grados_libertad_no_medidos"], 1)
+        self.assertEqual(red.grados_libertad_no_medidos, 1)
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        _sys.stderr.write(
+            "MEDICION | P-134d | borde sin medir | 4 sin medir | grados 1\n"
+        )
+
+    def test_p134e_la_procedencia_manipulada_no_revalida(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag(
+            (b, c, d),
+            flujo_tipado=FlujoTipado(
+                tuple(
+                    self._partida(
+                        etiqueta,
+                        sku,
+                        "pieza",
+                        declarado,
+                        entregado,
+                        "bodega",
+                        "canal",
+                    )
+                    for etiqueta, sku, declarado, entregado in (
+                        ("B->D", "SKU-A", 20, 20),
+                        ("C->D", "SKU-B", 20, 20),
+                    )
+                )
+            ),
+        )
+        datos = _json.loads(_json.dumps(a_dict_red(red)))
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        mutaciones: List[Dict[str, object]] = []
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["flujo_tipado"]["partidas"][0]["actor_declarante"] = "otro"
+        mutaciones.append(mutado)
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["flujo_tipado"]["partidas"][0]["actor_receptor"] = ""
+        mutaciones.append(mutado)
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["flujo_tipado"]["por_tipo"][0]["delta_flujo"] = 1
+        mutaciones.append(mutado)
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["incidencia"]["matriz"][0][0] = 1
+        mutaciones.append(mutado)
+        for mutado in mutaciones:
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(mutado)
+        _sys.stderr.write(
+            "MEDICION | P-134e | procedencia manipulada | 4 mutaciones | 4 levantadas\n"
+        )
+
+    def test_p134f_el_orden_y_la_canonizacion_no_cambian_el_digest(self) -> None:
+        _, b, c, d = self._diamante()
+        directo = componer_red_dag(
+            (b, c, d),
+            flujo_tipado=self._tipado(
+                (
+                    ("B->D", "SKU-A", "Pieza", 20, 20),
+                    ("C->D", "SKU-B", " PIEZA ", 20, 20),
+                )
+            ),
+        )
+        inverso = componer_red_dag(
+            (b, c, d),
+            flujo_tipado=self._tipado(
+                (
+                    ("C->D", "SKU-B", "pieza", 20, 20),
+                    ("B->D", "SKU-A", "pieza", 20, 20),
+                )
+            ),
+        )
+        self.assertEqual(directo.digest(), inverso.digest())
+        self.assertEqual(a_dict_red(directo), a_dict_red(inverso))
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                (
+                    self._partida("B->D", "SKU-A", "pieza", 20, 20),
+                    self._partida("B->D", "SKU-A", "pieza", 20, 20),
+                )
+            )
+        _sys.stderr.write(
+            "MEDICION | P-134f | orden y canonizacion | 2 ordenes | 1 digest\n"
+        )
+
+    def test_p134g_el_caudal_tipado_cubre_el_final_y_no_nombra_bordes_ajenos(self) -> None:
+        _, b, c, d = self._diamante()
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag(
+                (b, c, d),
+                flujo_tipado=self._tipado((("B->D", "SKU-A", "pieza", 20, 20),)),
+            )
+        for etiqueta in ("E->D", "A1->D"):
+            with self.assertRaises(ContratoViolado):
+                componer_red_dag(
+                    (b, c, d),
+                    flujo_tipado=self._tipado(
+                        (
+                            ("B->D", "SKU-A", "pieza", 20, 20),
+                            ("C->D", "SKU-A", "pieza", 20, 20),
+                            (etiqueta, "SKU-A", "pieza", 1, 1),
+                        )
+                    ),
+                )
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag(
+                (b, c, d),
+                flujo=FlujoDeRed(
+                    (
+                        CaudalDeRama("B->D", 20, 20),
+                        CaudalDeRama("C->D", 20, 20),
+                    )
+                ),
+                flujo_tipado=self._tipado(
+                    (
+                        ("B->D", "SKU-A", "pieza", 20, 20),
+                        ("C->D", "SKU-A", "pieza", 20, 20),
+                    )
+                ),
+            )
+        _sys.stderr.write(
+            "MEDICION | P-134g | cobertura tipada | 4 levantadas\n"
+        )
+
+    def test_p134h_los_anillos_5_y_6_conservan_su_forma(self) -> None:
+        _, b, c, d = self._diamante()
+        sin_caudal = a_dict_red(componer_red_dag((b, c, d)))
+        self.assertNotIn("flujo", sin_caudal)
+        self.assertNotIn("flujo_tipado", sin_caudal)
+        self.assertNotIn("incidencia", sin_caudal)
+        self.assertIsNone(componer_red_dag((b, c, d)).grados_libertad_no_medidos)
+        escalar = a_dict_red(
+            componer_red_dag(
+                (b, c, d),
+                flujo=FlujoDeRed(
+                    (
+                        CaudalDeRama("B->D", 20, 20),
+                        CaudalDeRama("C->D", 20, 20),
+                    )
+                ),
+            )
+        )
+        self.assertIn("flujo", escalar)
+        self.assertNotIn("flujo_tipado", escalar)
+        self.assertNotIn("incidencia", escalar)
+        tipado = a_dict_red(
+            componer_red_dag(
+                (b, c, d),
+                flujo_tipado=self._tipado(
+                    (
+                        ("B->D", "SKU-A", "pieza", 20, 20),
+                        ("C->D", "SKU-A", "pieza", 20, 20),
+                    )
+                ),
+            )
+        )
+        self.assertNotIn("flujo", tipado)
+        self.assertIn("flujo_tipado", tipado)
+        self.assertIn("incidencia", tipado)
+        _sys.stderr.write(
+            "MEDICION | P-134h | compatibilidad | anillo 5/6/7 | 3 formas\n"
+        )
+
+    def test_p134i_la_matriz_de_incidencia_es_un_borde_exacto(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag(
+            (b, c, d),
+            flujo_tipado=self._tipado(
+                (
+                    ("B->D", "SKU-A", "pieza", 20, 20),
+                    ("C->D", "SKU-A", "pieza", 20, 20),
+                )
+            ),
+        )
+        incidencia = red.incidencia
+        assert incidencia is not None
+        matriz = incidencia["matriz"]
+        assert isinstance(matriz, list)
+        self.assertEqual(len(matriz), incidencia["filas"])
+        self.assertEqual(incidencia["filas"], len(incidencia["vertices"]))
+        self.assertEqual(incidencia["columnas"], len(incidencia["bordes"]))
+        self.assertEqual(incidencia["vertices"], sorted(incidencia["vertices"]))
+        self.assertEqual(
+            [borde["etiqueta"] for borde in incidencia["bordes"]],
+            sorted(borde["etiqueta"] for borde in incidencia["bordes"]),
+        )
+        for columna in range(incidencia["columnas"]):
+            valores = [fila[columna] for fila in matriz]  # type: ignore[index]
+            self.assertEqual(sum(valores), 0)
+            self.assertEqual(valores.count(-1), 1)
+            self.assertEqual(valores.count(1), 1)
+            self.assertTrue(set(valores) <= {-1, 0, 1})
+        self.assertEqual(
+            incidencia["rango"] + incidencia["nucleo"], incidencia["columnas"]
+        )
+        self.assertEqual(
+            incidencia["rango_sin_medir"] + incidencia["grados_libertad_no_medidos"],
+            len(incidencia["sin_medir"]),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-134i | incidencia | columnas 6 | rango 4 | nucleo 2\n"
+        )
+
+    def test_p134j_el_dictamen_tipado_revalida_y_nombra_la_fibra_rota(self) -> None:
+        _, b, c, d = self._diamante()
+        red = self._sustitucion(b, c, d)
+        datos = a_dict_red(red)
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), red.digest())
+        self.assertIs(datos["veredicto"], "frontera_rota")
+        self.assertFalse(datos["conservado"])
+        self.assertFalse(datos["flujo_tipado"]["cierra"])
+        self.assertEqual(
+            [
+                (tipo["sku"], tipo["delta_flujo"])
+                for tipo in datos["flujo_tipado"]["por_tipo"]
+            ],
+            [("SKU-A", -5), ("SKU-B", 5)],
+        )
+        lineas = "\n".join(vuelta.lineas())
+        self.assertIn("flujo tipado |", lineas)
+        self.assertIn("incidencia |", lineas)
+        _sys.stderr.write(
+            "MEDICION | P-134j | dictamen tipado | A -5 | B +5 | frontera_rota\n"
         )

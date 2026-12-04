@@ -675,6 +675,56 @@ inventa una medición que nadie hizo. `a_dict_red` publica el bloque;
 entero coincida, de modo que mover una cantidad a mano no pasa la puerta de
 atrás.
 
+### La fibra: el tipo de la cantidad y la procedencia del borde
+
+El caudal escalar responde «cuánto», no «qué». Un total de `100` puede
+esconder cinco piezas de `SKU-A` que salieron y cinco de `SKU-B` que entraron:
+la aritmética cuadra y el lote no. El anillo 7 cambia la unidad de cuenta y
+publica el caudal como una lista de partidas
+`PartidaTipada(etiqueta, sku, unidad, cantidad_declarada, cantidad_entregada,
+actor_declarante, actor_receptor)`. La fibra `(sku, unidad)` es el sumando; el
+agregado se publica, pero **no decide**. `FlujoTipado.cierra` exige que cada
+partida cierre, de modo que `SKU-A: -5` y `SKU-B: +5` dejan el veredicto en
+`frontera_rota` aunque `delta_flujo` valga cero (P-134a).
+
+**La unidad no se convierte por decreto.** `FlujoTipado` normaliza la unidad a
+minúsculas y sin espacios —`Caja` y `caja` son la misma fibra— y rechaza con
+`ContratoViolado` que un mismo SKU aparezca con dos unidades distintas.
+Convertir `caja` en `pieza` exigiría una tasa declarada y una operación que
+este anillo no finge; la mezcla es una obstrucción, no un promedio (P-134b).
+Las partidas se ordenan por `(etiqueta, sku, unidad)` y no pueden repetir la
+misma terna; el digest no depende del orden en que se escribieron (P-134f).
+
+**La incidencia ∂₁ vuelve visible el hueco.** De los bordes de la red se arma
+la matriz entera `B ∈ {-1,0,1}^{|V|×|E|}`: `-1` en el origen y `+1` en el
+destino de cada borde. Su rango se calcula por eliminación de Bareiss con
+divisiones exactas y sin un solo `float`; `nucleo = |E| − rango` cuenta las
+circulaciones independientes del grafo. Restringida a los bordes que ninguna
+partida mide, la nulidad de esa submatriz es
+`grados_libertad_no_medidos`: el número de sustituciones que el auditor todavía
+no puede descartar. Un diamante con todos los bordes medidos publica `0`
+(P-134c); el mismo diamante con las cuatro raíces sin pesar publica `1`
+(P-134d). La matriz publicada se recalcula y se compara entera: `desde_dict_red`
+y el verificador autónomo no aceptan una incidencia movida a mano (P-134e,
+P-134i).
+
+**La procedencia viaja, pero no se autentica.** `actor_declarante` y
+`actor_receptor` son cadenas opcionales de la partida; no entran en la
+aritmética, entran en el digest. Una mutación de un carácter en cualquiera de
+las dos no revalida (P-134e). Que el nombre esté en el documento no prueba que
+ese actor exista ni que haya medido: la procedencia es una declaración
+atribuible al emisor, no una firma del receptor.
+
+**La forma vieja no se rompe.** `ReciboRed` rechaza declarar a la vez `flujo`
+escalar y `flujo_tipado`; un recibo sin caudal sigue sin publicar la clave, y
+un recibo con caudal escalar sigue publicando exactamente la forma del anillo
+6 (P-134h). El CSV acepta las columnas opcionales `unidad`,
+`actor_declarante` y `actor_receptor`: con `unidad` emite `flujo_tipado`; sin
+ella, el `flujo` escalar del anillo 6 byte a byte. El verificador emitido
+rehace la matriz, el rango y la nulidad sin importar `protocol`, y conserva los
+tres códigos: `RC 0` conserva, `RC 1` es válido y una fibra o una unidad no
+cierra, `RC 2` es un documento que no se sigue de sus filas.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -739,6 +789,16 @@ atrás.
    cierra puede ser una mentira coherente. La red publica el delta por borde
    para que el tercero vea de dónde sale el cero, no para convertirlo en una
    medición física.
+11. **La fibra no convierte unidades ni autentica la procedencia.** El anillo 7
+   separa la cantidad por `(sku, unidad)` y rechaza dos unidades del mismo SKU,
+   pero no aplica una tasa de conversión ni comprueba que la unidad declarada
+   sea la que se pesó. `actor_declarante` y `actor_receptor` son texto dentro
+   del digest, no identidades firmadas: un tercero puede releer que el documento
+   dice «bodega», no que bodega midiera. La incidencia publica
+   `grados_libertad_no_medidos`, y ese número es exacto, pero cuenta las
+   sustituciones que el auditor **no puede descartar**; no reconstruye los
+   valores de los bordes que nadie midió. Una red tipada puede ser internamente
+   coherente y falsa.
 
 ## 8. Falsadores
 
@@ -855,3 +915,13 @@ atrás.
 | un caudal manipulado no vuelve a entrar por la puerta de atrás | P-133f |
 | un caudal que no cubre los bordes activos levanta | P-133g |
 | sustituir el reparto con el mismo total no es conservación | P-133h |
+| la sustitución entre SKUs no se compensa: `−5` y `+5` por fibra | P-134a |
+| dos unidades del mismo SKU son una obstrucción, no una conversión | P-134b |
+| el diamante medido publica `grados_libertad_no_medidos = 0` | P-134c |
+| el borde sin medir deja un grado de libertad | P-134d |
+| la procedencia manipulada no revalida | P-134e |
+| el orden y la canonización no cambian el digest | P-134f |
+| el caudal tipado cubre el final y no nombra bordes ajenos | P-134g |
+| los anillos 5 y 6 conservan su forma | P-134h |
+| la matriz de incidencia es un borde exacto | P-134i |
+| el dictamen tipado revalida y nombra la fibra rota | P-134j |

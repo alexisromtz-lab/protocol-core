@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 459 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 469 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -360,6 +360,39 @@ caudal y `digest_red`, y distingue `RC 0` (conserva), `RC 1` (válido y no
 conserva) y `RC 2` (un byte no se sigue de sus fuentes). `--self-test` barre
 cada byte significativo del recibo y de la procedencia: una sola mutación que
 escape es un fallo.
+
+### El tipo: la cantidad no se compensa entre fibras
+
+La red ya pesa el borde final, pero un escalar `100 = 100` puede esconder una
+sustitución: cinco piezas de `SKU-A` que salen y cinco de `SKU-B` que entran
+suman cero y no son el mismo lote. El anillo 7 cambia la unidad de cuenta: el
+caudal se publica por partida `(sku, unidad)` y cada fibra lleva su propio
+`delta_flujo`. `FlujoTipado` exige que **cada partida** cierre para declarar
+`cierra`; el total agregado se publica, pero no decide. Dos unidades distintas
+para el mismo SKU —`caja` y `pieza`— son una obstrucción `ContratoViolado`, no
+una conversión implícita; `Caja` y `caja` se canonizan a la misma fibra.
+
+**La incidencia ∂₁ también se publica.** De los bordes de la red se arma la
+matriz entera `B ∈ {-1,0,1}^{|V|×|E|}` (`-1` origen, `+1` destino) y su rango
+se calcula por eliminación de Bareiss, sin un solo `float`. `nucleo = |E| −
+rango` cuenta las circulaciones del grafo; restringida a los bordes sin medir,
+su nulidad es `grados_libertad_no_medidos`, el número de sustituciones que el
+auditor todavía no puede descartar. Un diamante con todos los bordes medidos
+publica `0`; el mismo diamante con las cuatro raíces sin pesar publica `1`.
+
+**La procedencia viaja por borde.** Cada partida puede declarar
+`actor_declarante` y `actor_receptor`; no son aritmética, pero entran en el
+digest y una mutación de un carácter refuta. El CSV acepta las columnas
+opcionales `unidad` y los dos actores: con `unidad` emite `flujo_tipado`; sin
+ella conserva byte a byte el `flujo` escalar del anillo 6. El verificador
+autónomo rehace la matriz, el rango y la nulidad sin importar `protocol`, y
+distingue `RC 0` (conserva), `RC 1` (válido y una fibra no cierra) y `RC 2`
+(documento manipulado).
+
+```
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --salida-dir examples/dictamen-red-tipado-b2b   # el caudal por (sku, unidad), ∂₁ y procedencia
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 6 comprobaciones también sobre el caudal tipado
+```
 
 ### El tercer vértice: quién emitió estos bytes
 

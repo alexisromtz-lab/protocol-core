@@ -1,0 +1,177 @@
+{
+  "esquema": "procedencia-red-b2b/1",
+  "etapas": [
+    {
+      "nodo": "bodega",
+      "ramas": [
+        {
+          "digesto": "12d4c89c8643b41feae6ae9567637cd0271261fdd789112e864f5eb977f09cf2",
+          "etiqueta": "proveedor-norte->bodega",
+          "recibo": {
+            "criticos": 0,
+            "destino": "bodega",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "12d4c89c8643b41feae6ae9567637cd0271261fdd789112e864f5eb977f09cf2"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "proveedor-norte",
+            "pagina_destino": [
+              {
+                "digest": "c4334342de3708c7747182f4c23452fb195bcfa4844403fa29ff214b89b6b68a",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "bf7867a9fbeb57cb2cc6b0654c078c66bcd703a8f24357e72586a3ff98fa60e7",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "2b09000e50e3ec2595571240c67cde9804cd1b4cf7e700f24f758d704768fcff",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              }
+            ]
+          }
+        },
+        {
+          "digesto": "04a3d2b550560268f3ef6f2c74b45fcc921e1c20d589dfe1d1664dd8882bf8ca",
+          "etiqueta": "proveedor-sur->bodega",
+          "recibo": {
+            "criticos": 0,
+            "destino": "bodega",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "04a3d2b550560268f3ef6f2c74b45fcc921e1c20d589dfe1d1664dd8882bf8ca"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "proveedor-sur",
+            "pagina_destino": [
+              {
+                "digest": "c4334342de3708c7747182f4c23452fb195bcfa4844403fa29ff214b89b6b68a",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "bf7867a9fbeb57cb2cc6b0654c078c66bcd703a8f24357e72586a3ff98fa60e7",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "2b09000e50e3ec2595571240c67cde9804cd1b4cf7e700f24f758d704768fcff",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              }
+            ]
+          }
+        }
+      ],
+      "salida": null
+    },
+    {
+      "nodo": "canal",
+      "ramas": [
+        {
+          "digesto": "3d856e2ff25f9ba7b3e9097e125b8fa789e6fa25f25d0f90798f59467ae434b8",
+          "etiqueta": "bodega->canal",
+          "recibo": {
+            "criticos": 0,
+            "destino": "canal",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "3d856e2ff25f9ba7b3e9097e125b8fa789e6fa25f25d0f90798f59467ae434b8"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "bodega",
+            "pagina_destino": [
+              {
+                "digest": "c4334342de3708c7747182f4c23452fb195bcfa4844403fa29ff214b89b6b68a",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "bf7867a9fbeb57cb2cc6b0654c078c66bcd703a8f24357e72586a3ff98fa60e7",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "2b09000e50e3ec2595571240c67cde9804cd1b4cf7e700f24f758d704768fcff",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              }
+            ]
+          }
+        },
+        {
+          "digesto": "8d4c983fe399b9539ee2aaf37c5e96d899110a8e1bfbda9b6eeeda4377b16335",
+          "etiqueta": "proveedor-este->canal",
+          "recibo": {
+            "criticos": 0,
+            "destino": "canal",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "8d4c983fe399b9539ee2aaf37c5e96d899110a8e1bfbda9b6eeeda4377b16335"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "proveedor-este",
+            "pagina_destino": [
+              {
+                "digest": "c4334342de3708c7747182f4c23452fb195bcfa4844403fa29ff214b89b6b68a",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "bf7867a9fbeb57cb2cc6b0654c078c66bcd703a8f24357e72586a3ff98fa60e7",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "2b09000e50e3ec2595571240c67cde9804cd1b4cf7e700f24f758d704768fcff",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              }
+            ]
+          }
+        }
+      ],
+      "salida": {
+        "digesto": "110a57eb1c266ccaa9affd64eb8535df1e340ee3670434137b6072150f63915e",
+        "etiqueta": "salida:canal->cliente",
+        "recibo": {
+          "criticos": 0,
+          "destino": "cliente",
+          "digesto": {
+            "algoritmo": "sha256",
+            "sha256": "110a57eb1c266ccaa9affd64eb8535df1e340ee3670434137b6072150f63915e"
+          },
+          "esquema": "recibo-externo/1",
+          "no_medidos": 0,
+          "origen": "canal",
+          "pagina_origen": [
+            {
+              "digest": "c4334342de3708c7747182f4c23452fb195bcfa4844403fa29ff214b89b6b68a",
+              "motivo": "",
+              "ruta": "sku-001.tsv"
+            },
+            {
+              "digest": "bf7867a9fbeb57cb2cc6b0654c078c66bcd703a8f24357e72586a3ff98fa60e7",
+              "motivo": "",
+              "ruta": "sku-002.tsv"
+            },
+            {
+              "digest": "2b09000e50e3ec2595571240c67cde9804cd1b4cf7e700f24f758d704768fcff",
+              "motivo": "",
+              "ruta": "sku-003.tsv"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "fuente": "examples/generar_dictamen_b2b.py"
+}

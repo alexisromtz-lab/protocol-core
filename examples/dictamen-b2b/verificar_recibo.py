@@ -506,6 +506,108 @@ def _digesto_origen(recibo: Dict[str, object]) -> str:
     return str(tramos[0].get("digest_origen", ""))
 
 
+def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
+    """Rango entero por eliminacion fraccionaria, sin `float` y sin red."""
+
+    if not matriz:
+        return 0
+    filas = [list(fila) for fila in matriz]
+    columnas = len(filas[0])
+    if any(len(fila) != columnas for fila in filas):
+        raise ValueError("la matriz de incidencia no es rectangular")
+    for fila in filas:
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ValueError("la matriz de incidencia no es entera")
+    fila_pivote = 0
+    columna = 0
+    pivote_previo = 1
+    while fila_pivote < len(filas) and columna < columnas:
+        elegida = None
+        for candidata in range(fila_pivote, len(filas)):
+            if filas[candidata][columna] != 0:
+                elegida = candidata
+                break
+        if elegida is None:
+            columna += 1
+            continue
+        if elegida != fila_pivote:
+            filas[fila_pivote], filas[elegida] = filas[elegida], filas[fila_pivote]
+        pivote = filas[fila_pivote][columna]
+        for i in range(fila_pivote + 1, len(filas)):
+            for j in range(columna + 1, columnas):
+                numerador = filas[i][j] * pivote - filas[i][columna] * filas[fila_pivote][j]
+                if numerador % pivote_previo != 0:
+                    raise ValueError("la eliminacion entera no fue exacta")
+                filas[i][j] = numerador // pivote_previo
+            filas[i][columna] = 0
+        pivote_previo = pivote
+        fila_pivote += 1
+        columna += 1
+    return fila_pivote
+
+
+def _aristas_de_red(
+    indices: Dict[str, Dict[str, object]]
+) -> Tuple[Tuple[str, str, str], ...]:
+    aristas: List[Tuple[str, str, str]] = []
+    for nombre, dag in indices.items():
+        for etiqueta, rama in zip(
+            _etiquetas_dag(dag.get("ramas") or []), dag.get("ramas") or []
+        ):
+            aristas.append((etiqueta, str(rama["recibo"]["origen"]), nombre))  # type: ignore[index]
+    return tuple(sorted(aristas))
+
+
+def _incidencia_red(
+    indices: Dict[str, Dict[str, object]], medidos: Sequence[str]
+) -> Dict[str, object]:
+    aristas = _aristas_de_red(indices)
+    vertices = tuple(
+        sorted({origen for _etiqueta, origen, _destino in aristas}
+               | {destino for _etiqueta, _origen, destino in aristas})
+    )
+    posicion = {nombre: indice for indice, nombre in enumerate(vertices)}
+    matriz = [[0 for _ in aristas] for _ in vertices]
+    for columna, (_etiqueta, origen, destino) in enumerate(aristas):
+        matriz[posicion[origen]][columna] = -1
+        matriz[posicion[destino]][columna] = 1
+    conjunto = set(medidos)
+    columnas_sin_medir = [
+        columna
+        for columna, (etiqueta, _origen, _destino) in enumerate(aristas)
+        if etiqueta not in conjunto
+    ]
+    submatriz = [
+        [fila[columna] for columna in columnas_sin_medir] for fila in matriz
+    ]
+    rango = _rango_bareiss(matriz)
+    rango_sin_medir = _rango_bareiss(submatriz)
+    return {
+        "vertices": list(vertices),
+        "bordes": [
+            {
+                "etiqueta": etiqueta,
+                "origen": origen,
+                "destino": destino,
+                "estado": "medido" if etiqueta in conjunto else "sin_medir",
+            }
+            for etiqueta, origen, destino in aristas
+        ],
+        "matriz": matriz,
+        "filas": len(vertices),
+        "columnas": len(aristas),
+        "rango": rango,
+        "nucleo": len(aristas) - rango,
+        "sin_medir": [
+            etiqueta for etiqueta, _origen, _destino in aristas
+            if etiqueta not in conjunto
+        ],
+        "rango_sin_medir": rango_sin_medir,
+        "grados_libertad_no_medidos": len(columnas_sin_medir) - rango_sin_medir,
+    }
+
+
 def verificar_red(
     datos: Dict[str, object], procedencia: Dict[str, object]
 ) -> Tuple[List[str], bool]:
@@ -706,7 +808,10 @@ def verificar_red(
         raise ValueError("las contradicciones publicadas no se siguen de las etapas")
 
     flujo = datos.get("flujo")
-    flujo_cierra = False
+    flujo_tipado = datos.get("flujo_tipado")
+    if flujo is not None and flujo_tipado is not None:
+        raise ValueError("la red declara caudal escalar y tipado a la vez")
+    flujo_cierra = flujo is None
     if flujo is not None:
         if not isinstance(flujo, dict):
             raise ValueError("el caudal de la red no es un objeto")
@@ -756,11 +861,126 @@ def verificar_red(
         if flujo.get("ramas") != recomputadas:
             raise ValueError("las ramas del caudal no son las declaradas")
 
+    tipado_cierra = flujo_tipado is None
+    if flujo_tipado is not None:
+        if not isinstance(flujo_tipado, dict):
+            raise ValueError("el caudal tipado no es un objeto")
+        if set(flujo_tipado) != {
+            "cantidad_declarada",
+            "cantidad_entregada",
+            "delta_flujo",
+            "cierra",
+            "partidas",
+            "por_tipo",
+        }:
+            raise ValueError("el caudal tipado no declara solo sus campos")
+        partidas = flujo_tipado.get("partidas")
+        if not isinstance(partidas, list) or not partidas:
+            raise ValueError("el caudal tipado no declara partidas")
+        claves: List[Tuple[str, str, str]] = []
+        unidades: Dict[str, str] = {}
+        recomputadas = []
+        acumulado: Dict[Tuple[str, str], List[int]] = {}
+        total_declarado = 0
+        total_entregado = 0
+        for partida in partidas:
+            if not isinstance(partida, dict) or set(partida) != {
+                "etiqueta",
+                "sku",
+                "unidad",
+                "cantidad_declarada",
+                "cantidad_entregada",
+                "delta",
+                "actor_declarante",
+                "actor_receptor",
+            }:
+                raise ValueError("la partida tipada no declara solo sus campos")
+            etiqueta = partida["etiqueta"]
+            sku = partida["sku"]
+            unidad = partida["unidad"]
+            for valor, nombre in ((etiqueta, "borde"), (sku, "sku"), (unidad, "unidad")):
+                if not isinstance(valor, str) or not valor.strip():
+                    raise ValueError("la partida tipada no nombra su %s" % nombre)
+            if etiqueta != etiqueta.strip() or sku != sku.strip() or unidad != unidad.strip():
+                raise ValueError("la partida tipada no esta canonizada")
+            if unidad != unidad.lower():
+                raise ValueError("la unidad de la partida no esta en minusculas")
+            for campo in ("actor_declarante", "actor_receptor"):
+                if not isinstance(partida[campo], str) or partida[campo] != partida[campo].strip():
+                    raise ValueError("la procedencia de la partida no es texto canonico")
+            declarado = _caudal(partida["cantidad_declarada"])
+            entregado = _caudal(partida["cantidad_entregada"])
+            if partida["delta"] != entregado - declarado:
+                raise ValueError("el delta de la partida %s no se sigue" % etiqueta)
+            clave = (etiqueta, sku, unidad)
+            if clave in claves:
+                raise ValueError("el caudal tipado repite la partida %s/%s" % (sku, unidad))
+            claves.append(clave)
+            previa = unidades.setdefault(sku, unidad)
+            if previa != unidad:
+                raise ValueError("el SKU %s mezcla unidades incompatibles" % sku)
+            montos = acumulado.setdefault((sku, unidad), [0, 0])
+            montos[0] += declarado
+            montos[1] += entregado
+            total_declarado += declarado
+            total_entregado += entregado
+            recomputadas.append(
+                {
+                    "etiqueta": etiqueta,
+                    "sku": sku,
+                    "unidad": unidad,
+                    "cantidad_declarada": declarado,
+                    "cantidad_entregada": entregado,
+                    "delta": entregado - declarado,
+                    "actor_declarante": partida["actor_declarante"],
+                    "actor_receptor": partida["actor_receptor"],
+                }
+            )
+        if claves != sorted(claves):
+            raise ValueError("las partidas tipadas no estan en orden canonico")
+        por_tipo = [
+            {
+                "sku": sku,
+                "unidad": unidad,
+                "cantidad_declarada": montos[0],
+                "cantidad_entregada": montos[1],
+                "delta_flujo": montos[1] - montos[0],
+                "cierra": montos[1] == montos[0],
+            }
+            for (sku, unidad), montos in sorted(acumulado.items())
+        ]
+        etiquetas_tipadas = sorted({partida["etiqueta"] for partida in recomputadas})
+        etiquetas_red = sorted({etiqueta for etiqueta, _o, _d in _aristas_de_red(indices)})
+        if any(etiqueta not in etiquetas_red for etiqueta in etiquetas_tipadas):
+            raise ValueError("el caudal tipado nombra bordes que la red no tiene")
+        activas = sorted(_etiquetas_dag(final.get("ramas") or []))
+        if any(etiqueta not in etiquetas_tipadas for etiqueta in activas):
+            raise ValueError("el caudal tipado no cubre los bordes del nodo final")
+        delta = total_entregado - total_declarado
+        tipado_cierra = all(partida["delta"] == 0 for partida in recomputadas)
+        if flujo_tipado.get("cantidad_declarada") != total_declarado:
+            raise ValueError("la cantidad tipada declarada no es la suma de sus partidas")
+        if flujo_tipado.get("cantidad_entregada") != total_entregado:
+            raise ValueError("la cantidad tipada entregada no es la suma de sus partidas")
+        if flujo_tipado.get("delta_flujo") != delta:
+            raise ValueError("el delta tipado no se sigue de sus partidas")
+        if flujo_tipado.get("cierra") is not tipado_cierra:
+            raise ValueError("la frontera tipada no se sigue de sus partidas")
+        if flujo_tipado.get("partidas") != recomputadas:
+            raise ValueError("las partidas tipadas no son las declaradas")
+        if flujo_tipado.get("por_tipo") != por_tipo:
+            raise ValueError("las fibras (sku, unidad) no se siguen de las partidas")
+        if datos.get("incidencia") != _incidencia_red(indices, etiquetas_tipadas):
+            raise ValueError("la matriz de incidencia no se sigue de las etapas")
+    elif "incidencia" in datos:
+        raise ValueError("la red publica incidencia sin caudal tipado")
+
     conservado = (
         not contradicciones
         and all(conservados.values())
         and all(frontera["estado"] == "cierra" for frontera in fronteras)
-        and (flujo is None or flujo_cierra)
+        and flujo_cierra
+        and tipado_cierra
     )
     if datos.get("conservado") is not conservado:
         raise ValueError("la invariante de la red no se sigue de sus etapas")
@@ -777,6 +997,8 @@ def verificar_red(
     if contradicciones and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if flujo is not None and not flujo_cierra and _posicion("frontera_rota") > _posicion(peor):
+        peor = "frontera_rota"
+    if flujo_tipado is not None and not tipado_cierra and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if datos.get("veredicto") != peor:
         raise ValueError("el veredicto de la red no se sigue de sus etapas y su caudal")
@@ -821,6 +1043,41 @@ def verificar_red(
                 flujo["cantidad_entregada"],
                 flujo["delta_flujo"],
                 "cierra" if flujo_cierra else "rota",
+            )
+        )
+    if flujo_tipado is not None:
+        lineas.append(
+            "flujo tipado | %d partidas | declarado %d | entregado %d | delta_flujo %d | %s"
+            % (
+                len(flujo_tipado["partidas"]),
+                flujo_tipado["cantidad_declarada"],
+                flujo_tipado["cantidad_entregada"],
+                flujo_tipado["delta_flujo"],
+                "cierra" if tipado_cierra else "rota",
+            )
+        )
+        for tipo in flujo_tipado["por_tipo"]:
+            lineas.append(
+                "tipo | %s | %s | declarado %d | entregado %d | delta %+d | %s"
+                % (
+                    tipo["sku"],
+                    tipo["unidad"],
+                    tipo["cantidad_declarada"],
+                    tipo["cantidad_entregada"],
+                    tipo["delta_flujo"],
+                    "cierra" if tipo["cierra"] else "rota",
+                )
+            )
+        incidencia = datos["incidencia"]
+        lineas.append(
+            "incidencia | %d vertices | %d bordes | rango %d | nucleo %d | sin medir %d | grados_libertad_no_medidos %d"
+            % (
+                incidencia["filas"],
+                incidencia["columnas"],
+                incidencia["rango"],
+                incidencia["nucleo"],
+                len(incidencia["sin_medir"]),
+                incidencia["grados_libertad_no_medidos"],
             )
         )
     lineas.append("digest | %s" % datos["digest_red"])

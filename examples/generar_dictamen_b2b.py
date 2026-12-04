@@ -64,6 +64,8 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
     CaudalDeRama,
     FlujoDeRed,
+    FlujoTipado,
+    PartidaTipada,
     ReciboDag,
     ReciboRed,
     a_dict_dag,
@@ -191,6 +193,13 @@ def _red_desde_csv(caso: Dict[str, object]) -> Dict[str, object]:
     y por defecto igual a la declarada. La pagina del catalogo es comun a todas
     las etapas: dos etapas que declaran el mismo SKU declaran la misma fila, y
     la red mide la continuidad sin inventar un segundo objeto.
+
+    Si el CSV trae `unidad`, el caudal del nodo final se publica **tipado** por
+    `(sku, unidad)` y puede traer procedencia por borde con
+    `actor_declarante`/`actor_receptor`. Las filas internas siguen siendo la
+    estructura de la red, pero no se publican como medicion: la frontera que el
+    CSV pesa es la del nodo final. Sin `unidad` el resultado es el `flujo`
+    escalar del anillo 6, byte a byte.
     """
 
     ruta = caso.get("csv")
@@ -207,11 +216,21 @@ def _red_desde_csv(caso: Dict[str, object]) -> Dict[str, object]:
         crudas = list(lector)
     if not crudas:
         raise ValueError("el CSV no trae filas")
+    tipado = "unidad" in columnas
     for fila in crudas:
         for campo in ("origen", "destino", "sku"):
             if not isinstance(fila.get(campo), str) or not fila[campo].strip():
                 raise ValueError("el CSV no nombra %s" % campo)
         fila["cantidad_entregada"] = (fila.get("cantidad_entregada") or "").strip() or fila["cantidad"]
+        if tipado:
+            if not isinstance(fila.get("unidad"), str) or not fila["unidad"].strip():
+                raise ValueError("el CSV no nombra unidad")
+            fila["unidad"] = fila["unidad"].strip().lower()
+            for actor in ("actor_declarante", "actor_receptor"):
+                valor = fila.get(actor) or ""
+                if not isinstance(valor, str):
+                    raise ValueError("el CSV no declara texto en %s" % actor)
+                fila[actor] = valor.strip()
     pagina = _pagina_del_csv(crudas)
     aristas: Dict[Tuple[str, str], List[int]] = {}
     for fila in crudas:
@@ -258,24 +277,81 @@ def _red_desde_csv(caso: Dict[str, object]) -> Dict[str, object]:
     if orden[-1] != final:
         raise ValueError("el orden de etapas no termina en el nodo final")
     etapas[-1]["salida"] = _recibo_del_csv(final, "cliente", pagina, "pagina_origen")
-    flujo = {
-        "ramas": [
-            {
-                "etiqueta": "%s->%s" % (origen, destino),
-                "cantidad_declarada": aristas[(origen, destino)][0],
-                "cantidad_entregada": aristas[(origen, destino)][1],
-            }
-            for (origen, destino) in sorted(aristas)
-            if destino == final
-        ]
-    }
-    return {
+    if tipado:
+        flujo: Dict[str, object] = {
+            "partidas": _partidas_finales_del_csv(crudas, final)
+        }
+    else:
+        flujo = {
+            "ramas": [
+                {
+                    "etiqueta": "%s->%s" % (origen, destino),
+                    "cantidad_declarada": aristas[(origen, destino)][0],
+                    "cantidad_entregada": aristas[(origen, destino)][1],
+                }
+                for (origen, destino) in sorted(aristas)
+                if destino == final
+            ]
+        }
+    resultado: Dict[str, object] = {
         "esquema": ESQUEMA_RED,
         "titulo": caso.get("titulo", "Red de inventario desde CSV"),
         "cliente": caso.get("cliente", "cliente no declarado"),
         "etapas": etapas,
-        "flujo": flujo,
     }
+    resultado["flujo_tipado" if tipado else "flujo"] = flujo
+    return resultado
+
+
+def _partidas_finales_del_csv(
+    filas: Sequence[Dict[str, str]], final: str
+) -> List[Dict[str, object]]:
+    """Agrega las filas del nodo final por `(borde, sku, unidad)`.
+
+    Un mismo borde puede traer varios SKU; cada uno es una partida distinta.
+    Dos filas del mismo borde y SKU con unidades o actores distintos no se
+    eligen: se rechazan como contradiccion del CSV. El orden es canonico para
+    que el digesto no dependa de como se escribio el archivo.
+    """
+
+    acumulado: Dict[Tuple[str, str, str, str], List[object]] = {}
+    for fila in filas:
+        if fila["destino"].strip() != final:
+            continue
+        clave = (
+            fila["origen"].strip(),
+            final,
+            fila["sku"].strip(),
+            fila["unidad"],
+        )
+        montos = acumulado.setdefault(
+            clave, [0, 0, fila["actor_declarante"], fila["actor_receptor"]]
+        )
+        if montos[2] != fila["actor_declarante"] or montos[3] != fila["actor_receptor"]:
+            raise ValueError(
+                "el CSV contradice la procedencia de %s->%s/%s"
+                % (clave[0], clave[1], clave[2])
+            )
+        montos[0] = int(montos[0]) + _entero_de_csv(fila["cantidad"], "cantidad")
+        montos[1] = int(montos[1]) + _entero_de_csv(
+            fila["cantidad_entregada"], "cantidad_entregada"
+        )
+    partidas = [
+        {
+            "etiqueta": "%s->%s" % (origen, destino),
+            "sku": sku,
+            "unidad": unidad,
+            "cantidad_declarada": int(montos[0]),
+            "cantidad_entregada": int(montos[1]),
+            "actor_declarante": str(montos[2]),
+            "actor_receptor": str(montos[3]),
+        }
+        for (origen, destino, sku, unidad), montos in sorted(acumulado.items())
+    ]
+    if not partidas:
+        raise ValueError("el CSV no declara partidas en el nodo final")
+    return partidas
+
 
 
 def _normalizar_red(caso: Dict[str, object]) -> Dict[str, object]:
@@ -304,6 +380,37 @@ def _flujo_de_caso(caso: Dict[str, object]) -> object:
     )
 
 
+def _flujo_tipado_de_caso(caso: Dict[str, object]) -> object:
+    crudo = caso.get("flujo_tipado")
+    if crudo is None:
+        return None
+    if not isinstance(crudo, dict) or not isinstance(crudo.get("partidas"), list):
+        raise ValueError("el caudal tipado del caso no declara partidas")
+    partidas: List[PartidaTipada] = []
+    for partida in crudo["partidas"]:
+        if not isinstance(partida, dict):
+            raise ValueError("la partida del caudal tipado no es un objeto")
+        for campo in ("etiqueta", "sku", "unidad"):
+            if not isinstance(partida.get(campo), str) or not partida[campo].strip():
+                raise ValueError("la partida del caudal tipado no nombra %s" % campo)
+        for campo in ("actor_declarante", "actor_receptor"):
+            valor = partida.get(campo, "")
+            if not isinstance(valor, str):
+                raise ValueError("la procedencia del caudal tipado no es texto")
+        partidas.append(
+            PartidaTipada(
+                etiqueta=partida["etiqueta"],
+                sku=partida["sku"],
+                unidad=partida["unidad"],
+                cantidad_declarada=partida.get("cantidad_declarada"),
+                cantidad_entregada=partida.get("cantidad_entregada"),
+                actor_declarante=partida.get("actor_declarante", ""),
+                actor_receptor=partida.get("actor_receptor", ""),
+            )
+        )
+    return FlujoTipado(tuple(partidas))
+
+
 def _red(caso: Dict[str, object]) -> ReciboRed:
     caso = _normalizar_red(caso)
     if caso.get("formato") == FORMATO_RED:
@@ -317,6 +424,7 @@ def _red(caso: Dict[str, object]) -> ReciboRed:
         tuple(compuestas),
         nodo if isinstance(nodo, str) and nodo.strip() else None,
         flujo=_flujo_de_caso(caso),
+        flujo_tipado=_flujo_tipado_de_caso(caso),
     )
 
 
@@ -388,6 +496,64 @@ def _tabla_red(red: ReciboRed) -> List[str]:
                     rama.delta,
                 )
             )
+    if red.flujo_tipado is not None:
+        lineas.extend(
+            [
+                "",
+                "| borde | sku | unidad | declarado | entregado | delta | declarante | receptor |",
+                "|---|---|---|---|---|---|---|---|",
+            ]
+        )
+        for partida in red.flujo_tipado.partidas:
+            lineas.append(
+                "| `%s` | `%s` | %s | %d | %d | %+d | %s | %s |"
+                % (
+                    partida.etiqueta,
+                    partida.sku,
+                    partida.unidad,
+                    partida.cantidad_declarada,
+                    partida.cantidad_entregada,
+                    partida.delta,
+                    partida.actor_declarante or "—",
+                    partida.actor_receptor or "—",
+                )
+            )
+        lineas.extend(
+            [
+                "",
+                "| fibra (sku, unidad) | declarado | entregado | delta_flujo | cierra |",
+                "|---|---|---|---|---|",
+            ]
+        )
+        for sku, unidad, declarado, entregado, delta in red.flujo_tipado.por_tipo:
+            lineas.append(
+                "| `%s` | %s | %d | %d | %+d | %s |"
+                % (
+                    sku,
+                    unidad,
+                    declarado,
+                    entregado,
+                    delta,
+                    "si" if delta == 0 else "no",
+                )
+            )
+        incidencia = red.incidencia
+        assert incidencia is not None
+        lineas.extend(
+            [
+                "",
+                "**Incidencia ∂₁:** %d vertices · %d bordes · rango %d · nucleo %d · "
+                "sin medir %d · `grados_libertad_no_medidos = %d`"
+                % (
+                    incidencia["filas"],
+                    incidencia["columnas"],
+                    incidencia["rango"],
+                    incidencia["nucleo"],
+                    len(incidencia["sin_medir"]),
+                    incidencia["grados_libertad_no_medidos"],
+                ),
+            ]
+        )
     return lineas
 
 
@@ -412,7 +578,21 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
         "## Caudal del nodo final",
         "",
     ]
-    if red.flujo is None:
+    if red.flujo_tipado is not None:
+        lineas.append(
+            "El caudal tipado declara **%d** y entrega **%d**; "
+            "`delta_flujo = %+d` sobre %d partidas y la frontera global **%s**. "
+            "Cada fibra `(sku, unidad)` se publica por separado: una ganancia en "
+            "una fibra no compensa una perdida en otra."
+            % (
+                red.flujo_tipado.cantidad_declarada,
+                red.flujo_tipado.cantidad_entregada,
+                red.flujo_tipado.delta_flujo,
+                len(red.flujo_tipado.partidas),
+                "cierra" if red.flujo_tipado.cierra else "no cierra",
+            )
+        )
+    elif red.flujo is None:
         lineas.append(
             "La red no declara caudal: certifica continuidad de bytes entre etapas, "
             "no cantidades. Un lote sin pesar no se publica como cuadrado."
@@ -462,8 +642,14 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
             "## Limite",
             "",
             "La red certifica continuidad de bytes entre etapas y aritmetica exacta del "
-            "caudal declarado; no prueba que cada etapa pesara el lote ni que la unidad "
-            "sea la misma en todos los bordes.",
+            "caudal declarado; no prueba que cada etapa pesara el lote. "
+            + (
+                "El caudal tipado exige una sola unidad por SKU en las partidas "
+                "medidas; no convierte `caja` en `pieza` ni certifica los bordes "
+                "que quedaron sin medir: `grados_libertad_no_medidos` publica cuantos."
+                if red.flujo_tipado is not None
+                else "Sin caudal tipado, la unidad no se comprueba."
+            ),
             "",
         ]
     )

@@ -35,4 +35,4 @@ python3 verificar_recibo.py
 
 ## Limite
 
-La red certifica continuidad de bytes entre etapas y aritmetica exacta del caudal declarado; no prueba que cada etapa pesara el lote ni que la unidad sea la misma en todos los bordes.
+La red certifica continuidad de bytes entre etapas y aritmetica exacta del caudal declarado; no prueba que cada etapa pesara el lote. Sin caudal tipado, la unidad no se comprueba.

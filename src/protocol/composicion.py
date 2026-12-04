@@ -1423,6 +1423,266 @@ class FlujoDeRed:
         return self.delta_flujo == 0 and all(rama.conserva for rama in self.ramas)
 
 
+def _texto(valor: object, campo: str) -> str:
+    """Una etiqueta de flujo es texto no vacio; los actores pueden faltar."""
+
+    if not isinstance(valor, str):
+        raise ContratoViolado("el flujo tipado no declara texto", campo=campo, valor=valor)
+    if campo != "actor" and not valor.strip():
+        raise ContratoViolado("el flujo tipado no nombra su %s" % campo, valor=valor)
+    return valor.strip()
+
+
+@dataclass(frozen=True)
+class PartidaTipada:
+    """La cantidad de un SKU en una unidad, sobre un borde concreto.
+
+    La fibra `(sku, unidad)` no es decoracion: `5` piezas de `SKU-A` y `5`
+    piezas de `SKU-B` no se compensan, porque pertenecen a sumandos distintos
+    de `C_1`. `unidad` se normaliza a minusculas y sin espacios porque `Caja` y
+    `caja` son la misma unidad; el SKU conserva su caja.
+
+    `actor_declarante` y `actor_receptor` son procedencia de la medicion, no
+    parte de la aritmetica. Faltar no es mentir: se publica la cadena vacia.
+    """
+
+    etiqueta: str
+    sku: str
+    unidad: str
+    cantidad_declarada: int
+    cantidad_entregada: int
+    actor_declarante: str = ""
+    actor_receptor: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "etiqueta", _texto(self.etiqueta, "etiqueta"))
+        object.__setattr__(self, "sku", _texto(self.sku, "sku"))
+        object.__setattr__(self, "unidad", _texto(self.unidad, "unidad").lower())
+        object.__setattr__(
+            self, "actor_declarante", _texto(self.actor_declarante, "actor")
+        )
+        object.__setattr__(self, "actor_receptor", _texto(self.actor_receptor, "actor"))
+        _cantidad(self.cantidad_declarada, "cantidad_declarada")
+        _cantidad(self.cantidad_entregada, "cantidad_entregada")
+
+    @property
+    def delta(self) -> int:
+        return self.cantidad_entregada - self.cantidad_declarada
+
+    @property
+    def conserva(self) -> bool:
+        return self.delta == 0
+
+    @property
+    def tipo(self) -> Tuple[str, str]:
+        return (self.sku, self.unidad)
+
+
+@dataclass(frozen=True)
+class FlujoTipado:
+    """El caudal descompuesto por `(sku, unidad)`: una fibra, no un promedio.
+
+    `cierra` exige que **cada partida** cierre. Publicar un total escalar en
+    cero mientras `SKU-A` pierde 5 y `SKU-B` gana 5 es exactamente el falso
+    verde que este anillo impide: los dos deltas viajan por separado y el
+    veredicto queda en `frontera_rota`.
+
+    Un SKU no puede aparecer con dos unidades en la misma red. Convertir
+    `caja` en `pieza` exige una tasa declarada y una operacion que este anillo
+    no finge: la mezcla se rechaza como obstruccion de unidad.
+    """
+
+    partidas: Tuple[PartidaTipada, ...]
+
+    def __post_init__(self) -> None:
+        if not self.partidas:
+            raise ContratoViolado("el flujo tipado no declara partidas")
+        for partida in self.partidas:
+            if not isinstance(partida, PartidaTipada):
+                raise ContratoViolado(
+                    "la partida del flujo no es una partida tipada", valor=type(partida)
+                )
+        claves = [(p.etiqueta, p.sku, p.unidad) for p in self.partidas]
+        if len(set(claves)) != len(claves):
+            raise ContratoViolado("el flujo tipado repite una partida")
+        unidades: Dict[str, str] = {}
+        for partida in self.partidas:
+            previa = unidades.setdefault(partida.sku, partida.unidad)
+            if previa != partida.unidad:
+                raise ContratoViolado(
+                    "el mismo SKU declara dos unidades incompatibles",
+                    sku=partida.sku,
+                    unidades=sorted({previa, partida.unidad}),
+                )
+        # El orden se importa: el digest no puede depender de como se escribio.
+        object.__setattr__(
+            self,
+            "partidas",
+            tuple(sorted(self.partidas, key=lambda p: (p.etiqueta, p.sku, p.unidad))),
+        )
+
+    @property
+    def etiquetas(self) -> Tuple[str, ...]:
+        return tuple(sorted({partida.etiqueta for partida in self.partidas}))
+
+    @property
+    def tipos(self) -> Tuple[Tuple[str, str], ...]:
+        return tuple(sorted({partida.tipo for partida in self.partidas}))
+
+    @property
+    def por_tipo(self) -> Tuple[Tuple[str, str, int, int, int], ...]:
+        """`(sku, unidad, declarado, entregado, delta)` por fibra, ordenado."""
+
+        acumulado: Dict[Tuple[str, str], List[int]] = {}
+        for partida in self.partidas:
+            montos = acumulado.setdefault(partida.tipo, [0, 0])
+            montos[0] += partida.cantidad_declarada
+            montos[1] += partida.cantidad_entregada
+        return tuple(
+            (sku, unidad, montos[0], montos[1], montos[1] - montos[0])
+            for (sku, unidad), montos in sorted(acumulado.items())
+        )
+
+    @property
+    def cantidad_declarada(self) -> int:
+        return sum(partida.cantidad_declarada for partida in self.partidas)
+
+    @property
+    def cantidad_entregada(self) -> int:
+        return sum(partida.cantidad_entregada for partida in self.partidas)
+
+    @property
+    def delta_flujo(self) -> int:
+        return self.cantidad_entregada - self.cantidad_declarada
+
+    @property
+    def cierra(self) -> bool:
+        return all(partida.conserva for partida in self.partidas)
+
+
+def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
+    """Rango exacto de una matriz entera por eliminacion fraccionaria (Bareiss).
+
+    No hay `float` en ningun paso: cada division es exacta y se comprueba. Una
+    matriz con una fila de longitud distinta no es una matriz y levanta; el
+    rango de la matriz vacia es cero.
+    """
+
+    if not matriz:
+        return 0
+    filas = [list(fila) for fila in matriz]
+    columnas = len(filas[0])
+    if any(len(fila) != columnas for fila in filas):
+        raise ContratoViolado("la matriz de incidencia no es rectangular")
+    for fila in filas:
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ContratoViolado(
+                    "la matriz de incidencia no es entera", valor=valor
+                )
+    fila_pivote = 0
+    columna = 0
+    pivote_previo = 1
+    while fila_pivote < len(filas) and columna < columnas:
+        elegida = None
+        for candidata in range(fila_pivote, len(filas)):
+            if filas[candidata][columna] != 0:
+                elegida = candidata
+                break
+        if elegida is None:
+            columna += 1
+            continue
+        if elegida != fila_pivote:
+            filas[fila_pivote], filas[elegida] = filas[elegida], filas[fila_pivote]
+        pivote = filas[fila_pivote][columna]
+        for i in range(fila_pivote + 1, len(filas)):
+            for j in range(columna + 1, columnas):
+                numerador = filas[i][j] * pivote - filas[i][columna] * filas[fila_pivote][j]
+                if numerador % pivote_previo != 0:
+                    raise ContratoViolado(
+                        "la eliminacion entera de la incidencia no fue exacta"
+                    )
+                filas[i][j] = numerador // pivote_previo
+            filas[i][columna] = 0
+        pivote_previo = pivote
+        fila_pivote += 1
+        columna += 1
+    return fila_pivote
+
+
+def _aristas_de_red(etapas: Sequence[ReciboDag]) -> Tuple[Tuple[str, str, str], ...]:
+    """Todos los bordes de la red como `(etiqueta, origen, destino)`, ordenados.
+
+    Una etiqueta es unica en la red porque el destino es el nodo de su etapa y
+    el origen su rama; `_etiquetas` ya desambigua dos ramas con los mismos
+    extremos dentro de una etapa.
+    """
+
+    aristas: List[Tuple[str, str, str]] = []
+    for etapa in etapas:
+        for etiqueta, rama in zip(_etiquetas(etapa.ramas), etapa.ramas):
+            aristas.append((etiqueta, rama.origen, etapa.nodo))
+    return tuple(sorted(aristas))
+
+
+def _incidencia_de_red(
+    etapas: Sequence[ReciboDag], medidos: Sequence[str]
+) -> Dict[str, object]:
+    """La matriz de borde `partial_1` y lo que no se puede determinar.
+
+    `B[vertice][borde]` vale `-1` en el origen y `+1` en el destino. Su rango
+    exacto da `nucleo = |E| - rango`, las circulaciones independientes del
+    grafo. Restringida a los bordes `sin_medir`, la nulidad es el numero de
+    sustituciones que el auditor todavia no puede descartar: cero cuando todos
+    los bordes estan medidos, positivo cuando queda un ciclo sin observar.
+    """
+
+    aristas = _aristas_de_red(etapas)
+    vertices = tuple(
+        sorted({origen for _etiqueta, origen, _destino in aristas}
+               | {destino for _etiqueta, _origen, destino in aristas})
+    )
+    posicion = {nombre: indice for indice, nombre in enumerate(vertices)}
+    matriz = [[0 for _ in aristas] for _ in vertices]
+    for columna, (_etiqueta, origen, destino) in enumerate(aristas):
+        matriz[posicion[origen]][columna] = -1
+        matriz[posicion[destino]][columna] = 1
+    conjunto = set(medidos)
+    columnas_sin_medir = [
+        columna
+        for columna, (etiqueta, _origen, _destino) in enumerate(aristas)
+        if etiqueta not in conjunto
+    ]
+    submatriz = [
+        [fila[columna] for columna in columnas_sin_medir] for fila in matriz
+    ]
+    rango = _rango_bareiss(matriz)
+    rango_sin_medir = _rango_bareiss(submatriz)
+    return {
+        "vertices": list(vertices),
+        "bordes": [
+            {
+                "etiqueta": etiqueta,
+                "origen": origen,
+                "destino": destino,
+                "estado": "medido" if etiqueta in conjunto else "sin_medir",
+            }
+            for etiqueta, origen, destino in aristas
+        ],
+        "matriz": matriz,
+        "filas": len(vertices),
+        "columnas": len(aristas),
+        "rango": rango,
+        "nucleo": len(aristas) - rango,
+        "sin_medir": [
+            etiqueta for etiqueta, _origen, _destino in aristas
+            if etiqueta not in conjunto
+        ],
+        "rango_sin_medir": rango_sin_medir,
+        "grados_libertad_no_medidos": len(columnas_sin_medir) - rango_sin_medir,
+    }
+
+
 def _clave_de_etapa(etapa: ReciboDag) -> Tuple[str, str]:
     """Orden canonico de las etapas: nodo primero, digest del DAG despues."""
 
@@ -1458,6 +1718,10 @@ class ReciboRed:
     #: La particion cuantitativa del nodo final. `None` cuando la red solo
     #: declara bytes: no haber pesado el lote no es que el lote cuadre.
     flujo: Optional[FlujoDeRed] = None
+    #: La misma particion, descompuesta por `(sku, unidad)` y con procedencia
+    #: por borde. Excluyente con `flujo`: dos particiones del mismo lote no
+    #: pueden publicarse sin decir cual manda.
+    flujo_tipado: Optional[FlujoTipado] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.nodo, str) or not self.nodo.strip():
@@ -1586,6 +1850,29 @@ class ReciboRed:
                     flujo=declaradas,
                     activas=activas,
                 )
+        if self.flujo is not None and self.flujo_tipado is not None:
+            raise ContratoViolado(
+                "la red declara caudal escalar y tipado a la vez; solo uno manda"
+            )
+        if self.flujo_tipado is not None:
+            if not isinstance(self.flujo_tipado, FlujoTipado):
+                raise ContratoViolado("el flujo tipado de la red no es valido")
+            etiquetas_de_red = {etiqueta for etiqueta, _o, _d in _aristas_de_red(self.etapas)}
+            ajenas = sorted(
+                {partida.etiqueta for partida in self.flujo_tipado.partidas}
+                - etiquetas_de_red
+            )
+            if ajenas:
+                raise ContratoViolado(
+                    "el flujo tipado nombra bordes que la red no tiene", bordes=ajenas
+                )
+            activas_final = tuple(sorted(_etiquetas(final.ramas)))
+            faltan = sorted(set(activas_final) - set(self.flujo_tipado.etiquetas))
+            if faltan:
+                raise ContratoViolado(
+                    "el flujo tipado no cubre los bordes activos del nodo final",
+                    faltan=faltan,
+                )
 
     @property
     def etapa_final(self) -> ReciboDag:
@@ -1618,36 +1905,70 @@ class ReciboRed:
             and all(etapa.conservado for etapa in self.etapas)
             and all(frontera.cierra for frontera in self.fronteras)
             and (self.flujo is None or self.flujo.cierra)
+            and (self.flujo_tipado is None or self.flujo_tipado.cierra)
         )
 
     @property
     def caudal_medido(self) -> bool:
-        return self.flujo is not None
+        return self.flujo is not None or self.flujo_tipado is not None
+
+    @property
+    def caudal_tipado(self) -> bool:
+        return self.flujo_tipado is not None
+
+    @property
+    def delta_por_tipo(self) -> Tuple[Tuple[str, str, int, int, int], ...]:
+        return () if self.flujo_tipado is None else self.flujo_tipado.por_tipo
+
+    @property
+    def incidencia(self) -> Optional[Dict[str, object]]:
+        """La matriz de borde, solo cuando hay caudal tipado que la vuelva legible."""
+
+        if self.flujo_tipado is None:
+            return None
+        return _incidencia_de_red(self.etapas, self.flujo_tipado.etiquetas)
+
+    @property
+    def grados_libertad_no_medidos(self) -> Optional[int]:
+        incidencia = self.incidencia
+        if incidencia is None:
+            return None
+        valor = incidencia["grados_libertad_no_medidos"]
+        assert isinstance(valor, int)
+        return valor
 
     @property
     def declarado(self) -> Optional[int]:
-        return None if self.flujo is None else self.flujo.cantidad_declarada
+        return self.cantidad_declarada
 
     @property
     def entregado(self) -> Optional[int]:
-        return None if self.flujo is None else self.flujo.cantidad_entregada
+        return self.cantidad_entregada
 
     @property
     def cantidad_declarada(self) -> Optional[int]:
+        if self.flujo_tipado is not None:
+            return self.flujo_tipado.cantidad_declarada
         return None if self.flujo is None else self.flujo.cantidad_declarada
 
     @property
     def cantidad_entregada(self) -> Optional[int]:
+        if self.flujo_tipado is not None:
+            return self.flujo_tipado.cantidad_entregada
         return None if self.flujo is None else self.flujo.cantidad_entregada
 
     @property
     def delta_flujo(self) -> Optional[int]:
+        if self.flujo_tipado is not None:
+            return self.flujo_tipado.delta_flujo
         return None if self.flujo is None else self.flujo.delta_flujo
 
     @property
     def cierra_flujo(self) -> bool:
         """La frontera global del caudal. Sin caudal medido no cierra: no afirma."""
 
+        if self.flujo_tipado is not None:
+            return self.flujo_tipado.cierra
         return self.flujo is not None and self.flujo.cierra
 
     @property
@@ -1669,6 +1990,8 @@ class ReciboRed:
         if self.contradicciones:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         if self.flujo is not None and not self.flujo.cierra:
+            considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+        if self.flujo_tipado is not None and not self.flujo_tipado.cierra:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         return peor
 
@@ -1717,6 +2040,42 @@ class ReciboRed:
                     self.flujo.cantidad_entregada,
                     self.flujo.delta_flujo,
                     "cierra" if self.flujo.cierra else "rota",
+                )
+            )
+        if self.flujo_tipado is not None:
+            salida.append(
+                "flujo tipado | %d partidas | declarado %d | entregado %d | delta_flujo %d | %s"
+                % (
+                    len(self.flujo_tipado.partidas),
+                    self.flujo_tipado.cantidad_declarada,
+                    self.flujo_tipado.cantidad_entregada,
+                    self.flujo_tipado.delta_flujo,
+                    "cierra" if self.flujo_tipado.cierra else "rota",
+                )
+            )
+            for sku, unidad, declarado, entregado, delta in self.flujo_tipado.por_tipo:
+                salida.append(
+                    "tipo | %s | %s | declarado %d | entregado %d | delta %+d | %s"
+                    % (
+                        sku,
+                        unidad,
+                        declarado,
+                        entregado,
+                        delta,
+                        "cierra" if delta == 0 else "rota",
+                    )
+                )
+            incidencia = self.incidencia
+            assert incidencia is not None
+            salida.append(
+                "incidencia | %d vertices | %d bordes | rango %d | nucleo %d | sin medir %d | grados_libertad_no_medidos %d"
+                % (
+                    incidencia["filas"],
+                    incidencia["columnas"],
+                    incidencia["rango"],
+                    incidencia["nucleo"],
+                    len(incidencia["sin_medir"]),
+                    incidencia["grados_libertad_no_medidos"],
                 )
             )
         salida.append("-> %s" % self.veredicto.value)
@@ -1776,6 +2135,38 @@ class ReciboRed:
                     for rama in self.flujo.ramas
                 ],
             }
+        if self.flujo_tipado is not None:
+            cuerpo["flujo_tipado"] = {
+                "cantidad_declarada": self.flujo_tipado.cantidad_declarada,
+                "cantidad_entregada": self.flujo_tipado.cantidad_entregada,
+                "delta_flujo": self.flujo_tipado.delta_flujo,
+                "cierra": self.flujo_tipado.cierra,
+                "partidas": [
+                    {
+                        "etiqueta": partida.etiqueta,
+                        "sku": partida.sku,
+                        "unidad": partida.unidad,
+                        "cantidad_declarada": partida.cantidad_declarada,
+                        "cantidad_entregada": partida.cantidad_entregada,
+                        "delta": partida.delta,
+                        "actor_declarante": partida.actor_declarante,
+                        "actor_receptor": partida.actor_receptor,
+                    }
+                    for partida in self.flujo_tipado.partidas
+                ],
+                "por_tipo": [
+                    {
+                        "sku": sku,
+                        "unidad": unidad,
+                        "cantidad_declarada": declarado,
+                        "cantidad_entregada": entregado,
+                        "delta_flujo": delta,
+                        "cierra": delta == 0,
+                    }
+                    for sku, unidad, declarado, entregado, delta in self.flujo_tipado.por_tipo
+                ],
+            }
+            cuerpo["incidencia"] = self.incidencia
         return cuerpo
 
     def digest(self) -> str:
@@ -1788,6 +2179,7 @@ def componer_red_dag(
     etapas: Sequence[ReciboDag],
     nodo: Optional[str] = None,
     flujo: Optional[FlujoDeRed] = None,
+    flujo_tipado: Optional[FlujoTipado] = None,
 ) -> ReciboRed:
     """Encadena `ReciboDag` en varias etapas y cuenta cada fuente raiz una vez.
 
@@ -1816,6 +2208,10 @@ def componer_red_dag(
         raise ContratoViolado("las etapas son una secuencia de DAG", valor=type(etapas))
     if flujo is not None and not isinstance(flujo, FlujoDeRed):
         raise ContratoViolado("el caudal de la red no es un flujo valido", valor=type(flujo))
+    if flujo_tipado is not None and not isinstance(flujo_tipado, FlujoTipado):
+        raise ContratoViolado(
+            "el caudal tipado de la red no es un flujo valido", valor=type(flujo_tipado)
+        )
     lista = tuple(etapas)
     if len(lista) < 2:
         raise ContratoViolado("una red necesita al menos dos etapas", etapas=len(lista))
@@ -1974,6 +2370,7 @@ def componer_red_dag(
         masa_ingenua=masa_ingenua,
         contradicciones=contradicciones,
         flujo=flujo,
+        flujo_tipado=flujo_tipado,
     )
 
 
@@ -2027,7 +2424,33 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
                 )
             )
         flujo = FlujoDeRed(tuple(ramas_caudal))
-    recalculado = componer_red_dag(tuple(etapas), nodo, flujo=flujo)
+    flujo_tipado = None
+    crudo_tipado = datos.get("flujo_tipado")
+    if crudo_tipado is not None:
+        if not isinstance(crudo_tipado, dict):
+            raise ContratoViolado("el caudal tipado de la red no es un objeto")
+        partidas_crudas = crudo_tipado.get("partidas")
+        if not isinstance(partidas_crudas, list) or not partidas_crudas:
+            raise ContratoViolado("el caudal tipado no declara partidas")
+        partidas: List[PartidaTipada] = []
+        for crudo_partida in partidas_crudas:
+            if not isinstance(crudo_partida, dict):
+                raise ContratoViolado("la partida del caudal no es un objeto")
+            partidas.append(
+                PartidaTipada(
+                    etiqueta=crudo_partida.get("etiqueta"),
+                    sku=crudo_partida.get("sku"),
+                    unidad=crudo_partida.get("unidad"),
+                    cantidad_declarada=crudo_partida.get("cantidad_declarada"),
+                    cantidad_entregada=crudo_partida.get("cantidad_entregada"),
+                    actor_declarante=crudo_partida.get("actor_declarante", ""),
+                    actor_receptor=crudo_partida.get("actor_receptor", ""),
+                )
+            )
+        flujo_tipado = FlujoTipado(tuple(partidas))
+    recalculado = componer_red_dag(
+        tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
+    )
     if datos != a_dict_red(recalculado):
         raise ContratoViolado(
             "la red publicada no se sigue de sus etapas",

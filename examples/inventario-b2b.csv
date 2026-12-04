@@ -1,6 +1,6 @@
-origen,destino,sku,cantidad,cantidad_entregada
-proveedor-norte,bodega,sku-001,35,35
-proveedor-sur,bodega,sku-002,25,25
-bodega,canal,sku-001,35,35
-bodega,canal,sku-002,25,25
-proveedor-este,canal,sku-003,40,40
+origen,destino,sku,unidad,cantidad,cantidad_entregada,actor_declarante,actor_receptor
+proveedor-norte,bodega,sku-001,pieza,35,35,proveedor-norte,bodega
+proveedor-sur,bodega,sku-002,pieza,25,25,proveedor-sur,bodega
+bodega,canal,sku-001,pieza,35,35,bodega,canal
+bodega,canal,sku-002,pieza,25,25,bodega,canal
+proveedor-este,canal,sku-003,pieza,40,40,proveedor-este,canal

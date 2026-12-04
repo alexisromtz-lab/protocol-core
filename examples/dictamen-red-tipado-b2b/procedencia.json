@@ -1,0 +1,202 @@
+{
+  "esquema": "procedencia-red-b2b/1",
+  "etapas": [
+    {
+      "nodo": "bodega",
+      "ramas": [
+        {
+          "digesto": "a377b251c4c2ca0bb7470f25e2cf46a9e14729b4dfc8a35c4ffe5564670d4081",
+          "etiqueta": "proveedor-norte->bodega",
+          "recibo": {
+            "criticos": 0,
+            "destino": "bodega",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "a377b251c4c2ca0bb7470f25e2cf46a9e14729b4dfc8a35c4ffe5564670d4081"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "proveedor-norte",
+            "pagina_destino": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ]
+          }
+        },
+        {
+          "digesto": "d82c79ec3e7b73ad20497c8e69a62abe129a3153efae7ba664fd148d80def33f",
+          "etiqueta": "proveedor-sur->bodega",
+          "recibo": {
+            "criticos": 0,
+            "destino": "bodega",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "d82c79ec3e7b73ad20497c8e69a62abe129a3153efae7ba664fd148d80def33f"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "proveedor-sur",
+            "pagina_destino": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ]
+          }
+        }
+      ],
+      "salida": null
+    },
+    {
+      "nodo": "canal",
+      "ramas": [
+        {
+          "digesto": "501494d2eb271d89d9ab78508f87a920e74230ff5e3763ac53215f9ba75eccfc",
+          "etiqueta": "bodega->canal",
+          "recibo": {
+            "criticos": 0,
+            "destino": "canal",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "501494d2eb271d89d9ab78508f87a920e74230ff5e3763ac53215f9ba75eccfc"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "bodega",
+            "pagina_destino": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ]
+          }
+        },
+        {
+          "digesto": "694b91d7d90b446e0b6ba83db524d2d12b711fb3012efea8ca2c0558c095239b",
+          "etiqueta": "proveedor-este->canal",
+          "recibo": {
+            "criticos": 0,
+            "destino": "canal",
+            "digesto": {
+              "algoritmo": "sha256",
+              "sha256": "694b91d7d90b446e0b6ba83db524d2d12b711fb3012efea8ca2c0558c095239b"
+            },
+            "esquema": "recibo-externo/1",
+            "no_medidos": 0,
+            "origen": "proveedor-este",
+            "pagina_destino": [
+              {
+                "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+                "motivo": "",
+                "ruta": "sku-001.tsv"
+              },
+              {
+                "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+                "motivo": "",
+                "ruta": "sku-002.tsv"
+              },
+              {
+                "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+                "motivo": "",
+                "ruta": "sku-003.tsv"
+              },
+              {
+                "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+                "motivo": "",
+                "ruta": "sku-004.tsv"
+              }
+            ]
+          }
+        }
+      ],
+      "salida": {
+        "digesto": "ffa0b0cf9bd9071969a7be63866d3b5fda9347655ac2afd52fc8544e58f60753",
+        "etiqueta": "salida:canal->cliente",
+        "recibo": {
+          "criticos": 0,
+          "destino": "cliente",
+          "digesto": {
+            "algoritmo": "sha256",
+            "sha256": "ffa0b0cf9bd9071969a7be63866d3b5fda9347655ac2afd52fc8544e58f60753"
+          },
+          "esquema": "recibo-externo/1",
+          "no_medidos": 0,
+          "origen": "canal",
+          "pagina_origen": [
+            {
+              "digest": "2805c710fc63c2b045eec1e40ef7a20cbbcad3e55aeb8f30dc1006bbc8832a31",
+              "motivo": "",
+              "ruta": "sku-001.tsv"
+            },
+            {
+              "digest": "b6d53aa4533b0ebcb420b865097bd880623fce4d1df89f0c47f6a0add96246ba",
+              "motivo": "",
+              "ruta": "sku-002.tsv"
+            },
+            {
+              "digest": "8d4cca50aa20066f38fe1d29f60e877dd17430c0026e2515a4a9372b892c1fe2",
+              "motivo": "",
+              "ruta": "sku-003.tsv"
+            },
+            {
+              "digest": "ad278801ce16d939f2b16bb673ab5566391f029cf4b24e66b12f180b10efbcad",
+              "motivo": "",
+              "ruta": "sku-004.tsv"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "fuente": "examples/generar_dictamen_b2b.py"
+}
