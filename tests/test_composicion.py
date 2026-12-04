@@ -3579,3 +3579,461 @@ class TestRedAnillo8(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-135j | fuga, pivote y factor manipulados | 4 levantadas\n"
         )
+
+
+class TestRedAnillo9(_unittest.TestCase):
+    """P-136 — un corte ciego no se promedia: se contrae, se resuelve o se rompe.
+
+    QUE MIDE. Que una componente de vertices interiores unida por aristas que
+    ninguna partida mide se trate como un solo vertice `U`. Si su borde medido
+    no cierra, el residual se publica como `corte_con_fuga` (9a). Si queda borde
+    sin medir, el sistema `M x = b`, `x >= 0` se resuelve de forma exacta: sin
+    solucion es `obstruccion_positividad`, y una variable con minimo igual a
+    maximo es un `flujo_deducido` (9b). La deduccion es informativa; la
+    obstruccion y la fuga rompen la frontera.
+    """
+
+    _DIGESTO_ANILLO8 = (
+        "d194c70f89d4461d410d7da3eaf75ec373b9d3ae9da3c73a65a0eace5df510ab"
+    )
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(self, etapas, partidas: Sequence[Tuple[str, str, str, int, int]]) -> "ReciboRed":
+        return componer_red_dag(
+            etapas,
+            flujo_tipado=FlujoTipado(
+                tuple(PartidaTipada(*partida) for partida in partidas), ()
+            ),
+        )
+
+    def _diamante(self):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("B", pagina, ("A1", "A2")),
+            self._etapa("C", pagina, ("A1", "A2")),
+            self._etapa("D", pagina, ("B", "C")),
+        )
+
+    def _fuga_de_corte(self):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("B", pagina, ("A1", "A2")),
+            self._etapa("C", pagina, ("B", "E")),
+            self._etapa("D", pagina, ("C", "F")),
+        )
+
+    def test_p136a_el_corte_ciego_se_contrae_y_su_borde_medido_delata_la_fuga(
+        self,
+    ) -> None:
+        pagina, b, c, d = self._fuga_de_corte()
+        # B y C son interiores y B->C no la mide nadie: {B,C} es un solo U.
+        # El borde medido entra 5+5+10 = 20 y sale 15: residual +5.
+        red = self._red(
+            (b, c, d),
+            (
+                ("A1->B", "SKU-1", "pieza", 5, 5),
+                ("A2->B", "SKU-1", "pieza", 5, 5),
+                ("E->C", "SKU-1", "pieza", 10, 10),
+                ("C->D", "SKU-1", "pieza", 15, 15),
+                ("F->D", "SKU-1", "pieza", 10, 10),
+            ),
+        )
+        self.assertEqual(len(red.cortes_con_fuga), 1)
+        corte = red.cortes_con_fuga[0]
+        self.assertEqual(corte.vertices, ("B", "C"))
+        self.assertEqual((corte.sku, corte.unidad), ("SKU-1", "pieza"))
+        self.assertEqual(corte.residual, 5)
+        self.assertEqual(
+            corte.frontera, ("A1->B", "A2->B", "C->D", "E->C")
+        )
+        self.assertEqual(red.obstrucciones_positividad, ())
+        self.assertEqual(red.flujos_deducidos, ())
+        # El caudal escalar cierra y aun asi la red no se conserva: la fuga es
+        # del corte contraido, no del total.
+        self.assertTrue(red.flujo_tipado.cierra)
+        self.assertEqual(red.delta_flujo, 0)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["cortes_con_fuga"],
+            [
+                {
+                    "vertices": ["B", "C"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "residual": 5,
+                    "frontera": ["A1->B", "A2->B", "C->D", "E->C"],
+                }
+            ],
+        )
+        self.assertIn("corte con fuga | B C | SKU-1 | pieza | residual +5", "\n".join(red.lineas()))
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), red.digest())
+        self.assertEqual(vuelta.cortes_con_fuga, red.cortes_con_fuga)
+        _sys.stderr.write(
+            "MEDICION | P-136a | corte B C | residual +5 | frontera_rota\n"
+        )
+
+    def test_p136b_el_residual_lleva_signo_y_el_cero_no_se_publica(self) -> None:
+        pagina, b, c, d = self._fuga_de_corte()
+        # Sale mas de lo que entra: residual -5, que es acumulacion negativa.
+        negativa = self._red(
+            (b, c, d),
+            (
+                ("A1->B", "SKU-1", "pieza", 5, 5),
+                ("A2->B", "SKU-1", "pieza", 5, 5),
+                ("E->C", "SKU-1", "pieza", 10, 10),
+                ("C->D", "SKU-1", "pieza", 25, 25),
+                ("F->D", "SKU-1", "pieza", 10, 10),
+            ),
+        )
+        self.assertEqual(negativa.cortes_con_fuga[0].residual, -5)
+        # Borde exacto: el mismo corte no publica nada y la red se conserva.
+        exacta = self._red(
+            (b, c, d),
+            (
+                ("A1->B", "SKU-1", "pieza", 5, 5),
+                ("A2->B", "SKU-1", "pieza", 5, 5),
+                ("E->C", "SKU-1", "pieza", 10, 10),
+                ("C->D", "SKU-1", "pieza", 20, 20),
+                ("F->D", "SKU-1", "pieza", 10, 10),
+            ),
+        )
+        self.assertEqual(exacta.cortes_con_fuga, ())
+        self.assertEqual(exacta.obstrucciones_positividad, ())
+        self.assertEqual(exacta.flujos_deducidos, ())
+        self.assertTrue(exacta.conservado)
+        self.assertIs(exacta.veredicto, _V.INTACTA)
+        datos = a_dict_red(exacta)
+        for clave in ("cortes_con_fuga", "obstrucciones_positividad", "flujos_deducidos"):
+            self.assertNotIn(clave, datos)
+        _sys.stderr.write(
+            "MEDICION | P-136b | residual con signo | -5 | exacto 0 no publica\n"
+        )
+
+    def test_p136c_una_rama_ciega_entrante_no_puede_absorber_un_delta_positivo(
+        self,
+    ) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = self._etapa("B", pagina, ("U", "A"))
+        d = self._etapa("D", pagina, ("B", "F"))
+        # B recibe 120 medidos y declara 100: le faltan 20. Su unica rama ciega
+        # es entrante, asi que la ecuacion es -x = 20, sin solucion x >= 0.
+        red = self._red(
+            (b, d),
+            (
+                ("A->B", "SKU-1", "pieza", 120, 120),
+                ("B->D", "SKU-1", "pieza", 100, 100),
+                ("F->D", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(len(red.obstrucciones_positividad), 1)
+        obstruccion = red.obstrucciones_positividad[0]
+        self.assertEqual(obstruccion.vertices, ("B",))
+        self.assertEqual((obstruccion.sku, obstruccion.unidad), ("SKU-1", "pieza"))
+        self.assertEqual(obstruccion.bordes, ("U->B",))
+        self.assertEqual(obstruccion.delta_agregado, 20)
+        self.assertEqual(red.cortes_con_fuga, ())
+        self.assertEqual(red.flujos_deducidos, ())
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["obstrucciones_positividad"],
+            [
+                {
+                    "vertices": ["B"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["U->B"],
+                    "delta_agregado": 20,
+                }
+            ],
+        )
+        self.assertIn(
+            "obstruccion de positividad | B | SKU-1 | pieza | delta_agregado +20",
+            "\n".join(red.lineas()),
+        )
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-136c | obstruccion B | -x = 20 | sin solucion\n"
+        )
+
+    def test_p136d_la_unica_rama_ciega_queda_forzada_a_30(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = self._etapa("B", pagina, ("U", "A"))
+        d = self._etapa("D", pagina, ("B", "F"))
+        # B declara 30 y no recibe nada medido: su unica rama ciega entrante
+        # tiene que ser exactamente 30. La deduccion no mejora el veredicto.
+        red = self._red(
+            (b, d),
+            (
+                ("A->B", "SKU-1", "pieza", 0, 0),
+                ("B->D", "SKU-1", "pieza", 30, 30),
+                ("F->D", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(
+            [
+                (deducido.etiqueta, deducido.sku, deducido.unidad, deducido.cantidad)
+                for deducido in red.flujos_deducidos
+            ],
+            [("U->B", "SKU-1", "pieza", 30)],
+        )
+        self.assertEqual(red.cortes_con_fuga, ())
+        self.assertEqual(red.obstrucciones_positividad, ())
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["flujos_deducidos"],
+            [{"etiqueta": "U->B", "sku": "SKU-1", "unidad": "pieza", "cantidad": 30}],
+        )
+        self.assertIn("flujo deducido | U->B | SKU-1 | pieza | cantidad 30", "\n".join(red.lineas()))
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.flujos_deducidos, red.flujos_deducidos)
+        self.assertEqual(vuelta.digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-136d | rama ciega U->B | forzada a 30 | intacta\n"
+        )
+
+    def test_p136e_dos_ramas_ciegas_paralelas_bajan_los_grados_de_libertad_a_cero(
+        self,
+    ) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        # Dos ramas A->B con el mismo borde y distinto veredicto: no son dos
+        # copias de la misma rama, pero si dos columnas identicas de incidencia.
+        b = componer_dag(
+            (
+                _salto("A", "B", pagina),
+                _salto("A", "B", pagina, veredicto=_V.REUBICADA),
+            ),
+            "B",
+            pagina.filas,
+        )
+        d = self._etapa("D", pagina, ("B", "F"))
+        red = self._red(
+            (b, d),
+            (
+                ("B->D", "SKU-1", "pieza", 0, 0),
+                ("F->D", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(
+            [(deducido.etiqueta, deducido.cantidad) for deducido in red.flujos_deducidos],
+            [("A->B#1", 0), ("A->B#2", 0)],
+        )
+        incidencia = red.incidencia
+        assert incidencia is not None
+        # La nulidad estructural era 1; la no-negatividad ya la cerro.
+        self.assertEqual(incidencia["grados_libertad_estructurales"], 1)
+        self.assertEqual(incidencia["grados_libertad_no_medidos"], 0)
+        self.assertEqual(incidencia["pivotes_para_cerrar"], [])
+        datos = a_dict_red(red)
+        self.assertNotIn("pivotes_para_cerrar", datos["incidencia"])
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.REUBICADA)
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.incidencia, red.incidencia)
+        _sys.stderr.write(
+            "MEDICION | P-136e | paralelas A->B | grados 1 -> 0 | 2 deducidas\n"
+        )
+
+    def test_p136f_una_deduccion_no_tapa_una_obstruccion(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = componer_dag(
+            (
+                _salto("A", "B", pagina),
+                _salto("A", "B", pagina, veredicto=_V.REUBICADA),
+            ),
+            "B",
+            pagina.filas,
+        )
+        e = self._etapa("E", pagina, ("W", "X"))
+        d = self._etapa("D", pagina, ("B", "E", "F"))
+        red = self._red(
+            (b, e, d),
+            (
+                ("B->D", "SKU-1", "pieza", 0, 0),
+                ("E->D", "SKU-1", "pieza", 100, 100),
+                ("F->D", "SKU-1", "pieza", 0, 0),
+                ("X->E", "SKU-1", "pieza", 120, 120),
+            ),
+        )
+        # La componente B se deduce a cero; la E sigue siendo infactible. El
+        # veredicto es el peor de los dos: deducir no es conservar.
+        self.assertEqual(
+            [deducido.etiqueta for deducido in red.flujos_deducidos],
+            ["A->B#1", "A->B#2"],
+        )
+        self.assertEqual(len(red.obstrucciones_positividad), 1)
+        self.assertEqual(red.obstrucciones_positividad[0].vertices, ("E",))
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertIn("flujos_deducidos", datos)
+        self.assertIn("obstrucciones_positividad", datos)
+        _sys.stderr.write(
+            "MEDICION | P-136f | deduccion + obstruccion | gana frontera_rota\n"
+        )
+
+    def test_p136g_el_recibo_tipado_del_anillo_8_conserva_su_digest(self) -> None:
+        ruta = _os.path.join(_RAIZ, "examples", "dictamen-red-tipado-b2b", "recibo.json")
+        with _io.open(ruta, encoding="utf-8") as flujo:
+            datos = _json.load(flujo)
+        self.assertEqual(datos["digest_red"], self._DIGESTO_ANILLO8)
+        for clave in ("cortes_con_fuga", "obstrucciones_positividad", "flujos_deducidos"):
+            self.assertNotIn(clave, datos)
+        red = desde_dict_red(datos)
+        self.assertEqual(red.digest(), self._DIGESTO_ANILLO8)
+        self.assertEqual(red.cortes_con_fuga, ())
+        self.assertEqual(red.obstrucciones_positividad, ())
+        self.assertEqual(red.flujos_deducidos, ())
+        self.assertEqual(red.incidencia["grados_libertad_no_medidos"], 0)
+        self.assertNotIn("grados_libertad_estructurales", red.incidencia)
+        _sys.stderr.write(
+            "MEDICION | P-136g | anillo 8 compatible | digest d194c70f\n"
+        )
+
+    def test_p136h_toda_fuga_obstruccion_o_deduccion_manipulada_levanta(
+        self,
+    ) -> None:
+        pagina, b, c, d = self._fuga_de_corte()
+        fuga = a_dict_red(
+            self._red(
+                (b, c, d),
+                (
+                    ("A1->B", "SKU-1", "pieza", 5, 5),
+                    ("A2->B", "SKU-1", "pieza", 5, 5),
+                    ("E->C", "SKU-1", "pieza", 10, 10),
+                    ("C->D", "SKU-1", "pieza", 15, 15),
+                    ("F->D", "SKU-1", "pieza", 10, 10),
+                ),
+            )
+        )
+        mutaciones = (
+            ("cortes_con_fuga", 0, "residual", 4),
+            ("cortes_con_fuga", 0, "vertices", ["B"]),
+        )
+        for clave, indice, campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(fuga))
+            alterado[clave][indice][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        obstruccion = a_dict_red(
+            self._red(
+                (self._etapa("B", pagina, ("U", "A")), self._etapa("D", pagina, ("B", "F"))),
+                (
+                    ("A->B", "SKU-1", "pieza", 120, 120),
+                    ("B->D", "SKU-1", "pieza", 100, 100),
+                    ("F->D", "SKU-1", "pieza", 0, 0),
+                ),
+            )
+        )
+        alterado = _json.loads(_json.dumps(obstruccion))
+        alterado["obstrucciones_positividad"][0]["delta_agregado"] = 19
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+
+        deduccion = a_dict_red(
+            self._red(
+                (self._etapa("B", pagina, ("U", "A")), self._etapa("D", pagina, ("B", "F"))),
+                (
+                    ("A->B", "SKU-1", "pieza", 0, 0),
+                    ("B->D", "SKU-1", "pieza", 30, 30),
+                    ("F->D", "SKU-1", "pieza", 0, 0),
+                ),
+            )
+        )
+        alterado = _json.loads(_json.dumps(deduccion))
+        alterado["flujos_deducidos"][0]["cantidad"] = 29
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+
+        paralela = a_dict_red(
+            self._red(
+                (
+                    componer_dag(
+                        (
+                            _salto("A", "B", pagina),
+                            _salto("A", "B", pagina, veredicto=_V.REUBICADA),
+                        ),
+                        "B",
+                        pagina.filas,
+                    ),
+                    self._etapa("D", pagina, ("B", "F")),
+                ),
+                (
+                    ("B->D", "SKU-1", "pieza", 0, 0),
+                    ("F->D", "SKU-1", "pieza", 0, 0),
+                ),
+            )
+        )
+        alterado = _json.loads(_json.dumps(paralela))
+        alterado["incidencia"]["grados_libertad_estructurales"] = 2
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-136h | campos anillo 9 manipulados | 5 levantadas\n"
+        )
+
+    def test_p136i_el_orden_de_las_etapas_no_cambia_el_corte(self) -> None:
+        pagina, b, c, d = self._fuga_de_corte()
+        partidas = (
+            ("A1->B", "SKU-1", "pieza", 5, 5),
+            ("A2->B", "SKU-1", "pieza", 5, 5),
+            ("E->C", "SKU-1", "pieza", 10, 10),
+            ("C->D", "SKU-1", "pieza", 15, 15),
+            ("F->D", "SKU-1", "pieza", 10, 10),
+        )
+        directa = self._red((b, c, d), partidas)
+        inversa = self._red((d, c, b), partidas)
+        self.assertEqual(inversa.digest(), directa.digest())
+        self.assertEqual(inversa.cortes_con_fuga, directa.cortes_con_fuga)
+        datos = a_dict_red(inversa)
+        self.assertEqual(
+            datos["cortes_con_fuga"][0]["vertices"],
+            sorted(datos["cortes_con_fuga"][0]["vertices"]),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-136i | orden de etapas | 2 ordenes | 1 digest\n"
+        )
+
+    def test_p136j_sin_cortes_ciegos_las_claves_del_anillo_9_no_aparecen(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        red = self._red(
+            (b, c, d),
+            (
+                ("A1->B", "SKU-1", "pieza", 10, 10),
+                ("A2->B", "SKU-1", "pieza", 10, 10),
+                ("A1->C", "SKU-1", "pieza", 10, 10),
+                ("A2->C", "SKU-1", "pieza", 10, 10),
+                ("B->D", "SKU-1", "pieza", 20, 20),
+                ("C->D", "SKU-1", "pieza", 20, 20),
+            ),
+        )
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        datos = a_dict_red(red)
+        for clave in ("cortes_con_fuga", "obstrucciones_positividad", "flujos_deducidos"):
+            self.assertNotIn(clave, datos)
+        self.assertNotIn("grados_libertad_estructurales", datos["incidencia"])
+        self.assertNotIn("pivotes_para_cerrar", datos["incidencia"])
+        _sys.stderr.write(
+            "MEDICION | P-136j | red sin cortes ciegos | claves anillo 9 ausentes\n"
+        )

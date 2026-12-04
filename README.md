@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 479 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 489 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -233,7 +233,7 @@ python3 -B examples/generar_dictamen_b2b.py                      # el paquete B2
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-b2b.json --salida-dir examples/dictamen-red-b2b   # la red multi-etapa con caudal exacto
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/inventario-b2b.csv --salida-dir /tmp/dictamen-csv       # el mismo paquete desde un inventario CSV
 python3 -B examples/generar_dictamen_b2b.py --check              # REPRODUCE (RC 0) · REFUTA (RC 1)
-python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 6 si la entrada es una red
+python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 8 si la entrada es una red
 
 ```
 
@@ -391,7 +391,7 @@ distingue `RC 0` (conserva), `RC 1` (válido y una fibra no cierra) y `RC 2`
 
 ```
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --salida-dir examples/dictamen-red-tipado-b2b   # el caudal por (sku, unidad), ∂₁ y procedencia
-python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 7 comprobaciones también sobre el caudal tipado
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 8 comprobaciones también sobre el caudal tipado
 ```
 
 **La conservación también es nodal.** El anillo 8 evalúa `(∂₁f)_v` en cada
@@ -411,6 +411,24 @@ pieza`— y exige factor positivo, sin `float`, sin ciclos y una sola unidad
 terminal por SKU; sin regla declarada, dos unidades siguen siendo
 `ContratoViolado`. Los recibos del anillo 5/6/7 sin fugas ni conversiones
 conservan sus claves y su digest.
+
+**Un corte ciego no se promedia: se contrae.** El anillo 9 toma los vértices
+interiores unidos por aristas que ninguna partida mide y los contrae en un
+super-vértice `U`; su borde `δU` es lo que sí se midió. Si ese borde suma
+distinto de cero, la masa se perdió dentro del corte: se publica
+`cortes_con_fuga` con su residual y la red cae a `frontera_rota`, aunque el nodo
+final cuadre.
+
+**Si al corte le quedan ramas ciegas, se resuelve exacto.** Con variables
+`x ≥ 0` sobre las aristas no medidas, `M x = b` se resuelve con simplex de
+fracciones (`Fraction`, sin un solo `float`). Si no hay solución no negativa es
+una `obstruccion_positividad`; si una variable queda con mínimo igual a máximo,
+su valor se publica en `flujos_deducidos` y deja de contarse como grado de
+libertad. Deducir no conserva: una obstrucción o un corte con fuga sigue
+rompiendo la frontera; la deducción solo retira incertidumbre.
+`grados_libertad_estructurales` guarda la nulidad original cuando la
+no-negatividad ya forzó columnas, y `grados_libertad_no_medidos` publica los
+grados efectivos que quedan.
 
 ### El tercer vértice: quién emitió estos bytes
 

@@ -775,6 +775,64 @@ movido a mano no pasa la puerta de atrás (P-135j). El verificador autónomo
 rehace las fugas, la incidencia, los pivotes y la tabla de conversiones sin
 importar `protocol`, y conserva `RC 0`/`RC 1`/`RC 2`.
 
+### El corte ciego: contraer, resolver o romper
+
+El anillo 8 solo evalúa un vértice cuando **todas** sus aristas incidentes
+tienen partida. Eso deja un hueco: varios vértices interiores unidos por
+aristas que nadie mide no tienen balance individual, pero sí un balance
+agregado. El anillo 9 no los ignora ni los promedia: los contrae.
+
+**9a — la componente se vuelve un vértice.** Los vértices interiores unidos
+por aristas `sin_medir` forman componentes conexas; cada una se contrae en un
+super-vértice `U` y las filas de `∂₁` se suman por `(sku, unidad)`. El borde
+`δU` son las aristas que cruzan la frontera de la componente y sí se midieron.
+Si su residual —entregado entrante menos declarado saliente— es distinto de
+cero, la masa se perdió dentro del corte: se publica `cortes_con_fuga` con
+`vertices`, `residual`, `frontera` ordenada, y la red cae a `frontera_rota` y
+`conservado = false` aunque el borde final cuadre (P-136a). El signo del
+residual distingue retención de pérdida y el cero no se publica (P-136b).
+
+**9b — lo que queda ciego se resuelve exacto.** Cuando `δU` no está
+completamente medido, las aristas incidentes sin partida son variables
+`x ≥ 0` y la componente impone `M x = b`, con `b` el saldo medido. El sistema
+se resuelve con un simplex de dos fases sobre `Fraction`, con regla de Bland y
+sin un solo `float`; la matriz de incidencia es totalmente unimodular, así que
+un término entero da una solución básica entera. Si no hay solución no
+negativa, se publica `obstrucciones_positividad` con sus `bordes` y su
+`delta_agregado`, y la frontera se rompe (P-136c). Si una variable queda con
+mínimo igual a máximo, su valor se publica en `flujos_deducidos`; la deducción
+es informativa y **no** mejora el veredicto (P-136d, P-136f).
+
+**La geometría del corte no admite atajos.** Cualquier arista `sin_medir`
+entre dos vértices interiores es interna a su componente; por tanto, toda
+arista de frontera no medida toca exactamente un vértice de la componente y su
+columna en la matriz del corte tiene un solo `±1`. Además, todo vértice no
+final tiene grado de salida ≥ 1 y las aristas que entran al nodo final están
+medidas, de modo que una componente válida no tiene salida de frontera sin
+medir. La consecuencia práctica: el ejemplo «`100` entran, `120` salen y queda
+una rama ciega saliente» no existe en una red bien formada. La obstrucción
+honesta es la contraria: con solo ramas ciegas entrantes y saldo medido
+positivo, la ecuación obliga a `x = -20` (P-136c).
+
+**La deducción retira incertidumbre, no materia.** Las etiquetas forzadas se
+quitan de `pivotes_para_cerrar`; `grados_libertad_no_medidos` pasa a ser el
+grado efectivo y, cuando la nulidad estructural era mayor, se conserva en
+`grados_libertad_estructurales`. Dos ramas ciegas paralelas con columnas
+idénticas dejan un grado estructural pero la no-negatividad las fija a cero
+(P-136e). Una deducción junto a una obstrucción no la tapa: gana el peor
+veredicto (P-136f).
+
+**La forma vieja no se rompe.** `cortes_con_fuga`, `obstrucciones_positividad`
+y `flujos_deducidos` solo se publican cuando existen; `grados_libertad_estructurales`
+solo aparece si hubo deducción que retirara un pivote. El recibo tipado del
+anillo 8 conserva exactamente su cuerpo y su digest `d194c70f…` (P-136g). El
+orden de las etapas no cambia el corte ni el digest (P-136i), una red sin
+cortes ciegos no publica ninguna de las tres claves (P-136j), y una fuga, una
+obstrucción o una deducción movida a mano no pasan la puerta de atrás
+(P-136h). El verificador autónomo rehace el análisis de cortes, la
+factibilidad, los flujos forzados y los grados efectivos desde las partidas,
+sin importar `protocol`.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -992,3 +1050,13 @@ importar `protocol`, y conserva `RC 0`/`RC 1`/`RC 2`.
 | la cadena multiplica entero y no depende del orden | P-135h |
 | sin fugas ni conversiones la forma del anillo 7 es la misma | P-135i |
 | fuga, pivote o factor manipulados no revalidan | P-135j |
+| el corte ciego se contrae y su borde medido delata la fuga | P-136a |
+| el residual lleva signo y el cero no se publica | P-136b |
+| una rama ciega entrante no puede absorber un delta positivo | P-136c |
+| la única rama ciega queda forzada a 30 | P-136d |
+| dos ramas ciegas paralelas bajan los grados de libertad a cero | P-136e |
+| una deducción no tapa una obstrucción | P-136f |
+| el recibo tipado del anillo 8 conserva su digest | P-136g |
+| toda fuga, obstrucción o deducción manipulada levanta | P-136h |
+| el orden de las etapas no cambia el corte | P-136i |
+| sin cortes ciegos las claves del anillo 9 no aparecen | P-136j |

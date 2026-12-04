@@ -25,6 +25,7 @@ import hashlib as _hashlib
 import json as _json
 import os as _os
 import sys as _sys
+from fractions import Fraction
 from typing import Dict, List, Sequence, Tuple
 
 FORMATO_DAG = "recibo-dag/1"
@@ -573,7 +574,9 @@ def _aristas_de_red(
 
 
 def _incidencia_red(
-    indices: Dict[str, Dict[str, object]], medidos: Sequence[str]
+    indices: Dict[str, Dict[str, object]],
+    medidos: Sequence[str],
+    deducidos: Sequence[Dict[str, object]] = (),
 ) -> Dict[str, object]:
     aristas = _aristas_de_red(indices)
     vertices = tuple(
@@ -630,6 +633,19 @@ def _incidencia_red(
     }
     if grados_libertad:
         resultado["pivotes_para_cerrar"] = pivotes_para_cerrar
+    if deducidos:
+        forzadas = {str(deducido["etiqueta"]) for deducido in deducidos}
+        filtrados = [
+            etiqueta
+            for etiqueta in resultado.get("pivotes_para_cerrar", [])
+            if etiqueta not in forzadas
+        ]
+        if len(filtrados) != len(resultado.get("pivotes_para_cerrar", [])):
+            resultado["grados_libertad_estructurales"] = grados_libertad
+            resultado["grados_libertad_no_medidos"] = len(filtrados)
+            resultado["pivotes_para_cerrar"] = filtrados
+    if resultado["grados_libertad_no_medidos"] == 0:
+        resultado.pop("pivotes_para_cerrar", None)
     return resultado
 
 
@@ -766,6 +782,364 @@ def _fugas_nodales(
                     {"nodo": nodo, "sku": sku, "unidad": unidad, "delta": delta}
                 )
     return fugas
+
+
+def _entero_del_corte(valor: Fraction) -> int:
+    if valor.denominator != 1:
+        raise ValueError("la deduccion del corte no es entera")
+    return int(valor)
+
+
+def _lp_max(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    objetivo: Sequence[int],
+) -> Tuple[str, object, object]:
+    """Maximiza `c . x` con `A x = b`, `x >= 0`, con aritmetica exacta."""
+
+    n = len(matriz)
+    m = len(objetivo)
+    if len(terminos) != n:
+        raise ValueError("el corte no tiene un termino por ecuacion")
+    for fila in matriz:
+        if len(fila) != m:
+            raise ValueError("la matriz del corte no es rectangular")
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ValueError("la matriz del corte no es entera")
+    for valor in terminos:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ValueError("el termino del corte no es entero")
+    for valor in objetivo:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ValueError("el objetivo del corte no es entero")
+    if m == 0:
+        if any(Fraction(termino) != 0 for termino in terminos):
+            return "infactible", None, None
+        return "optimo", Fraction(0), ()
+    if n == 0:
+        if any(Fraction(valor) > 0 for valor in objetivo):
+            return "ilimitado", None, None
+        return "optimo", Fraction(0), tuple(Fraction(0) for _ in range(m))
+
+    filas: List[List[Fraction]] = []
+    for indice in range(n):
+        fila = [Fraction(valor) for valor in matriz[indice]]
+        derecho = Fraction(terminos[indice])
+        if derecho < 0:
+            fila = [-valor for valor in fila]
+            derecho = -derecho
+        artificial = [
+            Fraction(1) if columna == indice else Fraction(0)
+            for columna in range(n)
+        ]
+        filas.append(fila + artificial + [derecho])
+    base = [m + indice for indice in range(n)]
+    total = m + n
+
+    def pivota(fila_pivote: int, columna: int) -> None:
+        pivote = filas[fila_pivote][columna]
+        filas[fila_pivote] = [valor / pivote for valor in filas[fila_pivote]]
+        for indice in range(len(filas)):
+            if indice == fila_pivote:
+                continue
+            factor = filas[indice][columna]
+            if factor:
+                filas[indice] = [
+                    valor - factor * referencia
+                    for valor, referencia in zip(filas[indice], filas[fila_pivote])
+                ]
+        base[fila_pivote] = columna
+
+    def itera(costes: Sequence[Fraction], columnas: int) -> Tuple[str, object]:
+        while True:
+            reducido = [Fraction(valor) for valor in costes] + [Fraction(0)]
+            basicas = set(base)
+            for indice, columna_basica in enumerate(base):
+                coste = costes[columna_basica]
+                if coste:
+                    fila = filas[indice]
+                    for columna in range(columnas):
+                        reducido[columna] -= coste * fila[columna]
+            entra = None
+            for columna in range(columnas):
+                if columna not in basicas and reducido[columna] > 0:
+                    entra = columna
+                    break
+            if entra is None:
+                valor = sum(
+                    (
+                        costes[base[indice]] * filas[indice][-1]
+                        for indice in range(len(filas))
+                    ),
+                    Fraction(0),
+                )
+                return "optimo", valor
+            salida = None
+            mejor = None
+            for indice in range(len(filas)):
+                coeficiente = filas[indice][entra]
+                if coeficiente > 0:
+                    cociente = filas[indice][-1] / coeficiente
+                    if (
+                        mejor is None
+                        or cociente < mejor
+                        or (
+                            cociente == mejor
+                            and salida is not None
+                            and base[indice] < base[salida]
+                        )
+                    ):
+                        mejor = cociente
+                        salida = indice
+            if salida is None:
+                return "ilimitado", None
+            pivota(salida, entra)
+
+    fase_uno = [Fraction(0)] * m + [Fraction(-1)] * n
+    estado, valor = itera(fase_uno, total)
+    if estado == "ilimitado":
+        raise ValueError("la fase uno del corte no se acoto")
+    if valor is None or valor < 0:
+        return "infactible", None, None
+
+    conservadas: List[int] = []
+    for indice in range(len(filas)):
+        if base[indice] >= m:
+            columna = None
+            for candidata in range(m):
+                if filas[indice][candidata] != 0:
+                    columna = candidata
+                    break
+            if columna is None:
+                continue
+            pivota(indice, columna)
+        conservadas.append(indice)
+    filas = [filas[indice] for indice in conservadas]
+    base = [base[indice] for indice in conservadas]
+    filas = [fila[:m] + [fila[-1]] for fila in filas]
+
+    estado, valor = itera([Fraction(valor) for valor in objetivo], m)
+    if estado == "ilimitado":
+        return "ilimitado", None, None
+    solucion = [Fraction(0)] * m
+    for indice, columna_basica in enumerate(base):
+        solucion[columna_basica] = filas[indice][-1]
+    return "optimo", valor, tuple(solucion)
+
+
+def _lp_rango(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    columna: int,
+) -> Tuple[str, object, object]:
+    """Rango exacto de una variable sobre `A x = b`, `x >= 0`."""
+
+    m = len(matriz[0]) if matriz else 0
+    estado, _valor, _solucion = _lp_max(matriz, terminos, [0] * m)
+    if estado != "optimo":
+        return estado, None, None
+    maximo_c = [1 if indice == columna else 0 for indice in range(m)]
+    estado, maximo, _solucion = _lp_max(matriz, terminos, maximo_c)
+    if estado != "optimo":
+        return estado, None, None
+    minimo_c = [-1 if indice == columna else 0 for indice in range(m)]
+    estado, negativo, _solucion = _lp_max(matriz, terminos, minimo_c)
+    if estado != "optimo":
+        return estado, None, None
+    if maximo is None or negativo is None:
+        return "ilimitado", None, None
+    return "optimo", -negativo, maximo
+
+
+def _analisis_cortes_red(
+    indices: Dict[str, Dict[str, object]],
+    partidas: Sequence[Dict[str, object]],
+) -> Tuple[List[Dict[str, object]], List[Dict[str, object]], List[Dict[str, object]]]:
+    """Recomputa cortes ciegos, obstrucciones y flujos forzados (anillo 9)."""
+
+    aristas = _aristas_de_red(indices)
+    arista_por_etiqueta = {
+        etiqueta: (origen, destino) for etiqueta, origen, destino in aristas
+    }
+    medido = {
+        (str(partida["etiqueta"]), str(partida["sku"]), str(partida["unidad"])): partida
+        for partida in partidas
+    }
+    etiquetas_medidas = {str(partida["etiqueta"]) for partida in partidas}
+    por_etiqueta: Dict[str, List[Dict[str, object]]] = {}
+    for partida in partidas:
+        por_etiqueta.setdefault(str(partida["etiqueta"]), []).append(partida)
+
+    entrantes: Dict[str, List[str]] = {}
+    salientes: Dict[str, List[str]] = {}
+    for etiqueta, origen, destino in aristas:
+        salientes.setdefault(origen, []).append(etiqueta)
+        entrantes.setdefault(destino, []).append(etiqueta)
+    interiores = sorted(set(entrantes) & set(salientes))
+
+    padre = {nodo: nodo for nodo in interiores}
+
+    def raiz(nodo: str) -> str:
+        while padre[nodo] != nodo:
+            padre[nodo] = padre[padre[nodo]]
+            nodo = padre[nodo]
+        return nodo
+
+    def une(primero: str, segundo: str) -> None:
+        raiz_primero = raiz(primero)
+        raiz_segundo = raiz(segundo)
+        if raiz_primero == raiz_segundo:
+            return
+        menor, mayor = sorted((raiz_primero, raiz_segundo))
+        padre[mayor] = menor
+
+    for etiqueta, origen, destino in aristas:
+        if etiqueta in etiquetas_medidas:
+            continue
+        if origen in padre and destino in padre:
+            une(origen, destino)
+
+    grupos: Dict[str, List[str]] = {}
+    for nodo in interiores:
+        grupos.setdefault(raiz(nodo), []).append(nodo)
+
+    cortes: List[Dict[str, object]] = []
+    obstrucciones: List[Dict[str, object]] = []
+    deducidos: List[Dict[str, object]] = []
+
+    for miembros in grupos.values():
+        vertices = tuple(sorted(miembros))
+        dentro = set(vertices)
+        incidentes = [
+            etiqueta
+            for etiqueta, origen, destino in aristas
+            if origen in dentro or destino in dentro
+        ]
+        ciegas = [etiqueta for etiqueta in incidentes if etiqueta not in etiquetas_medidas]
+        if not ciegas:
+            continue
+        frontera = [
+            etiqueta
+            for etiqueta, origen, destino in aristas
+            if (origen in dentro) != (destino in dentro)
+        ]
+        tipos = sorted(
+            {
+                (str(partida["sku"]), str(partida["unidad"]))
+                for etiqueta in incidentes
+                if etiqueta in etiquetas_medidas
+                for partida in por_etiqueta.get(etiqueta, ())
+            }
+        )
+        for sku, unidad in tipos:
+            bordes_medidos = [
+                etiqueta for etiqueta in frontera if (etiqueta, sku, unidad) in medido
+            ]
+            if len(bordes_medidos) == len(frontera):
+                residual = 0
+                for etiqueta in frontera:
+                    partida = medido[(etiqueta, sku, unidad)]
+                    _origen, destino = arista_por_etiqueta[etiqueta]
+                    if destino in dentro:
+                        residual += int(partida["cantidad_entregada"])
+                    else:
+                        residual -= int(partida["cantidad_declarada"])
+                if residual:
+                    cortes.append(
+                        {
+                            "vertices": list(vertices),
+                            "sku": sku,
+                            "unidad": unidad,
+                            "residual": residual,
+                            "frontera": list(frontera),
+                        }
+                    )
+                continue
+
+            variables = [
+                etiqueta
+                for etiqueta in incidentes
+                if (etiqueta, sku, unidad) not in medido
+            ]
+            matriz: List[List[int]] = []
+            terminos: List[int] = []
+            for vertice in vertices:
+                fila = []
+                for etiqueta in variables:
+                    origen, destino = arista_por_etiqueta[etiqueta]
+                    coeficiente = 0
+                    if origen == vertice:
+                        coeficiente += 1
+                    if destino == vertice:
+                        coeficiente -= 1
+                    fila.append(coeficiente)
+                matriz.append(fila)
+                derecho = 0
+                for etiqueta in incidentes:
+                    partida = medido.get((etiqueta, sku, unidad))
+                    if partida is None:
+                        continue
+                    origen, destino = arista_por_etiqueta[etiqueta]
+                    if destino == vertice:
+                        derecho += int(partida["cantidad_entregada"])
+                    if origen == vertice:
+                        derecho -= int(partida["cantidad_declarada"])
+                terminos.append(derecho)
+
+            estado, _valor, _solucion = _lp_max(
+                matriz, terminos, [0] * len(variables)
+            )
+            if estado == "infactible":
+                obstrucciones.append(
+                    {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "delta_agregado": sum(terminos),
+                    }
+                )
+                continue
+            if estado != "optimo":
+                continue
+            for posicion, etiqueta in enumerate(variables):
+                estado_j, minimo, maximo = _lp_rango(matriz, terminos, posicion)
+                if estado_j != "optimo" or minimo is None or maximo is None:
+                    continue
+                if minimo != maximo or etiqueta in etiquetas_medidas:
+                    continue
+                deducidos.append(
+                    {
+                        "etiqueta": etiqueta,
+                        "sku": sku,
+                        "unidad": unidad,
+                        "cantidad": _entero_del_corte(minimo),
+                    }
+                )
+
+    cortes.sort(
+        key=lambda corte: (
+            tuple(corte["vertices"]),
+            str(corte["sku"]),
+            str(corte["unidad"]),
+        )
+    )
+    obstrucciones.sort(
+        key=lambda obstruccion: (
+            tuple(obstruccion["vertices"]),
+            str(obstruccion["sku"]),
+            str(obstruccion["unidad"]),
+        )
+    )
+    deducidos.sort(
+        key=lambda deducido: (
+            str(deducido["etiqueta"]),
+            str(deducido["sku"]),
+            str(deducido["unidad"]),
+        )
+    )
+    return cortes, obstrucciones, deducidos
 
 
 def verificar_red(
@@ -1022,6 +1396,9 @@ def verificar_red(
             raise ValueError("las ramas del caudal no son las declaradas")
 
     fugas: List[Dict[str, object]] = []
+    cortes: List[Dict[str, object]] = []
+    obstrucciones: List[Dict[str, object]] = []
+    deducidos: List[Dict[str, object]] = []
     tipado_cierra = flujo_tipado is None
     if flujo_tipado is not None:
         if not isinstance(flujo_tipado, dict):
@@ -1157,10 +1534,36 @@ def verificar_red(
                 raise ValueError("las fugas nodales no se siguen de las partidas")
         elif "nodos_con_fuga" in datos:
             raise ValueError("la red declara fugas nodales sin fuga medible")
-        if datos.get("incidencia") != _incidencia_red(indices, etiquetas_tipadas):
+        cortes, obstrucciones, deducidos = _analisis_cortes_red(
+            indices, recomputadas
+        )
+        for clave, recomputado in (
+            ("cortes_con_fuga", cortes),
+            ("obstrucciones_positividad", obstrucciones),
+            ("flujos_deducidos", deducidos),
+        ):
+            if recomputado:
+                if datos.get(clave) != recomputado:
+                    raise ValueError(
+                        "los campos del anillo 9 no se siguen de las partidas: %s"
+                        % clave
+                    )
+            elif clave in datos:
+                raise ValueError(
+                    "la red publica %s sin corte ciego que lo sostenga" % clave
+                )
+        if datos.get("incidencia") != _incidencia_red(
+            indices, etiquetas_tipadas, deducidos
+        ):
             raise ValueError("la matriz de incidencia no se sigue de las etapas")
-    elif "incidencia" in datos or "nodos_con_fuga" in datos:
-        raise ValueError("la red publica incidencia o fugas sin caudal tipado")
+    elif (
+        "incidencia" in datos
+        or "nodos_con_fuga" in datos
+        or "cortes_con_fuga" in datos
+        or "obstrucciones_positividad" in datos
+        or "flujos_deducidos" in datos
+    ):
+        raise ValueError("la red publica incidencia o cortes sin caudal tipado")
 
     conservado = (
         not contradicciones
@@ -1169,6 +1572,8 @@ def verificar_red(
         and flujo_cierra
         and tipado_cierra
         and not fugas
+        and not cortes
+        and not obstrucciones
     )
     if datos.get("conservado") is not conservado:
         raise ValueError("la invariante de la red no se sigue de sus etapas")
@@ -1189,6 +1594,8 @@ def verificar_red(
     if flujo_tipado is not None and not tipado_cierra and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if fugas and _posicion("frontera_rota") > _posicion(peor):
+        peor = "frontera_rota"
+    if (cortes or obstrucciones) and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if datos.get("veredicto") != peor:
         raise ValueError("el veredicto de la red no se sigue de sus etapas y su caudal")
@@ -1274,6 +1681,36 @@ def verificar_red(
             lineas.append(
                 "fuga nodal | %s | %s | %s | delta %+d"
                 % (fuga["nodo"], fuga["sku"], fuga["unidad"], fuga["delta"])
+            )
+        for corte in datos.get("cortes_con_fuga") or []:
+            lineas.append(
+                "corte con fuga | %s | %s | %s | residual %+d"
+                % (
+                    " ".join(corte["vertices"]),
+                    corte["sku"],
+                    corte["unidad"],
+                    corte["residual"],
+                )
+            )
+        for obstruccion in datos.get("obstrucciones_positividad") or []:
+            lineas.append(
+                "obstruccion de positividad | %s | %s | %s | delta_agregado %+d"
+                % (
+                    " ".join(obstruccion["vertices"]),
+                    obstruccion["sku"],
+                    obstruccion["unidad"],
+                    obstruccion["delta_agregado"],
+                )
+            )
+        for deducido in datos.get("flujos_deducidos") or []:
+            lineas.append(
+                "flujo deducido | %s | %s | %s | cantidad %d"
+                % (
+                    deducido["etiqueta"],
+                    deducido["sku"],
+                    deducido["unidad"],
+                    deducido["cantidad"],
+                )
             )
         if "pivotes_para_cerrar" in incidencia:
             lineas.append(

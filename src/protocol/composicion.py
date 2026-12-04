@@ -73,6 +73,7 @@ import hashlib
 import json as _json
 from dataclasses import dataclass
 from enum import Enum
+from fractions import Fraction
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .ausencia import Testigo, VeredictoDeAusencia
@@ -1900,6 +1901,478 @@ def _fugas_nodales(
     return tuple(fugas)
 
 
+# ---------------------------------------------------------------------------
+# Anillo 9: cortes ciegos, positividad y flujos forzados
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CorteConFuga:
+    """Un corte ciego cuyo borde medido ya no puede cuadrar.
+
+    `vertices` es la componente de vertices interiores contraida; `residual` es
+    `Σ entregado entrante − Σ declarado saliente` sobre el borde medido. Un
+    residual distinto de cero es materia que el corte ciego tendria que crear o
+    destruir: no se promedia, se publica y rompe la frontera.
+    """
+
+    vertices: Tuple[str, ...]
+    sku: str
+    unidad: str
+    residual: int
+    frontera: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ObstruccionDePositividad:
+    """Un corte ciego que exigiria un flujo negativo.
+
+    `bordes` son las aristas sin medir de la componente; `delta_agregado` es el
+    desbalance medido que el corte deberia absorber. Si el sistema entero
+    `M x = b`, `x >= 0` no tiene solucion, no hay caudal fisico que cierre: la
+    red no se corrige con una sustitucion, se declara rota.
+    """
+
+    vertices: Tuple[str, ...]
+    sku: str
+    unidad: str
+    bordes: Tuple[str, ...]
+    delta_agregado: int
+
+
+@dataclass(frozen=True)
+class FlujoDeducido:
+    """Una arista ciega cuyo caudal queda forzado por el resto de la red.
+
+    La deduccion es informativa: no convierte una red en conservada por si
+    misma, pero retira una etiqueta libre de `pivotes_para_cerrar` y reduce los
+    grados de libertad efectivos.
+    """
+
+    etiqueta: str
+    sku: str
+    unidad: str
+    cantidad: int
+
+
+def _entero_exacto(valor: Fraction) -> int:
+    """Convierte una solucion racional exacta en entero, o levanta."""
+
+    if valor.denominator != 1:
+        raise ContratoViolado(
+            "la deduccion del corte no es entera", valor=str(valor)
+        )
+    return int(valor)
+
+
+def _lp_max(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    objetivo: Sequence[int],
+) -> Tuple[str, Optional[Fraction], Optional[Tuple[Fraction, ...]]]:
+    """Maximiza `c . x` con `A x = b`, `x >= 0`, sin un solo `float`.
+
+    Simplex de dos fases con regla de Bland y `Fraction`: las divisiones son
+    exactas y la aritmetica no depende de la plataforma. Devuelve
+    `("optimo", valor, x)`, `("infactible", None, None)` o
+    `("ilimitado", None, None)`. La incidencia de una red es totalmente
+    unimodular; con terminos enteros, todo vertice factible es entero.
+    """
+
+    n = len(matriz)
+    m = len(objetivo)
+    if len(terminos) != n:
+        raise ContratoViolado("el corte no tiene un termino por ecuacion")
+    for fila in matriz:
+        if len(fila) != m:
+            raise ContratoViolado("la matriz del corte no es rectangular")
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ContratoViolado("la matriz del corte no es entera", valor=valor)
+    for valor in terminos:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ContratoViolado("el termino del corte no es entero", valor=valor)
+    for valor in objetivo:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ContratoViolado("el objetivo del corte no es entero", valor=valor)
+    if m == 0:
+        if any(Fraction(termino) != 0 for termino in terminos):
+            return "infactible", None, None
+        return "optimo", Fraction(0), ()
+    if n == 0:
+        if any(Fraction(valor) > 0 for valor in objetivo):
+            return "ilimitado", None, None
+        return "optimo", Fraction(0), tuple(Fraction(0) for _ in range(m))
+
+    filas: List[List[Fraction]] = []
+    for indice in range(n):
+        fila = [Fraction(valor) for valor in matriz[indice]]
+        derecho = Fraction(terminos[indice])
+        if derecho < 0:
+            fila = [-valor for valor in fila]
+            derecho = -derecho
+        artificial = [
+            Fraction(1) if columna == indice else Fraction(0)
+            for columna in range(n)
+        ]
+        filas.append(fila + artificial + [derecho])
+    base = [m + indice for indice in range(n)]
+    total = m + n
+
+    def pivota(fila_pivote: int, columna: int) -> None:
+        pivote = filas[fila_pivote][columna]
+        filas[fila_pivote] = [valor / pivote for valor in filas[fila_pivote]]
+        for indice in range(len(filas)):
+            if indice == fila_pivote:
+                continue
+            factor = filas[indice][columna]
+            if factor:
+                filas[indice] = [
+                    valor - factor * referencia
+                    for valor, referencia in zip(filas[indice], filas[fila_pivote])
+                ]
+        base[fila_pivote] = columna
+
+    def itera(
+        costes: Sequence[Fraction], columnas: int
+    ) -> Tuple[str, Optional[Fraction]]:
+        while True:
+            reducido = [Fraction(valor) for valor in costes] + [Fraction(0)]
+            basicas = set(base)
+            for indice, columna_basica in enumerate(base):
+                coste = costes[columna_basica]
+                if coste:
+                    fila = filas[indice]
+                    for columna in range(columnas):
+                        reducido[columna] -= coste * fila[columna]
+            entra = None
+            for columna in range(columnas):
+                if columna not in basicas and reducido[columna] > 0:
+                    entra = columna
+                    break
+            if entra is None:
+                valor = sum(
+                    (
+                        costes[base[indice]] * filas[indice][-1]
+                        for indice in range(len(filas))
+                    ),
+                    Fraction(0),
+                )
+                return "optimo", valor
+            salida = None
+            mejor: Optional[Fraction] = None
+            for indice in range(len(filas)):
+                coeficiente = filas[indice][entra]
+                if coeficiente > 0:
+                    cociente = filas[indice][-1] / coeficiente
+                    if (
+                        mejor is None
+                        or cociente < mejor
+                        or (
+                            cociente == mejor
+                            and salida is not None
+                            and base[indice] < base[salida]
+                        )
+                    ):
+                        mejor = cociente
+                        salida = indice
+            if salida is None:
+                return "ilimitado", None
+            pivota(salida, entra)
+
+    fase_uno = [Fraction(0)] * m + [Fraction(-1)] * n
+    estado, valor = itera(fase_uno, total)
+    if estado == "ilimitado":  # pragma: no cover - la fase uno esta acotada
+        raise ContratoViolado("la fase uno del corte no se acoto")
+    if valor is None or valor < 0:
+        return "infactible", None, None
+
+    conservadas: List[int] = []
+    for indice in range(len(filas)):
+        if base[indice] >= m:
+            columna = None
+            for candidata in range(m):
+                if filas[indice][candidata] != 0:
+                    columna = candidata
+                    break
+            if columna is None:
+                continue
+            pivota(indice, columna)
+        conservadas.append(indice)
+    filas = [filas[indice] for indice in conservadas]
+    base = [base[indice] for indice in conservadas]
+    filas = [fila[:m] + [fila[-1]] for fila in filas]
+
+    estado, valor = itera([Fraction(valor) for valor in objetivo], m)
+    if estado == "ilimitado":
+        return "ilimitado", None, None
+    solucion = [Fraction(0)] * m
+    for indice, columna_basica in enumerate(base):
+        solucion[columna_basica] = filas[indice][-1]
+    return "optimo", valor, tuple(solucion)
+
+
+def _lp_rango(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    columna: int,
+) -> Tuple[str, Optional[Fraction], Optional[Fraction]]:
+    """Rango exacto de una variable sobre `A x = b`, `x >= 0`.
+
+    `minimo == maximo` significa que la red obliga ese caudal: no es una
+    eleccion del auditor, es la unica sustitucion compatible con la
+    no-negatividad. Un sistema infactible se publica como obstruccion; uno
+    ilimitado no fuerza nada.
+    """
+
+    m = len(matriz[0]) if matriz else 0
+    estado, _valor, _solucion = _lp_max(matriz, terminos, [0] * m)
+    if estado != "optimo":
+        return estado, None, None
+    maximo_c = [1 if indice == columna else 0 for indice in range(m)]
+    estado, maximo, _solucion = _lp_max(matriz, terminos, maximo_c)
+    if estado != "optimo":
+        return estado, None, None
+    minimo_c = [-1 if indice == columna else 0 for indice in range(m)]
+    estado, negativo, _solucion = _lp_max(matriz, terminos, minimo_c)
+    if estado != "optimo":
+        return estado, None, None
+    if maximo is None or negativo is None:  # pragma: no cover - invariante
+        return "ilimitado", None, None
+    return "optimo", -negativo, maximo
+
+
+def _analisis_cortes(
+    etapas: Sequence[ReciboDag], flujo_tipado: Optional[FlujoTipado]
+) -> Tuple[
+    Tuple[CorteConFuga, ...],
+    Tuple[ObstruccionDePositividad, ...],
+    Tuple[FlujoDeducido, ...],
+]:
+    """Contrae los cortes ciegos y decide que se puede deducir de ellos.
+
+    Un corte ciego es una componente de vertices interiores unidos por aristas
+    que ninguna partida mide. Para cada fibra `(sku, unidad)` que aparece en el
+    borde medido de la componente:
+
+    - si **todo** el borde esta medido, el residual agregado se publica como
+      `corte_con_fuga` cuando no es cero (9a);
+    - si queda borde sin medir, se resuelve `M x = b`, `x >= 0` por vertice. Un
+      sistema infactible es una `obstruccion_de_positividad`; una variable con
+      minimo igual a maximo es un `flujo_deducido` (9b).
+
+    Los vertices de una componente con solo aristas ciegas internas no se
+    mezclan con las fugas nodales del anillo 8: esas ya las mide
+    `_fugas_nodales` cuando todas las aristas incidentes tienen la fibra.
+    """
+
+    if flujo_tipado is None:
+        return (), (), ()
+    aristas = _aristas_de_red(etapas)
+    arista_por_etiqueta = {
+        etiqueta: (origen, destino) for etiqueta, origen, destino in aristas
+    }
+    etiquetas_medidas = set(flujo_tipado.etiquetas)
+    partidas = {(partida.etiqueta, partida.tipo): partida for partida in flujo_tipado.partidas}
+    por_etiqueta: Dict[str, List[PartidaTipada]] = {}
+    for partida in flujo_tipado.partidas:
+        por_etiqueta.setdefault(partida.etiqueta, []).append(partida)
+
+    entrantes: Dict[str, List[str]] = {}
+    salientes: Dict[str, List[str]] = {}
+    for etiqueta, origen, destino in aristas:
+        salientes.setdefault(origen, []).append(etiqueta)
+        entrantes.setdefault(destino, []).append(etiqueta)
+    interiores = sorted(set(entrantes) & set(salientes))
+
+    padre = {nodo: nodo for nodo in interiores}
+
+    def raiz(nodo: str) -> str:
+        while padre[nodo] != nodo:
+            padre[nodo] = padre[padre[nodo]]
+            nodo = padre[nodo]
+        return nodo
+
+    def une(primero: str, segundo: str) -> None:
+        raiz_primero = raiz(primero)
+        raiz_segundo = raiz(segundo)
+        if raiz_primero == raiz_segundo:
+            return
+        menor, mayor = sorted((raiz_primero, raiz_segundo))
+        padre[mayor] = menor
+
+    for etiqueta, origen, destino in aristas:
+        if etiqueta in etiquetas_medidas:
+            continue
+        if origen in padre and destino in padre:
+            une(origen, destino)
+
+    grupos: Dict[str, List[str]] = {}
+    for nodo in interiores:
+        grupos.setdefault(raiz(nodo), []).append(nodo)
+
+    cortes: List[CorteConFuga] = []
+    obstrucciones: List[ObstruccionDePositividad] = []
+    deducidos: List[FlujoDeducido] = []
+
+    for miembros in grupos.values():
+        vertices = tuple(sorted(miembros))
+        dentro = set(vertices)
+        incidentes = [
+            etiqueta
+            for etiqueta, origen, destino in aristas
+            if origen in dentro or destino in dentro
+        ]
+        ciegas = [
+            etiqueta for etiqueta in incidentes if etiqueta not in etiquetas_medidas
+        ]
+        if not ciegas:
+            continue
+        frontera = [
+            etiqueta
+            for etiqueta, origen, destino in aristas
+            if (origen in dentro) != (destino in dentro)
+        ]
+        tipos = sorted(
+            {
+                partida.tipo
+                for etiqueta in incidentes
+                if etiqueta in etiquetas_medidas
+                for partida in por_etiqueta.get(etiqueta, ())
+            }
+        )
+        for tipo in tipos:
+            bordes_medidos = [
+                etiqueta
+                for etiqueta in frontera
+                if (etiqueta, tipo) in partidas
+            ]
+            if len(bordes_medidos) == len(frontera):
+                residual = 0
+                for etiqueta in frontera:
+                    partida = partidas[(etiqueta, tipo)]
+                    _origen, destino = arista_por_etiqueta[etiqueta]
+                    if destino in dentro:
+                        residual += partida.cantidad_entregada
+                    else:
+                        residual -= partida.cantidad_declarada
+                if residual != 0:
+                    cortes.append(
+                        CorteConFuga(
+                            vertices=vertices,
+                            sku=tipo[0],
+                            unidad=tipo[1],
+                            residual=residual,
+                            frontera=tuple(frontera),
+                        )
+                    )
+                continue
+
+            variables = [
+                etiqueta
+                for etiqueta in incidentes
+                if (etiqueta, tipo) not in partidas
+            ]
+            matriz: List[List[int]] = []
+            terminos: List[int] = []
+            for vertice in vertices:
+                fila = []
+                for etiqueta in variables:
+                    origen, destino = arista_por_etiqueta[etiqueta]
+                    coeficiente = 0
+                    if origen == vertice:
+                        coeficiente += 1
+                    if destino == vertice:
+                        coeficiente -= 1
+                    fila.append(coeficiente)
+                matriz.append(fila)
+                derecho = 0
+                for etiqueta in incidentes:
+                    partida = partidas.get((etiqueta, tipo))
+                    if partida is None:
+                        continue
+                    origen, destino = arista_por_etiqueta[etiqueta]
+                    if destino == vertice:
+                        derecho += partida.cantidad_entregada
+                    if origen == vertice:
+                        derecho -= partida.cantidad_declarada
+                terminos.append(derecho)
+
+            estado, _valor, _solucion = _lp_max(matriz, terminos, [0] * len(variables))
+            if estado == "infactible":
+                obstrucciones.append(
+                    ObstruccionDePositividad(
+                        vertices=vertices,
+                        sku=tipo[0],
+                        unidad=tipo[1],
+                        bordes=tuple(variables),
+                        delta_agregado=sum(terminos),
+                    )
+                )
+                continue
+            if estado != "optimo":  # pragma: no cover - objetivo cero acotado
+                continue
+            for posicion, etiqueta in enumerate(variables):
+                estado_j, minimo, maximo = _lp_rango(
+                    matriz, terminos, posicion
+                )
+                if estado_j != "optimo" or minimo is None or maximo is None:
+                    continue
+                if minimo != maximo:
+                    continue
+                if etiqueta in etiquetas_medidas:
+                    continue
+                deducidos.append(
+                    FlujoDeducido(
+                        etiqueta=etiqueta,
+                        sku=tipo[0],
+                        unidad=tipo[1],
+                        cantidad=_entero_exacto(minimo),
+                    )
+                )
+
+    cortes.sort(key=lambda corte: (corte.vertices, corte.sku, corte.unidad))
+    obstrucciones.sort(
+        key=lambda obstruccion: (
+            obstruccion.vertices,
+            obstruccion.sku,
+            obstruccion.unidad,
+        )
+    )
+    deducidos.sort(
+        key=lambda deducido: (deducido.etiqueta, deducido.sku, deducido.unidad)
+    )
+    return tuple(cortes), tuple(obstrucciones), tuple(deducidos)
+
+
+def _incidencia_con_deducciones(
+    incidencia: Dict[str, object], deducidos: Sequence[FlujoDeducido]
+) -> Dict[str, object]:
+    """Retira de `pivotes_para_cerrar` las etiquetas que el corte ya forzo.
+
+    Los grados de libertad publicados pasan a ser los efectivos: la nulidad
+    estructural menos las columnas libres que la no-negatividad ya determino.
+    Cuando no se retira ninguna etiqueta, el diccionario se devuelve intacto
+    para que un recibo del anillo 8 conserve su cuerpo y su digest byte a byte.
+    """
+
+    if not deducidos:
+        return incidencia
+    etiquetas = {deducido.etiqueta for deducido in deducidos}
+    pivotes = incidencia["pivotes_para_cerrar"]
+    assert isinstance(pivotes, list)
+    filtrados = [etiqueta for etiqueta in pivotes if etiqueta not in etiquetas]
+    if len(filtrados) == len(pivotes):
+        return incidencia
+    resultado = dict(incidencia)
+    estructural = incidencia["grados_libertad_no_medidos"]
+    assert isinstance(estructural, int)
+    resultado["grados_libertad_estructurales"] = estructural
+    resultado["grados_libertad_no_medidos"] = len(filtrados)
+    resultado["pivotes_para_cerrar"] = filtrados
+    return resultado
+
+
 def _clave_de_etapa(etapa: ReciboDag) -> Tuple[str, str]:
     """Orden canonico de las etapas: nodo primero, digest del DAG despues."""
 
@@ -2124,6 +2597,8 @@ class ReciboRed:
             and (self.flujo is None or self.flujo.cierra)
             and (self.flujo_tipado is None or self.flujo_tipado.cierra)
             and not self.nodos_con_fuga
+            and not self.cortes_con_fuga
+            and not self.obstrucciones_positividad
         )
 
     @property
@@ -2140,11 +2615,20 @@ class ReciboRed:
 
     @property
     def incidencia(self) -> Optional[Dict[str, object]]:
-        """La matriz de borde, solo cuando hay caudal tipado que la vuelva legible."""
+        """La matriz de borde, solo cuando hay caudal tipado que la vuelva legible.
+
+        Los grados de libertad y los pivotes son los **efectivos**: las
+        etiquetas que un corte ciego ya forzo dejan de ser libres. Si no hay
+        deducciones, el diccionario es el mismo del anillo 8.
+        """
 
         if self.flujo_tipado is None:
             return None
-        return _incidencia_de_red(self.etapas, self.flujo_tipado.etiquetas)
+        bruta = _incidencia_de_red(self.etapas, self.flujo_tipado.etiquetas)
+        _cortes, _obstrucciones, deducidos = _analisis_cortes(
+            self.etapas, self.flujo_tipado
+        )
+        return _incidencia_con_deducciones(bruta, deducidos)
 
     @property
     def grados_libertad_no_medidos(self) -> Optional[int]:
@@ -2186,6 +2670,30 @@ class ReciboRed:
         return _fugas_nodales(self.etapas, self.flujo_tipado)
 
     @property
+    def cortes_con_fuga(self) -> Tuple[CorteConFuga, ...]:
+        """Cortes ciegos cuyo borde medido no cierra (anillo 9a)."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes(self.etapas, self.flujo_tipado)[0]
+
+    @property
+    def obstrucciones_positividad(self) -> Tuple[ObstruccionDePositividad, ...]:
+        """Cortes ciegos que exigirian un caudal negativo (anillo 9b)."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes(self.etapas, self.flujo_tipado)[1]
+
+    @property
+    def flujos_deducidos(self) -> Tuple[FlujoDeducido, ...]:
+        """Aristas ciegas cuyo caudal queda forzado por el resto de la red."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes(self.etapas, self.flujo_tipado)[2]
+
+    @property
     def declarado(self) -> Optional[int]:
         return self.cantidad_declarada
 
@@ -2220,7 +2728,12 @@ class ReciboRed:
         """
 
         if self.flujo_tipado is not None:
-            return self.flujo_tipado.cierra and not self.nodos_con_fuga
+            return (
+                self.flujo_tipado.cierra
+                and not self.nodos_con_fuga
+                and not self.cortes_con_fuga
+                and not self.obstrucciones_positividad
+            )
         return self.flujo is not None and self.flujo.cierra
 
     @property
@@ -2246,6 +2759,8 @@ class ReciboRed:
         if self.flujo_tipado is not None and not self.flujo_tipado.cierra:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         if self.nodos_con_fuga:
+            considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+        if self.cortes_con_fuga or self.obstrucciones_positividad:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         return peor
 
@@ -2341,6 +2856,38 @@ class ReciboRed:
                 salida.append(
                     "pivotes para cerrar | %s"
                     % " ".join(self.pivotes_para_cerrar)
+                )
+            for corte in self.cortes_con_fuga:
+                salida.append(
+                    "corte con fuga | %s | %s | %s | residual %+d | frontera %s"
+                    % (
+                        " ".join(corte.vertices),
+                        corte.sku,
+                        corte.unidad,
+                        corte.residual,
+                        " ".join(corte.frontera),
+                    )
+                )
+            for obstruccion in self.obstrucciones_positividad:
+                salida.append(
+                    "obstruccion de positividad | %s | %s | %s | delta_agregado %+d | bordes %s"
+                    % (
+                        " ".join(obstruccion.vertices),
+                        obstruccion.sku,
+                        obstruccion.unidad,
+                        obstruccion.delta_agregado,
+                        " ".join(obstruccion.bordes),
+                    )
+                )
+            for deducido in self.flujos_deducidos:
+                salida.append(
+                    "flujo deducido | %s | %s | %s | cantidad %d"
+                    % (
+                        deducido.etiqueta,
+                        deducido.sku,
+                        deducido.unidad,
+                        deducido.cantidad,
+                    )
                 )
         salida.append("-> %s" % self.veredicto.value)
         return salida
@@ -2456,6 +3003,41 @@ class ReciboRed:
                         "delta": delta,
                     }
                     for nodo, sku, unidad, delta in fugas
+                ]
+            cortes = self.cortes_con_fuga
+            if cortes:
+                cuerpo["cortes_con_fuga"] = [
+                    {
+                        "vertices": list(corte.vertices),
+                        "sku": corte.sku,
+                        "unidad": corte.unidad,
+                        "residual": corte.residual,
+                        "frontera": list(corte.frontera),
+                    }
+                    for corte in cortes
+                ]
+            obstrucciones = self.obstrucciones_positividad
+            if obstrucciones:
+                cuerpo["obstrucciones_positividad"] = [
+                    {
+                        "vertices": list(obstruccion.vertices),
+                        "sku": obstruccion.sku,
+                        "unidad": obstruccion.unidad,
+                        "bordes": list(obstruccion.bordes),
+                        "delta_agregado": obstruccion.delta_agregado,
+                    }
+                    for obstruccion in obstrucciones
+                ]
+            deducidos = self.flujos_deducidos
+            if deducidos:
+                cuerpo["flujos_deducidos"] = [
+                    {
+                        "etiqueta": deducido.etiqueta,
+                        "sku": deducido.sku,
+                        "unidad": deducido.unidad,
+                        "cantidad": deducido.cantidad,
+                    }
+                    for deducido in deducidos
                 ]
         return cuerpo
 

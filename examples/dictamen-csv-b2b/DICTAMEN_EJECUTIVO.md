@@ -46,4 +46,4 @@ python3 verificar_recibo.py
 
 ## Limite
 
-La red certifica continuidad de bytes entre etapas y aritmetica exacta del caudal declarado; no prueba que cada etapa pesara el lote. El caudal tipado exige una sola unidad terminal por SKU en las partidas medidas; solo convierte cuando el caso declara una tabla de conversion entera y aciclica, y no certifica los bordes que quedaron sin medir: `grados_libertad_no_medidos` publica cuantos y `pivotes_para_cerrar` nombra cuales medir para cerrarlos.
+La red certifica continuidad de bytes entre etapas y aritmetica exacta del caudal declarado; no prueba que cada etapa pesara el lote. El caudal tipado exige una sola unidad terminal por SKU en las partidas medidas; solo convierte cuando el caso declara una tabla de conversion entera y aciclica, y no certifica los bordes que quedaron sin medir: `grados_libertad_no_medidos` publica cuantos, `pivotes_para_cerrar` nombra cuales medir para cerrarlos y un corte ciego se contrae en `U`: si su borde medido no cierra o exige un flujo negativo, se publica como corte con fuga u obstruccion de positividad y la red no conserva.

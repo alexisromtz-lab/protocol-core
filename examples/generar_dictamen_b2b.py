@@ -60,6 +60,7 @@ FORMATO_PROCEDENCIA_RED = "procedencia-red-b2b/1"
 if os.path.join(RAIZ, "src") not in sys.path:
     sys.path.insert(0, os.path.join(RAIZ, "src"))
 
+from protocol.ausencia import pagina_desde_manifiesto  # noqa: E402
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
     CaudalDeRama,
@@ -67,16 +68,21 @@ from protocol.composicion import (  # noqa: E402
     FlujoDeRed,
     FlujoTipado,
     PartidaTipada,
+    Recibo,
     ReciboDag,
     ReciboRed,
+    Tramo,
+    VeredictoDeComposicion,
     a_dict_dag,
     a_dict_red,
+    componer_dag,
     componer_desde_externos,
     componer_red_dag,
     desde_dict_dag,
     desde_dict_red,
     procedencia_de_externos,
 )
+from protocol.ubicacion import leer_manifiesto  # noqa: E402
 
 
 def _leer(ruta: str) -> Dict[str, object]:
@@ -712,6 +718,82 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
                 "En cada vertice interior con incidencia completa se cumple "
                 "`∂₁f = 0`; no hay fuga nodal que el total final pueda esconder."
             )
+        cortes = red.cortes_con_fuga
+        if cortes:
+            lineas.extend(
+                [
+                    "",
+                    "**Cortes ciegos con fuga (anillo 9a).** Los vertices "
+                    "interiores unidos por bordes que ninguna partida mide se "
+                    "contraen en un solo `U`; si su borde medido no cierra, la "
+                    "masa se pierde dentro del corte y el veredicto cae a "
+                    "`frontera_rota`.",
+                    "",
+                    "| corte | sku | unidad | residual (entra - sale) | frontera |",
+                    "|---|---|---|---|---|",
+                ]
+            )
+            for corte in cortes:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %+d | %s |"
+                    % (
+                        " ".join(corte.vertices),
+                        corte.sku,
+                        corte.unidad,
+                        corte.residual,
+                        ", ".join("`%s`" % etiqueta for etiqueta in corte.frontera),
+                    )
+                )
+        obstrucciones = red.obstrucciones_positividad
+        if obstrucciones:
+            lineas.extend(
+                [
+                    "",
+                    "**Obstrucciones de positividad (anillo 9b).** El sistema "
+                    "`M x = b` del corte no tiene solucion con `x >= 0`: el "
+                    "borde ciego tendria que transportar una cantidad negativa. "
+                    "No es una eleccion entre flujos, es una frontera rota.",
+                    "",
+                    "| corte | sku | unidad | bordes ciegos | delta agregado |",
+                    "|---|---|---|---|---|",
+                ]
+            )
+            for obstruccion in obstrucciones:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %s | %+d |"
+                    % (
+                        " ".join(obstruccion.vertices),
+                        obstruccion.sku,
+                        obstruccion.unidad,
+                        ", ".join("`%s`" % etiqueta for etiqueta in obstruccion.bordes),
+                        obstruccion.delta_agregado,
+                    )
+                )
+        deducidos = red.flujos_deducidos
+        if deducidos:
+            lineas.extend(
+                [
+                    "",
+                    "**Flujos deducidos (anillo 9b).** La no-negatividad y el "
+                    "resto de la red fijan estos bordes ciegos; dejan de ser "
+                    "grados de libertad. Deducir no convierte una fuga en "
+                    "conservacion: solo retira la incertidumbre.",
+                    "",
+                    "| borde | sku | unidad | cantidad forzada |",
+                    "|---|---|---|---|",
+                ]
+            )
+            for deducido in deducidos:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %d |"
+                    % (
+                        deducido.etiqueta,
+                        deducido.sku,
+                        deducido.unidad,
+                        deducido.cantidad,
+                    )
+                )
+        estructural = incidencia.get("grados_libertad_estructurales")
         if red.pivotes_para_cerrar:
             lineas.append(
                 "Quedan **%d** grados de libertad no medidos. Los pivotes para "
@@ -721,6 +803,12 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
                     incidencia["grados_libertad_no_medidos"],
                     ", ".join("`%s`" % pivote for pivote in red.pivotes_para_cerrar),
                 )
+            )
+        elif estructural is not None:
+            lineas.append(
+                "La nulidad estructural era **%d**, pero la no-negatividad ya "
+                "forzo **%d** borde(s) ciego(s): `grados_libertad_no_medidos = 0`."
+                % (estructural, len(deducidos))
             )
         else:
             lineas.append(
@@ -783,8 +871,11 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
                 "El caudal tipado exige una sola unidad terminal por SKU en las "
                 "partidas medidas; solo convierte cuando el caso declara una tabla "
                 "de conversion entera y aciclica, y no certifica los bordes que "
-                "quedaron sin medir: `grados_libertad_no_medidos` publica cuantos y "
-                "`pivotes_para_cerrar` nombra cuales medir para cerrarlos."
+                "quedaron sin medir: `grados_libertad_no_medidos` publica cuantos, "
+                "`pivotes_para_cerrar` nombra cuales medir para cerrarlos y un "
+                "corte ciego se contrae en `U`: si su borde medido no cierra o "
+                "exige un flujo negativo, se publica como corte con fuga u "
+                "obstruccion de positividad y la red no conserva."
                 if red.flujo_tipado is not None
                 else "Sin caudal tipado, la unidad no se comprueba."
             ),
@@ -979,7 +1070,7 @@ def _bytes(directorio: str, nombre: str) -> bytes:
 
 
 def auto_test(caso: Dict[str, object]) -> int:
-    """Cinco comprobaciones para el DAG; seis para la red, sin red ni relojes."""
+    """Cinco comprobaciones para el DAG; ocho para la red, sin red ni relojes."""
 
     if _es_red(caso):
         return _auto_test_red(caso)
@@ -1202,6 +1293,127 @@ def _auto_test_anillo8(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo9(directorio: str) -> int:
+    """Ejercita corte contraido, obstruccion y flujo forzado (anillo 9).
+
+    Tres redes sinteticas: un corte ciego cuyo borde medido pierde masa, un
+    corte que exigiria un caudal negativo y un borde ciego que queda forzado a
+    una cantidad unica. Las tres pasan por el verificador autonomo emitido: la
+    fuga y la obstruccion devuelven RC 1, la deduccion RC 0. Nada de esto toca
+    los paquetes versionados.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str, veredicto=VeredictoDeComposicion.INTACTA):
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=veredicto,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(etapas, partidas) -> ReciboRed:
+        return componer_red_dag(
+            tuple(etapas),
+            flujo_tipado=FlujoTipado(
+                tuple(PartidaTipada(*partida) for partida in partidas), ()
+            ),
+        )
+
+    # 1 · 9a: {b,c} es un solo U; el borde medido entra 20 y sale 15.
+    red_fuga = red_de(
+        (
+            etapa("b", ("a1", "a2")),
+            etapa("c", ("b", "e")),
+            etapa("d", ("c", "f")),
+        ),
+        (
+            ("a1->b", "SKU-1", "pieza", 5, 5),
+            ("a2->b", "SKU-1", "pieza", 5, 5),
+            ("e->c", "SKU-1", "pieza", 10, 10),
+            ("c->d", "SKU-1", "pieza", 15, 15),
+            ("f->d", "SKU-1", "pieza", 10, 10),
+        ),
+    )
+    if [corte.vertices for corte in red_fuga.cortes_con_fuga] != [("b", "c")]:
+        print("AUTOTEST | fallo | el corte ciego no se contrajo en un vertice")
+        return 1
+    if red_fuga.cortes_con_fuga[0].residual != 5:
+        print("AUTOTEST | fallo | el residual del corte no es el borde medido")
+        return 1
+    if red_fuga.conservado or red_fuga.veredicto.value != "frontera_rota":
+        print("AUTOTEST | fallo | la fuga del corte no rompio la frontera")
+        return 1
+    # 2 · 9b: b recibe 120 medidos y declara 100; -x = 20 no tiene x >= 0.
+    red_obstruccion = red_de(
+        (etapa("b", ("u", "a")), etapa("d", ("b", "f"))),
+        (
+            ("a->b", "SKU-1", "pieza", 120, 120),
+            ("b->d", "SKU-1", "pieza", 100, 100),
+            ("f->d", "SKU-1", "pieza", 0, 0),
+        ),
+    )
+    if [ob.bordes for ob in red_obstruccion.obstrucciones_positividad] != [("u->b",)]:
+        print("AUTOTEST | fallo | la rama ciega negativa no se publico")
+        return 1
+    if red_obstruccion.conservado:
+        print("AUTOTEST | fallo | la obstruccion de positividad conservo")
+        return 1
+    # 3 · 9b: b declara 30 sin recibir nada medido; su unica rama es 30.
+    red_deduccion = red_de(
+        (etapa("b", ("u", "a")), etapa("d", ("b", "f"))),
+        (
+            ("a->b", "SKU-1", "pieza", 0, 0),
+            ("b->d", "SKU-1", "pieza", 30, 30),
+            ("f->d", "SKU-1", "pieza", 0, 0),
+        ),
+    )
+    if [
+        (d.etiqueta, d.cantidad) for d in red_deduccion.flujos_deducidos
+    ] != [("u->b", 30)]:
+        print("AUTOTEST | fallo | la rama ciega no quedo forzada a 30")
+        return 1
+    incidencia = red_deduccion.incidencia
+    assert incidencia is not None
+    if incidencia["grados_libertad_no_medidos"] != 0:
+        print("AUTOTEST | fallo | la deduccion no cerro los grados de libertad")
+        return 1
+    if not red_deduccion.conservado:
+        print("AUTOTEST | fallo | la deduccion informativa rompio la red")
+        return 1
+    # 4 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = ((red_fuga, 1), (red_obstruccion, 1), (red_deduccion, 0))
+    for indice, (red, rc) in enumerate(esperados):
+        caso = a_dict_red(red)
+        destino = os.path.join(directorio, "autotest-anillo9-%d" % indice)
+        generar(caso, destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 9 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -1251,7 +1463,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # pasan por el mismo verificador emitido.
         if _auto_test_anillo8(segundo) != 0:
             return 1
-        print("AUTOTEST | 7 comprobaciones | conforme")
+        # 8 · los casos sinteticos del anillo 9 (corte con fuga, obstruccion,
+        # deduccion) pasan por el mismo verificador emitido.
+        if _auto_test_anillo9(segundo) != 0:
+            return 1
+        print("AUTOTEST | 8 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)
