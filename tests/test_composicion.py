@@ -62,6 +62,7 @@ from protocol.ausencia import (  # noqa: E402
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
     FORMATO_EXTERNO,
+    FORMATO_RED,
     RANGO,
     EstadoDeFrontera,
     Recibo,
@@ -69,11 +70,14 @@ from protocol.composicion import (  # noqa: E402
     VeredictoDeComposicion,
     a_dict,
     a_dict_dag,
+    a_dict_red,
     componer,
     componer_dag,
     componer_desde_externos,
+    componer_red_dag,
     desde_dict,
     desde_dict_dag,
+    desde_dict_red,
     identidad,
     procedencia_de_externos,
 )
@@ -2335,3 +2339,201 @@ class TestDictamenB2B(_unittest.TestCase):
             self.assertEqual(codigo, 1, salida)
             self.assertIn("-> frontera_rota", salida)
         _sys.stderr.write("MEDICION | P-131f | verificador emitido | RC 0/1/2 | sin protocol\n")
+
+
+class TestRedMultietapa(_unittest.TestCase):
+    """P-132 — la red: varias convergencias encadenadas y un linaje que no se dobla.
+
+    QUE MIDE. Que `componer_red_dag` no confunda «dos caminos» con «dos
+    fuentes»: en un diamante `A1,A2 -> B`, `A1,A2 -> C`, `B,C -> D` la masa es
+    dos y la suma ingenua por rama directa es cuatro; la diferencia se publica
+    como `doble_conteo` en vez de esconderse. Mide tambien que el borde entre
+    etapas se compara contra la pagina que la etapa de arriba declaro, que una
+    fuente con dos paginas distintas se publica como contradiccion, y que un
+    ciclo o un linaje manipulado levantan en vez de convertirse en red valida.
+
+    LO QUE NO MIDE. Que cada etapa hiciera bien su transformacion —la red
+    certifica continuidad de bytes y clausura de fuentes, no correccion—; ni
+    que dos raices distintas sean objetos independientes: comparten nombre en
+    el grafo y la red no reconstruye quien copio a quien.
+    """
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str], **extra):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes],
+            nodo,
+            pagina.filas,
+            **extra,
+        )
+
+    def _diamante(self):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("B", pagina, ("A1", "A2")),
+            self._etapa("C", pagina, ("A1", "A2")),
+            self._etapa("D", pagina, ("B", "C")),
+        )
+
+    def test_p132a_el_diamante_cuenta_cada_fuente_una_vez(self) -> None:
+        pagina, b, c, d = self._diamante()
+        red = componer_red_dag((b, c, d))
+        self.assertIs(red.veredicto, _V.INTACTA)
+        self.assertTrue(red.conservado)
+        self.assertTrue(red.sostiene)
+        self.assertEqual(red.nodo, "D")
+        self.assertEqual(red.fuentes_raiz, ("A1", "A2"))
+        self.assertEqual(red.masa, 2)
+        self.assertEqual(red.masa_ingenua, 4)
+        self.assertEqual(red.masa_ingenua - red.masa, 2)
+        self.assertEqual(dict(red.linaje)["D"], ("A1", "A2"))
+        self.assertEqual(len(red.fronteras), 2)
+        self.assertTrue(all(frontera.cierra for frontera in red.fronteras))
+        self.assertIn("doble conteo 2", "\n".join(red.lineas()))
+        self.assertEqual(red.digest_consumidor, pagina.digest)
+        _sys.stderr.write("MEDICION | P-132a | diamante | masa 2 | ingenua 4 | doble 2\n")
+
+    def test_p132b_la_cadena_propaga_el_linaje_y_no_dobla_la_raiz(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = self._etapa("B", pagina, ("A1", "A2"))
+        d = self._etapa("D", pagina, ("B", "A3"))
+        red = componer_red_dag((d, b))
+        self.assertIs(red.veredicto, _V.INTACTA)
+        self.assertEqual(dict(red.linaje)["B"], ("A1", "A2"))
+        self.assertEqual(dict(red.linaje)["D"], ("A1", "A2", "A3"))
+        self.assertEqual(red.fuentes_raiz, ("A1", "A2", "A3"))
+        self.assertEqual(red.masa, 3)
+        self.assertEqual(red.masa_ingenua, 3)
+        self.assertEqual(red.masa_ingenua - red.masa, 0)
+        self.assertEqual(len(red.fronteras), 1)
+        self.assertTrue(red.fronteras[0].cierra)
+        _sys.stderr.write("MEDICION | P-132b | cadena | linaje 3 | doble 0\n")
+
+    def test_p132c_un_ciclo_o_una_red_mal_formada_levanta(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = componer_dag(
+            [_salto("C", "B", pagina), _salto("A1", "B", pagina)], "B", pagina.filas
+        )
+        c = componer_dag(
+            [_salto("B", "C", pagina), _salto("A2", "C", pagina)], "C", pagina.filas
+        )
+        d = componer_dag(
+            [_salto("B", "D", pagina), _salto("A3", "D", pagina)], "D", pagina.filas
+        )
+        with self.assertRaises(ContratoViolado) as ciclo:
+            componer_red_dag((b, c, d), nodo="D")
+        self.assertIn("ciclo", str(ciclo.exception))
+        sano = self._etapa("B", pagina, ("A1", "A2"))
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag((sano,))
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag((sano, self._etapa("B", pagina, ("A3", "A4"))))
+        _sys.stderr.write("MEDICION | P-132c | ciclo y red mal formada | 3 levantadas\n")
+
+    def test_p132d_el_digest_no_depende_del_orden_de_etapas_ni_de_ramas(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = self._etapa("B", pagina, ("A1", "A2"))
+        c = self._etapa("C", pagina, ("A1", "A2"))
+        d = self._etapa("D", pagina, ("B", "C"))
+        directo = componer_red_dag((b, c, d))
+        permutado = componer_red_dag(
+            (
+                self._etapa("D", pagina, ("C", "B")),
+                self._etapa("C", pagina, ("A2", "A1")),
+                self._etapa("B", pagina, ("A2", "A1")),
+            )
+        )
+        self.assertEqual(directo.digest(), permutado.digest())
+        self.assertEqual(a_dict_red(directo), a_dict_red(permutado))
+        self.assertEqual(directo.lineas(), permutado.lineas())
+        _sys.stderr.write("MEDICION | P-132d | orden de etapas | 2 ordenes | 1 digest\n")
+
+    def test_p132e_un_linaje_publicado_a_mano_no_se_vuelve_red_valida(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag((b, c, d))
+        datos = _json.loads(_json.dumps(a_dict_red(red)))
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        mutaciones = (
+            {"fuentes_raiz": ["Z"]},
+            {"masa": 99},
+            {"masa_ingenua": 99},
+            {"doble_conteo": 0},
+            {"linaje": {"B": ["A1", "A2"], "C": ["A1", "A2"], "D": ["Z"]}},
+            {"digest_red": "0" * 64},
+        )
+        for mutacion in mutaciones:
+            mutado = _json.loads(_json.dumps(datos))
+            mutado.update(mutacion)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(mutado)
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["etapas"][0]["dag"]["ramas"][0]["frontera"]["estado"] = "rota"
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(mutado)
+        _sys.stderr.write("MEDICION | P-132e | linaje manipulado | 7 mutaciones | 7 levantadas\n")
+
+    def test_p132f_una_fuente_con_dos_paginas_se_publica_como_contradiccion(self) -> None:
+        una = _pagina("a.tsv", "b.tsv")
+        otra = _otra_pagina("a.tsv", "b.tsv")
+        b = self._etapa("B", una, ("A", "A2"))
+        c = self._etapa("C", otra, ("A", "A3"))
+        d = componer_dag(
+            [_salto("B", "D", una), _salto("C", "D", otra, una)], "D", una.filas
+        )
+        red = componer_red_dag((b, c, d))
+        esperado = ("A", tuple(sorted((una.digest, otra.digest))))
+        self.assertEqual(red.contradicciones, (esperado,))
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.sostiene)
+        self.assertEqual(red.fuentes_raiz, ("A", "A2", "A3"))
+        self.assertEqual(red.masa, 3)
+        self.assertEqual(red.masa_ingenua, 4)
+        self.assertIn("fuente | A | 2 paginas distintas", "\n".join(red.lineas()))
+        _sys.stderr.write("MEDICION | P-132f | fuente contradictoria | A | 2 digests\n")
+
+    def test_p132g_el_borde_roto_se_publica_y_lo_mal_formado_levanta(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        otra = _otra_pagina("a.tsv", "b.tsv")
+        b = self._etapa("B", pagina, ("A1", "A2"))
+        c = self._etapa("C", pagina, ("A1", "A2"))
+        d = componer_dag(
+            [_salto("B", "D", pagina), _salto("C", "D", otra, pagina)], "D", pagina.filas
+        )
+        red = componer_red_dag((b, c, d))
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.sostiene)
+        rotas = {frontera.etiqueta: frontera for frontera in red.fronteras if not frontera.cierra}
+        self.assertEqual(set(rotas), {"C->D"})
+        self.assertEqual(rotas["C->D"].esperado, pagina.digest)
+        self.assertEqual(rotas["C->D"].leido, otra.digest)
+        con_salida = self._etapa(
+            "B", pagina, ("A1", "A2"), salida=_salto("B", "F", pagina)
+        )
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag((con_salida, c, d))
+        suelta = self._etapa("E", pagina, ("A4", "A5"))
+        with self.assertRaises(ContratoViolado):
+            componer_red_dag((b, c, d, suelta), nodo="D")
+        _sys.stderr.write("MEDICION | P-132g | borde roto | C->D | 2 levantadas\n")
+
+    def test_p132h_el_json_ida_y_vuelta_conserva_la_red_o_levanta(self) -> None:
+        _, b, c, d = self._diamante()
+        red = componer_red_dag((b, c, d))
+        datos = a_dict_red(red)
+        self.assertEqual(datos["formato"], FORMATO_RED)
+        texto = _json.dumps(datos, ensure_ascii=False, sort_keys=True, indent=2)
+        self.assertEqual(
+            texto, _json.dumps(a_dict_red(red), ensure_ascii=False, sort_keys=True, indent=2)
+        )
+        vuelta = desde_dict_red(_json.loads(texto))
+        self.assertEqual(vuelta.digest(), red.digest())
+        self.assertEqual(a_dict_red(vuelta), datos)
+        self.assertIs(vuelta.veredicto, red.veredicto)
+        self.assertEqual(vuelta.masa, 2)
+        mutado = _json.loads(texto)
+        mutado["etapas"][2]["dag"]["digest_dag"] = "0" * 64
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(mutado)
+        _sys.stderr.write("MEDICION | P-132h | ida y vuelta | 2 corridas | 1 digest\n")

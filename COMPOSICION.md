@@ -603,6 +603,48 @@ manipulado y que el verificador emitido no importe `protocol`. El verificador
 autónomo distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) y
 `RC 2` (un digesto, una fila o los metadatos no se siguen de sus fuentes).
 
+### La red multi-etapa: una convergencia que alimenta a otra
+
+Una convergencia no siempre es el final del trabajo: el nodo que concilia tres
+proveedores puede alimentar a un segundo nodo que consolida dos conciliadores.
+`componer_red_dag` encadena varios `ReciboDag` y publica `recibo-red/1`. La
+diferencia con el DAG suelto no es cosmética: aquí un origen de rama puede ser
+**una etapa entera**, y la pregunta deja de ser «¿llegaron todos al mismo
+nodo?» para volverse «¿cuántas fuentes distintas sostienen el resultado, y
+cuántas veces se contó cada una?».
+
+**El borde entre etapas se mide, no se supone.** Si el origen de una rama es el
+nodo de otra etapa, lo que la etapa de arriba declaró como su página se compara
+con lo que la rama de abajo leyó (`digest_origen`). El estado vuelve a ser
+ternario: `cierra`, `rota` o `sin_medir`. Un borde roto **no levanta**: se
+publica con sus dos digests, igual que una rama rota en el DAG suelto.
+
+**La masa se cuenta por fuente, no por camino.** Un origen que no es etapa es
+una fuente raíz. El `linaje` de cada etapa es la clausura de sus fuentes;
+`fuentes_raiz` es el conjunto ordenado y sin repetir del nodo final; `masa` es
+su cardinal. En un diamante —`A1,A2 -> B`, `A1,A2 -> C`, `B,C -> D`— la suma
+ingenua por rama directa da cuatro y la clausura da dos. La diferencia se
+publica como `doble_conteo`, no se resta en silencio: la red no elige si dos
+caminos que comparten raíz son dos pruebas o una repetida; enseña el número y
+el linaje para que el tercero decida. Una fuente que aparece con **dos páginas
+distintas** no se resuelve eligiendo una: se publica en `contradicciones` y el
+veredicto no puede ser mejor que `frontera_rota`.
+
+**Lo mal formado levanta; lo hallado se publica.** Menos de dos etapas, dos
+etapas con el mismo nodo, un nodo final que no es único, una etapa que no
+alimenta al final, una `salida` en una etapa intermedia o un ciclo entre etapas
+son `ContratoViolado`: no existe un nodo final que medir. En cambio, una etapa
+degradada, un borde que no cierra o una fuente contradictoria se publican con
+su veredicto y su línea, porque el objeto existe para nombrarlos.
+
+**El orden tampoco lo pone quien llama.** Las etapas se ordenan por nodo y
+digest; las fuentes, por nombre; las contradicciones, por fuente y digest. El
+digest de la red se calcula sobre el cuerpo completo. `a_dict_red` añade
+`digest_red` y la línea `limite`; `desde_dict_red` **recalcula** el linaje, la
+masa y el doble conteo de las etapas y exige que el documento entero coincida.
+Mover `fuentes_raiz`, `masa`, `doble_conteo` o un borde a mano no se convierte
+en red válida por la puerta de atrás.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -653,6 +695,13 @@ autónomo distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) 
    que se solapan. Tampoco elige qué proveedor tiene razón cuando dos dejan
    páginas distintas: publica las dos y el veredicto, y la elección queda fuera
    del álgebra —igual que en la lista lineal (§7.3).
+9. **La red no prueba independencia entre etapas.** `componer_red_dag` cierra
+   la clausura de fuentes y mide el borde entre etapas, pero dos etapas que
+   comparten una raíz pueden haber leído el mismo objeto por caminos que se
+   copian entre sí. La red cuenta una fuente una vez; no reconstruye quién copió
+   a quién ni decide si dos caminos que comparten raíz son evidencia
+   independiente. Publica `masa`, `masa_ingenua` y `doble_conteo` para que esa
+   decisión no se confunda con una medición.
 
 ## 8. Falsadores
 
@@ -753,3 +802,11 @@ autónomo distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) 
 | un digesto externo manipulado levanta antes de componer | P-131d |
 | el orden de las ramas no cambia el dictamen ni la procedencia | P-131e |
 | el verificador emitido no importa `protocol` y distingue RC 0/1/2 | P-131f |
+| el diamante cuenta cada fuente una vez y publica el doble conteo | P-132a |
+| la cadena propaga el linaje y no dobla la raíz | P-132b |
+| un ciclo o una red mal formada levantan | P-132c |
+| el digest no depende del orden de etapas ni de ramas | P-132d |
+| un linaje publicado a mano no se vuelve red válida | P-132e |
+| una fuente con dos páginas se publica como contradicción | P-132f |
+| el borde roto se publica y lo mal formado levanta | P-132g |
+| el JSON ida y vuelta conserva la red o levanta | P-132h |

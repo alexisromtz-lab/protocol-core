@@ -320,6 +320,20 @@ la clave —los recibos anteriores quedan byte a byte iguales—.
 distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) y `RC 2`
 (digesto o fila que no se sigue de su fuente).
 
+### La red: una convergencia que alimenta a otra
+
+Una convergencia puede no ser el final: el nodo que concilia tres proveedores
+alimenta a otro que consolida dos conciliadores. `componer_red_dag` encadena
+varios `ReciboDag`, mide cada borde interno contra la página que la etapa de
+arriba declaró y propaga el linaje de fuentes raíz. La masa se cuenta por
+fuente, no por camino: en un diamante `A1,A2 -> B`, `A1,A2 -> C`, `B,C -> D` la
+clausura da dos y la suma ingenua por rama da cuatro; la diferencia se publica
+como `doble_conteo`. Una fuente que aparece con dos páginas distintas se
+publica como contradicción; un ciclo, una etapa intermedia con `salida` o una
+etapa que no alimenta al final levantan `ContratoViolado`. El JSON `recibo-red/1`
+se ordena por nodo y digest y `desde_dict_red` recalcula linaje, masa y doble
+conteo: un número movido a mano no se vuelve red válida por la puerta de atrás.
+
 ### El tercer vértice: quién emitió estos bytes
 
 Un compuesto prueba continuidad; no prueba autoría: quien reescriba los dos tramos recalcula el

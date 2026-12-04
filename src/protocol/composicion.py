@@ -47,6 +47,15 @@ recibo sin pagina y sin criticos se publica `sin_medir`, porque no miro el
 objeto no es que lo viera igual. El digesto de origen viaja en los metadatos del
 DAG y el verificador independiente lo vuelve a contar contra el recibo externo.
 
+LA RED MULTI-ETAPA. Una convergencia puede alimentar a otra: `A -> B -> D` y
+`A -> C -> D`. `componer_red_dag` encadena los `ReciboDag`, mide el borde entre
+etapas —lo que `B` declaro contra lo que `D` leyo— y propaga el conjunto de
+fuentes raiz por el cierre transitivo. La masa se cuenta por fuente, no por
+rama: un origen que llega por dos caminos es **una** fuente. La diferencia entre
+la suma ingenua y la cerrada se publica (`doble_conteo`) en vez de esconderse, y
+una fuente que dejo dos paginas distintas se nombra como contradiccion. Un ciclo
+no se publica: levanta, porque una red ciclica no tiene nodo final que medir.
+
 LO QUE ESTE MODULO NO HACE (lista cerrada). No lee disco: compone lo que ya se
 midio. No autentica quien produjo los recibos —eso es la contrafirma, otro
 acto—. Transporta el `sha256_regla` que un tramo declare, pero no lo coteja:
@@ -1260,6 +1269,580 @@ def desde_dict_dag(datos: Dict[str, object]) -> ReciboDag:
         raise ContratoViolado(
             "el dag publicado no se sigue de sus ramas",
             publicado=datos.get("digest_dag"),
+            recalculado=recalculado.digest(),
+        )
+    return recalculado
+
+
+# ---------------------------------------------------------------------------
+# La red multi-etapa: etapas que se alimentan y un linaje que no se cuenta dos veces.
+# ---------------------------------------------------------------------------
+
+#: La forma del compuesto cuando varias convergencias se encadenan. No
+#: reemplaza a `recibo-dag/1`: una red es otro objeto, con otra pregunta.
+FORMATO_RED = "recibo-red/1"
+
+#: Lo que la red no prueba, y por eso viaja en cada publicacion.
+LIMITE_RED = (
+    "limite | comprueba que cada etapa conserva su pagina, que el borde entre "
+    "etapas lee lo que la etapa anterior declaro y que cada fuente raiz se "
+    "cuenta una vez; no prueba que ninguna transformacion fuera la correcta"
+)
+
+
+@dataclass(frozen=True)
+class FronteraDeEtapa:
+    """El borde interno: lo que la etapa de arriba declaro y la de abajo leyo.
+
+    No es una frontera de rama. Ahi un nodo declara una pagina y cada rama la
+    deja; aqui una etapa **entera** declara una pagina y la rama de la etapa
+    siguiente la lee. El estado se sigue de los dos digests, nunca se declara.
+    """
+
+    etiqueta: str
+    origen: str
+    destino: str
+    estado: EstadoDeFrontera
+    esperado: str
+    leido: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.etiqueta, str) or not self.etiqueta.strip():
+            raise ContratoViolado(
+                "la frontera de etapa no nombra su rama", valor=self.etiqueta
+            )
+        for nodo, nombre in ((self.origen, "origen"), (self.destino, "destino")):
+            if not isinstance(nodo, str) or not nodo.strip():
+                raise ContratoViolado(
+                    "la frontera de etapa no declara nodo", lado=nombre, valor=nodo
+                )
+        for digest, nombre in ((self.esperado, "esperado"), (self.leido, "leido")):
+            if digest and (
+                len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest)
+            ):
+                raise ContratoViolado(
+                    "el digest de la frontera de etapa no es un sha256",
+                    lado=nombre,
+                    valor=digest,
+                )
+        calculado = (
+            EstadoDeFrontera.SIN_MEDIR
+            if not self.leido
+            else EstadoDeFrontera.CIERRA
+            if self.leido == self.esperado
+            else EstadoDeFrontera.ROTA
+        )
+        if self.estado is not calculado:
+            raise ContratoViolado(
+                "el estado de la frontera de etapa no se sigue de sus digests",
+                estado=self.estado.value,
+                calculado=calculado.value,
+            )
+
+    @property
+    def cierra(self) -> bool:
+        return self.estado is EstadoDeFrontera.CIERRA
+
+
+def _clave_de_etapa(etapa: ReciboDag) -> Tuple[str, str]:
+    """Orden canonico de las etapas: nodo primero, digest del DAG despues."""
+
+    return (etapa.nodo, etapa.digest())
+
+
+def _clave_de_frontera(frontera: FronteraDeEtapa) -> Tuple[str, str, str]:
+    return (frontera.destino, frontera.origen, frontera.etiqueta)
+
+
+@dataclass(frozen=True)
+class ReciboRed:
+    """Varias convergencias encadenadas, con el linaje de fuentes raiz.
+
+    `etapas` son los `ReciboDag` que se alimentan entre si; `fronteras` mide el
+    borde interno de cada una contra la pagina que la etapa de arriba declaro.
+    `fuentes_raiz` es el conjunto ordenado de nodos que no son etapa: la
+    clausura de origenes, contada **una vez** aunque llegue por varios caminos.
+    `masa` es su cardinal; `masa_ingenua` es la suma por rama directa, y la
+    diferencia se publica como `doble_conteo`. Una fuente que dejo dos paginas
+    distintas no se elige: se publica en `contradicciones`.
+    """
+
+    nodo: str
+    pagina: Tuple[EntradaDeclarada, ...]
+    etapas: Tuple[ReciboDag, ...]
+    fronteras: Tuple[FronteraDeEtapa, ...]
+    fuentes_raiz: Tuple[str, ...]
+    linaje: Tuple[Tuple[str, Tuple[str, ...]], ...]
+    masa: int
+    masa_ingenua: int
+    contradicciones: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.nodo, str) or not self.nodo.strip():
+            raise ContratoViolado("la red no declara nodo final", valor=self.nodo)
+        if not self.pagina:
+            raise ContratoViolado("la red no declara pagina final", nodo=self.nodo)
+        if len(self.etapas) < 2:
+            raise ContratoViolado(
+                "una red necesita al menos dos etapas", etapas=len(self.etapas)
+            )
+        nodos = [etapa.nodo for etapa in self.etapas]
+        if len(set(nodos)) != len(nodos):
+            raise ContratoViolado("dos etapas comparten el mismo nodo de convergencia")
+        if self.nodo not in set(nodos):
+            raise ContratoViolado(
+                "el nodo final no es una etapa de la red", valor=self.nodo
+            )
+        if tuple(sorted(self.etapas, key=_clave_de_etapa)) != self.etapas:
+            raise ContratoViolado("las etapas no estan en orden canonico")
+        if tuple(sorted(self.fronteras, key=_clave_de_frontera)) != self.fronteras:
+            raise ContratoViolado("las fronteras de etapa no estan en orden canonico")
+        if tuple(sorted(set(self.fuentes_raiz))) != self.fuentes_raiz:
+            raise ContratoViolado("las fuentes raiz no estan en orden canonico")
+        if tuple(sorted(self.contradicciones)) != self.contradicciones:
+            raise ContratoViolado("las contradicciones no estan en orden canonico")
+        for fuente, digests in self.contradicciones:
+            if not isinstance(fuente, str) or not fuente.strip():
+                raise ContratoViolado(
+                    "la contradiccion no nombra su fuente", valor=fuente
+                )
+            if len(digests) < 2 or tuple(sorted(set(digests))) != digests:
+                raise ContratoViolado(
+                    "la contradiccion no publica dos digests ordenados", fuente=fuente
+                )
+        claves = [nodo for nodo, _raices in self.linaje]
+        if claves != sorted(claves) or len(set(claves)) != len(claves):
+            raise ContratoViolado("el linaje no esta en orden canonico")
+        if set(claves) != set(nodos):
+            raise ContratoViolado("el linaje no cubre exactamente las etapas")
+        for nodo, raices in self.linaje:
+            if tuple(sorted(set(raices))) != raices:
+                raise ContratoViolado(
+                    "las raices del linaje no estan en orden canonico", nodo=nodo
+                )
+        if self.masa != len(self.fuentes_raiz):
+            raise ContratoViolado("la masa no es el numero de fuentes raiz")
+        if self.masa_ingenua < self.masa:
+            raise ContratoViolado("la masa ingenua no puede ser menor que la cerrada")
+        indices = {etapa.nodo: etapa for etapa in self.etapas}
+        memo: Dict[str, Tuple[str, ...]] = {}
+
+        def clausura(nombre: str, pila: Tuple[str, ...]) -> Tuple[str, ...]:
+            if nombre in memo:
+                return memo[nombre]
+            if nombre not in indices:
+                return (nombre,)
+            if nombre in pila:
+                raise ContratoViolado(
+                    "la red tiene un ciclo entre etapas", etapa=nombre
+                )
+            raices = set()
+            for rama in indices[nombre].ramas:
+                raices.update(clausura(rama.origen, pila + (nombre,)))
+            memo[nombre] = tuple(sorted(raices))
+            return memo[nombre]
+
+        esperado_linaje = tuple(
+            (nombre, clausura(nombre, ())) for nombre in sorted(indices)
+        )
+        if esperado_linaje != self.linaje:
+            raise ContratoViolado("el linaje no se sigue de las etapas")
+        esperada_ingenua = sum(
+            len(clausura(rama.origen, ())) for rama in indices[self.nodo].ramas
+        )
+        if esperada_ingenua != self.masa_ingenua:
+            raise ContratoViolado("la masa ingenua no se sigue de las etapas")
+        alcanzables = {self.nodo}
+        pendientes = [self.nodo]
+        while pendientes:
+            actual = pendientes.pop()
+            for rama in indices[actual].ramas:
+                if rama.origen in indices and rama.origen not in alcanzables:
+                    alcanzables.add(rama.origen)
+                    pendientes.append(rama.origen)
+        if alcanzables != set(indices):
+            raise ContratoViolado(
+                "la red tiene una etapa que no alimenta al nodo final",
+                etapas=sorted(set(indices) - alcanzables),
+            )
+        bordes = []
+        for etapa in self.etapas:
+            for etiqueta, rama in zip(_etiquetas(etapa.ramas), etapa.ramas):
+                if rama.origen in indices:
+                    bordes.append((etapa.nodo, rama.origen, etiqueta))
+        publicados = [
+            (frontera.destino, frontera.origen, frontera.etiqueta)
+            for frontera in self.fronteras
+        ]
+        if sorted(publicados) != sorted(bordes):
+            raise ContratoViolado("las fronteras de etapa no cubren los bordes internos")
+        for frontera in self.fronteras:
+            if frontera.origen not in indices or frontera.destino not in indices:
+                raise ContratoViolado(
+                    "la frontera de etapa no une dos etapas", etiqueta=frontera.etiqueta
+                )
+            if frontera.esperado != digest_de_pagina(indices[frontera.origen].pagina):
+                raise ContratoViolado(
+                    "la frontera de etapa no espera la pagina de su origen",
+                    etiqueta=frontera.etiqueta,
+                )
+        final = indices[self.nodo]
+        if digest_de_pagina(self.pagina) != digest_de_pagina(final.pagina):
+            raise ContratoViolado(
+                "la pagina final no es la que declara su etapa", nodo=self.nodo
+            )
+        if set(dict(self.linaje)[self.nodo]) != set(self.fuentes_raiz):
+            raise ContratoViolado("el linaje del nodo final no cubre las fuentes raiz")
+
+    @property
+    def etapa_final(self) -> ReciboDag:
+        for etapa in self.etapas:
+            if etapa.nodo == self.nodo:
+                return etapa
+        raise ContratoViolado(  # pragma: no cover - __post_init__ ya lo exige
+            "la red no tiene etapa final", nodo=self.nodo
+        )
+
+    @property
+    def salida(self) -> Optional[Recibo]:
+        return self.etapa_final.salida
+
+    @property
+    def digest_consumidor(self) -> str:
+        return digest_de_pagina(self.pagina)
+
+    @property
+    def conservado(self) -> bool:
+        """La invariante: cada etapa conserva, cada borde cierra y no hay contradiccion."""
+
+        return (
+            not self.contradicciones
+            and all(etapa.conservado for etapa in self.etapas)
+            and all(frontera.cierra for frontera in self.fronteras)
+        )
+
+    @property
+    def veredicto(self) -> VeredictoDeComposicion:
+        peor = VeredictoDeComposicion.INTACTA
+
+        def considerar(candidato: VeredictoDeComposicion) -> None:
+            nonlocal peor
+            if rango(candidato) > rango(peor):
+                peor = candidato
+
+        for etapa in self.etapas:
+            considerar(etapa.veredicto)
+        for frontera in self.fronteras:
+            if frontera.estado is EstadoDeFrontera.ROTA:
+                considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+            elif frontera.estado is EstadoDeFrontera.SIN_MEDIR:
+                considerar(VeredictoDeComposicion.NO_MEDIDA)
+        if self.contradicciones:
+            considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+        return peor
+
+    @property
+    def sostiene(self) -> bool:
+        return self.veredicto in SOSTIENEN and self.conservado
+
+    def lineas(self) -> List[str]:
+        salida = [
+            "red | %s | %d etapas | %d fuentes raiz | masa %d | ingenua %d | doble conteo %d"
+            % (
+                self.nodo,
+                len(self.etapas),
+                len(self.fuentes_raiz),
+                self.masa,
+                self.masa_ingenua,
+                self.masa_ingenua - self.masa,
+            ),
+            "invariante | %s | digest consumidor %s"
+            % (
+                "conservada" if self.conservado else "no conservada",
+                self.digest_consumidor[:12],
+            ),
+        ]
+        for frontera in self.fronteras:
+            if not frontera.cierra:
+                salida.append(
+                    "frontera | %s | %s | esperado %s | leido %s"
+                    % (
+                        frontera.etiqueta,
+                        frontera.estado.value,
+                        frontera.esperado[:12] or "vacio",
+                        frontera.leido[:12] or "vacio",
+                    )
+                )
+        for fuente, digests in self.contradicciones:
+            salida.append(
+                "fuente | %s | %d paginas distintas | %s"
+                % (fuente, len(digests), " ".join(digest[:12] for digest in digests))
+            )
+        salida.append("-> %s" % self.veredicto.value)
+        return salida
+
+    def _cuerpo(self) -> Dict[str, object]:
+        return {
+            "formato": FORMATO_RED,
+            "nodo": self.nodo,
+            "pagina": [_fila_dict(fila) for fila in self.pagina],
+            "digest_consumidor": self.digest_consumidor,
+            "veredicto": self.veredicto.value,
+            "sostiene": self.sostiene,
+            "conservado": self.conservado,
+            "etapas": [
+                {
+                    "nodo": etapa.nodo,
+                    "digest_dag": etapa.digest(),
+                    "dag": a_dict_dag(etapa),
+                }
+                for etapa in self.etapas
+            ],
+            "fronteras": [
+                {
+                    "etiqueta": frontera.etiqueta,
+                    "origen": frontera.origen,
+                    "destino": frontera.destino,
+                    "estado": frontera.estado.value,
+                    "esperado": frontera.esperado,
+                    "leido": frontera.leido,
+                }
+                for frontera in self.fronteras
+            ],
+            "fuentes_raiz": list(self.fuentes_raiz),
+            "linaje": {nodo: list(raices) for nodo, raices in self.linaje},
+            "masa": self.masa,
+            "masa_ingenua": self.masa_ingenua,
+            "doble_conteo": self.masa_ingenua - self.masa,
+            "contradicciones": [
+                {"fuente": fuente, "digests": list(digests)}
+                for fuente, digests in self.contradicciones
+            ],
+        }
+
+    def digest(self) -> str:
+        """El digest canonico de la red, independiente del orden de las etapas."""
+
+        return hashlib.sha256(_canonico(self._cuerpo()).encode("utf-8")).hexdigest()
+
+
+def componer_red_dag(
+    etapas: Sequence[ReciboDag],
+    nodo: Optional[str] = None,
+) -> ReciboRed:
+    """Encadena `ReciboDag` en varias etapas y cuenta cada fuente raiz una vez.
+
+    Un nodo puede ser el origen de una rama de otra etapa: ahi hay un borde
+    interno y se mide contra la pagina que la etapa de arriba declaro. Un origen
+    que no es etapa es una fuente raiz. El linaje del nodo final es la union de
+    las fuentes de sus ramas directas, y la masa es su cardinal: un diamante
+    `A -> B -> D`, `A -> C -> D` cuenta `A` una vez, aunque la suma ingenua por
+    rama la cuente dos.
+
+    Levanta `ContratoViolado` por entradas invalidas: menos de dos etapas, dos
+    etapas con el mismo nodo, un nodo final que no es etapa, una etapa que no
+    alimenta al final, una salida en una etapa intermedia, un ciclo, o dos
+    etapas que declaran paginas distintas para la misma fuente. Un hallazgo —una
+    etapa degradada o un borde que no cierra— **no** levanta: se publica.
+    """
+
+    if isinstance(etapas, ReciboDag) or not isinstance(etapas, Sequence):
+        raise ContratoViolado("las etapas son una secuencia de DAG", valor=type(etapas))
+    lista = tuple(etapas)
+    if len(lista) < 2:
+        raise ContratoViolado("una red necesita al menos dos etapas", etapas=len(lista))
+    for etapa in lista:
+        if not isinstance(etapa, ReciboDag):
+            raise ContratoViolado("solo se encadenan DAG", valor=type(etapa))
+    indices: Dict[str, ReciboDag] = {}
+    for etapa in lista:
+        if etapa.nodo in indices:
+            raise ContratoViolado(
+                "dos etapas comparten el mismo nodo de convergencia", nodo=etapa.nodo
+            )
+        indices[etapa.nodo] = etapa
+    nodos = tuple(sorted(indices))
+    origenes_internos = {
+        rama.origen
+        for etapa in lista
+        for rama in etapa.ramas
+        if rama.origen in indices
+    }
+    if nodo is None:
+        sumideros = [nombre for nombre in nodos if nombre not in origenes_internos]
+        if len(sumideros) != 1:
+            raise ContratoViolado(
+                "la red no tiene un unico nodo final", sumideros=sumideros
+            )
+        nodo = sumideros[0]
+    elif not isinstance(nodo, str) or nodo not in indices:
+        raise ContratoViolado("el nodo final no es una etapa de la red", valor=nodo)
+    for etapa in lista:
+        if etapa.nodo != nodo and etapa.salida is not None:
+            raise ContratoViolado(
+                "solo la etapa final puede declarar salida", etapa=etapa.nodo
+            )
+        if etapa.nodo != nodo:
+            for rama in etapa.ramas:
+                if rama.origen == nodo:
+                    raise ContratoViolado(
+                        "el nodo final alimenta otra etapa", etapa=etapa.nodo
+                    )
+
+    dependencias: Dict[str, set] = {nombre: set() for nombre in nodos}
+    for etapa in lista:
+        for rama in etapa.ramas:
+            if rama.origen in indices:
+                dependencias[etapa.nodo].add(rama.origen)
+
+    grado = {nombre: len(dependencias[nombre]) for nombre in nodos}
+    cola = sorted(nombre for nombre in nodos if grado[nombre] == 0)
+    visitados: List[str] = []
+    while cola:
+        actual = cola.pop(0)
+        visitados.append(actual)
+        for candidato in nodos:
+            if actual in dependencias[candidato]:
+                grado[candidato] -= 1
+                if grado[candidato] == 0:
+                    cola.append(candidato)
+    if len(visitados) != len(nodos):
+        raise ContratoViolado("la red tiene un ciclo entre etapas", etapas=nodos)
+
+    alcanzables = {nodo}
+    pendientes = [nodo]
+    while pendientes:
+        actual = pendientes.pop()
+        for origen in dependencias[actual]:
+            if origen not in alcanzables:
+                alcanzables.add(origen)
+                pendientes.append(origen)
+    if alcanzables != set(nodos):
+        raise ContratoViolado(
+            "la red tiene una etapa que no alimenta al nodo final",
+            etapas=sorted(set(nodos) - alcanzables),
+        )
+
+    memo: Dict[str, Tuple[str, ...]] = {}
+
+    def linaje_de(nombre: str) -> Tuple[str, ...]:
+        if nombre in memo:
+            return memo[nombre]
+        if nombre not in indices:
+            return (nombre,)
+        raices = set()
+        for rama in indices[nombre].ramas:
+            raices.update(linaje_de(rama.origen))
+        memo[nombre] = tuple(sorted(raices))
+        return memo[nombre]
+
+    linaje = tuple((nombre, linaje_de(nombre)) for nombre in nodos)
+    fuentes = {
+        rama.origen
+        for etapa in lista
+        for rama in etapa.ramas
+        if rama.origen not in indices
+    }
+    fuentes_raiz = tuple(sorted(fuentes))
+    final = indices[nodo]
+    if set(fuentes_raiz) != set(dict(linaje)[nodo]):
+        raise ContratoViolado("el linaje del nodo final no cubre las fuentes raiz")
+    masa = len(fuentes_raiz)
+    masa_ingenua = sum(len(linaje_de(rama.origen)) for rama in final.ramas)
+    if masa_ingenua < masa:
+        raise ContratoViolado(
+            "la suma por rama no puede ser menor que la clausura de fuentes"
+        )
+
+    digests_por_fuente: Dict[str, set] = {}
+    for etapa in lista:
+        for rama in etapa.ramas:
+            if rama.origen in indices:
+                continue
+            digesto = rama.digest_origen
+            if digesto:
+                digests_por_fuente.setdefault(rama.origen, set()).add(digesto)
+    contradicciones = tuple(
+        (fuente, tuple(sorted(digests)))
+        for fuente, digests in sorted(digests_por_fuente.items())
+        if len(digests) > 1
+    )
+
+    fronteras: List[FronteraDeEtapa] = []
+    for etapa in sorted(lista, key=_clave_de_etapa):
+        etiquetas = _etiquetas(etapa.ramas)
+        for etiqueta, rama in zip(etiquetas, etapa.ramas):
+            if rama.origen not in indices:
+                continue
+            esperado = digest_de_pagina(indices[rama.origen].pagina)
+            leido = rama.digest_origen
+            estado = (
+                EstadoDeFrontera.SIN_MEDIR
+                if not leido
+                else EstadoDeFrontera.CIERRA
+                if leido == esperado
+                else EstadoDeFrontera.ROTA
+            )
+            fronteras.append(
+                FronteraDeEtapa(
+                    etiqueta=etiqueta,
+                    origen=rama.origen,
+                    destino=etapa.nodo,
+                    estado=estado,
+                    esperado=esperado,
+                    leido=leido,
+                )
+            )
+    fronteras.sort(key=_clave_de_frontera)
+
+    return ReciboRed(
+        nodo=nodo,
+        pagina=final.pagina,
+        etapas=tuple(sorted(lista, key=_clave_de_etapa)),
+        fronteras=tuple(fronteras),
+        fuentes_raiz=fuentes_raiz,
+        linaje=linaje,
+        masa=masa,
+        masa_ingenua=masa_ingenua,
+        contradicciones=contradicciones,
+    )
+
+
+def a_dict_red(red: ReciboRed) -> Dict[str, object]:
+    """La red en JSON, con su digest canonico y el limite que la acota."""
+
+    cuerpo = red._cuerpo()
+    cuerpo["digest_red"] = red.digest()
+    cuerpo["limite"] = LIMITE_RED
+    return cuerpo
+
+
+def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
+    """Reconstruye y revalida una red leida de JSON.
+
+    No acepta el linaje publicado como entrada: lo recalcula de las etapas y
+    exige que el documento entero coincida. Mover `fuentes_raiz`, `masa` o
+    `doble_conteo` a mano no se convierte en red valida por la puerta de atras.
+    """
+
+    if not isinstance(datos, dict) or datos.get("formato") != FORMATO_RED:
+        raise ContratoViolado("la red no declara el formato", valor=datos.get("formato"))
+    nodo = datos.get("nodo")
+    if not isinstance(nodo, str) or not nodo.strip():
+        raise ContratoViolado("la red no declara nodo final", valor=nodo)
+    crudas = datos.get("etapas")
+    if not isinstance(crudas, list) or len(crudas) < 2:
+        raise ContratoViolado("la red no trae al menos dos etapas")
+    etapas: List[ReciboDag] = []
+    for indice, crudo in enumerate(crudas):
+        if not isinstance(crudo, dict) or "dag" not in crudo:
+            raise ContratoViolado("la etapa %d no trae su dag" % indice)
+        etapas.append(desde_dict_dag(crudo["dag"]))
+    recalculado = componer_red_dag(tuple(etapas), nodo)
+    if datos != a_dict_red(recalculado):
+        raise ContratoViolado(
+            "la red publicada no se sigue de sus etapas",
+            publicado=datos.get("digest_red"),
             recalculado=recalculado.digest(),
         )
     return recalculado
