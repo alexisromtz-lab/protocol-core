@@ -65,6 +65,7 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_RED,
     RANGO,
     CaudalDeRama,
+    ConversionUnidad,
     EstadoDeFrontera,
     FlujoDeRed,
     FlujoTipado,
@@ -3148,4 +3149,433 @@ class TestRedTipada(_unittest.TestCase):
         self.assertIn("incidencia |", lineas)
         _sys.stderr.write(
             "MEDICION | P-134j | dictamen tipado | A -5 | B +5 | frontera_rota\n"
+        )
+
+
+class TestRedAnillo8(_unittest.TestCase):
+    """P-135 — conservacion nodal, pivotes explicitos y conversion de unidades.
+
+    QUE MIDE. Que un vertice interior con `partial_1 f != 0` no se esconda
+    detras de una frontera final cuadrada; que las columnas libres de Bareiss
+    sean una base explicita del nucleo sin medir y que medirlas lo cierre; y que
+    una conversion declarada multiplique de forma entera y exacta, mientras que
+    dos unidades sin regla sigan siendo una obstruccion.
+    """
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _diamante(self):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("B", pagina, ("A1", "A2")),
+            self._etapa("C", pagina, ("A1", "A2")),
+            self._etapa("D", pagina, ("B", "C")),
+        )
+
+    def _partida(
+        self,
+        etiqueta: str,
+        sku: str,
+        unidad: str,
+        declarado: int,
+        entregado: int,
+    ) -> PartidaTipada:
+        return PartidaTipada(etiqueta, sku, unidad, declarado, entregado)
+
+    def _red(
+        self,
+        etapas,
+        partidas: Sequence[Tuple[str, str, str, int, int]],
+        conversiones: Sequence[ConversionUnidad] = (),
+    ) -> "ReciboRed":
+        return componer_red_dag(
+            etapas,
+            flujo_tipado=FlujoTipado(
+                tuple(self._partida(*partida) for partida in partidas),
+                tuple(conversiones),
+            ),
+        )
+
+    def _cuadrada(self, etapas):
+        return self._red(
+            etapas,
+            (
+                ("A1->B", "SKU-1", "pieza", 10, 10),
+                ("A2->B", "SKU-1", "pieza", 10, 10),
+                ("A1->C", "SKU-1", "pieza", 10, 10),
+                ("A2->C", "SKU-1", "pieza", 10, 10),
+                ("B->D", "SKU-1", "pieza", 20, 20),
+                ("C->D", "SKU-1", "pieza", 20, 20),
+            ),
+        )
+
+    def test_p135a_la_fuga_interior_no_se_esconde_en_una_frontera_cuadrada(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        # B recibe 20 y entrega 15: el nodo final sigue sumando 35 = 15 + 20.
+        red = self._red(
+            (b, c, d),
+            (
+                ("A1->B", "SKU-1", "pieza", 10, 10),
+                ("A2->B", "SKU-1", "pieza", 10, 10),
+                ("A1->C", "SKU-1", "pieza", 10, 10),
+                ("A2->C", "SKU-1", "pieza", 10, 10),
+                ("B->D", "SKU-1", "pieza", 15, 15),
+                ("C->D", "SKU-1", "pieza", 20, 20),
+            ),
+        )
+        self.assertEqual(red.nodos_con_fuga, (("B", "SKU-1", "pieza", 5),))
+        # Cada partida cierra y el total tambien: la fuga es nodal, no escalar.
+        self.assertTrue(red.flujo_tipado.cierra)
+        self.assertEqual(red.delta_flujo, 0)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.sostiene)
+        self.assertFalse(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["nodos_con_fuga"],
+            [{"nodo": "B", "sku": "SKU-1", "unidad": "pieza", "delta": 5}],
+        )
+        lineas = "\n".join(red.lineas())
+        self.assertIn("fuga nodal | B | SKU-1 | pieza | delta +5", lineas)
+        self.assertIn("-> frontera_rota", lineas)
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), red.digest())
+        self.assertEqual(vuelta.nodos_con_fuga, red.nodos_con_fuga)
+        _sys.stderr.write(
+            "MEDICION | P-135a | fuga nodal B +5 | frontera final 35 | rota\n"
+        )
+
+    def test_p135b_los_pivotes_son_la_nulidad_sin_medir_y_cerrarla(self) -> None:
+        _, b, c, d = self._diamante()
+        internos = ("A1->B", "A1->C", "A2->B", "A2->C")
+        finales = (
+            ("B->D", "SKU-1", "pieza", 24, 24),
+            ("C->D", "SKU-1", "pieza", 24, 24),
+        )
+        for medida in range(1 << len(internos)):
+            medidas = [
+                etiqueta
+                for posicion, etiqueta in enumerate(internos)
+                if medida & (1 << posicion)
+            ]
+            partidas = list(finales) + [
+                (etiqueta, "SKU-1", "pieza", 0, 0) for etiqueta in medidas
+            ]
+            red = self._red((b, c, d), partidas)
+            grados = red.grados_libertad_no_medidos
+            assert grados is not None
+            self.assertEqual(len(red.pivotes_para_cerrar), grados)
+            self.assertEqual(len(set(red.pivotes_para_cerrar)), grados)
+            self.assertTrue(
+                set(red.pivotes_para_cerrar) <= set(red.incidencia["sin_medir"])
+            )
+            cerrada = self._red(
+                (b, c, d),
+                partidas
+                + [(etiqueta, "SKU-1", "pieza", 0, 0) for etiqueta in red.pivotes_para_cerrar],
+            )
+            self.assertEqual(cerrada.grados_libertad_no_medidos, 0)
+            self.assertEqual(cerrada.pivotes_para_cerrar, ())
+            self.assertNotIn(
+                "pivotes_para_cerrar", a_dict_red(cerrada)["incidencia"]
+            )
+        # El diamante sin medir deja exactamente un grado de libertad.
+        _, b, c, d = self._diamante()
+        abierto = self._red((b, c, d), finales)
+        self.assertEqual(abierto.grados_libertad_no_medidos, 1)
+        self.assertEqual(len(abierto.pivotes_para_cerrar), 1)
+        _sys.stderr.write(
+            "MEDICION | P-135b | 16 subconjuntos del diamante | pivotes = nulidad | cierre 0\n"
+        )
+
+    def test_p135c_una_caja_de_doce_piezas_se_suma_en_la_unidad_terminal(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        red = self._red(
+            (b, c, d),
+            (
+                ("A1->B", "SKU-1", "caja", 1, 1),
+                ("A1->C", "SKU-1", "pieza", 12, 12),
+                ("B->D", "SKU-1", "caja", 1, 1),
+                ("C->D", "SKU-1", "pieza", 12, 12),
+            ),
+            (ConversionUnidad("SKU-1", "CAJA", "Pieza", 12),),
+        )
+        self.assertTrue(red.conservado)
+        self.assertTrue(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        self.assertEqual(
+            red.flujo_tipado.por_tipo, (("SKU-1", "pieza", 48, 48, 0),)
+        )
+        self.assertEqual(
+            {
+                (partida.etiqueta, partida.unidad, partida.cantidad_declarada)
+                for partida in red.flujo_tipado.partidas
+            },
+            {
+                ("A1->B", "pieza", 12),
+                ("A1->C", "pieza", 12),
+                ("B->D", "pieza", 12),
+                ("C->D", "pieza", 12),
+            },
+        )
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["flujo_tipado"]["conversiones"],
+            [
+                {
+                    "sku": "SKU-1",
+                    "unidad_origen": "caja",
+                    "unidad_destino": "pieza",
+                    "factor_entero": 12,
+                }
+            ],
+        )
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-135c | 1 caja = 12 pieza | 48 declarado | 48 entregado\n"
+        )
+
+    def test_p135d_la_merma_tras_convertir_sigue_siendo_delta_negativo(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        red = self._red(
+            (b, c, d),
+            (
+                ("A1->B", "SKU-1", "caja", 1, 1),
+                ("A1->C", "SKU-1", "pieza", 12, 12),
+                ("B->D", "SKU-1", "caja", 1, 1),
+                ("C->D", "SKU-1", "pieza", 12, 11),
+            ),
+            (ConversionUnidad("SKU-1", "caja", "pieza", 12),),
+        )
+        self.assertEqual(
+            red.flujo_tipado.por_tipo, (("SKU-1", "pieza", 48, 47, -1),)
+        )
+        self.assertFalse(red.flujo_tipado.cierra)
+        self.assertFalse(red.conservado)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        self.assertIn(
+            "tipo | SKU-1 | pieza | declarado 48 | entregado 47 | delta -1 | rota",
+            "\n".join(red.lineas()),
+        )
+        _sys.stderr.write("MEDICION | P-135d | conversion con merma | delta -1\n")
+
+    def test_p135e_dos_unidades_sin_regla_siguen_siendo_una_obstruccion(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        with self.assertRaises(ContratoViolado) as obstruccion:
+            self._red(
+                (b, c, d),
+                (
+                    ("A1->B", "SKU-1", "caja", 1, 1),
+                    ("A1->C", "SKU-1", "pieza", 12, 12),
+                    ("B->D", "SKU-1", "caja", 1, 1),
+                    ("C->D", "SKU-1", "pieza", 12, 12),
+                ),
+            )
+        self.assertIn("unidades incompatibles", str(obstruccion.exception))
+        _sys.stderr.write(
+            "MEDICION | P-135e | caja y pieza sin regla | 1 levantada\n"
+        )
+
+    def test_p135f_factor_no_entero_o_no_positivo_levanta(self) -> None:
+        rechazados = (0, -1, 1.0, 12.0, True, False, "12", None)
+        for factor in rechazados:
+            with self.assertRaises(ContratoViolado):
+                ConversionUnidad("SKU-1", "caja", "pieza", factor)  # type: ignore[arg-type]
+        with self.assertRaises(ContratoViolado):
+            ConversionUnidad("  ", "caja", "pieza", 12)
+        with self.assertRaises(ContratoViolado):
+            ConversionUnidad("SKU-1", "", "pieza", 12)
+        with self.assertRaises(ContratoViolado):
+            ConversionUnidad("SKU-1", "caja", "caja", 12)
+        _sys.stderr.write(
+            "MEDICION | P-135f | factor <= 0 y float | 11 levantadas\n"
+        )
+
+    def test_p135g_ciclos_origenes_repetidos_y_dos_terminales_levantan(
+        self,
+    ) -> None:
+        partida = self._partida("A1->B", "SKU-1", "caja", 1, 1)
+        with self.assertRaises(ContratoViolado) as ciclo:
+            FlujoTipado(
+                (partida,),
+                (
+                    ConversionUnidad("SKU-1", "caja", "pieza", 12),
+                    ConversionUnidad("SKU-1", "pieza", "caja", 12),
+                ),
+            )
+        self.assertIn("ciclo", str(ciclo.exception))
+        with self.assertRaises(ContratoViolado) as repetido:
+            FlujoTipado(
+                (partida,),
+                (
+                    ConversionUnidad("SKU-1", "caja", "pieza", 12),
+                    ConversionUnidad("SKU-1", "caja", "docena", 12),
+                ),
+            )
+        self.assertIn("dos conversiones", str(repetido.exception))
+        with self.assertRaises(ContratoViolado) as ambiguo:
+            FlujoTipado(
+                (
+                    self._partida("A1->B", "SKU-1", "caja", 1, 1),
+                    self._partida("A1->C", "SKU-1", "docena", 1, 1),
+                ),
+                (
+                    ConversionUnidad("SKU-1", "caja", "pieza", 12),
+                    ConversionUnidad("SKU-1", "docena", "unidad", 12),
+                ),
+            )
+        self.assertIn("unidad canonica", str(ambiguo.exception))
+        _sys.stderr.write(
+            "MEDICION | P-135g | ciclo, origen repetido y dos terminales | 3 levantadas\n"
+        )
+
+    def test_p135h_la_cadena_de_conversiones_multiplica_entero_y_no_orden_depende(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        partidas = (
+            ("A1->B", "SKU-1", "caja", 1, 1),
+            ("A1->C", "SKU-1", "pieza", 144, 144),
+            ("B->D", "SKU-1", "caja", 1, 1),
+            ("C->D", "SKU-1", "pieza", 144, 144),
+        )
+        reglas = (
+            ConversionUnidad("SKU-1", "docena", "pieza", 12),
+            ConversionUnidad("SKU-1", "caja", "docena", 12),
+        )
+        directo = self._red((b, c, d), partidas, reglas)
+        permutado = self._red((b, c, d), partidas, tuple(reversed(reglas)))
+        self.assertEqual(directo.digest(), permutado.digest())
+        self.assertEqual(a_dict_red(directo), a_dict_red(permutado))
+        self.assertEqual(
+            directo.flujo_tipado.por_tipo, (("SKU-1", "pieza", 576, 576, 0),)
+        )
+        self.assertEqual(
+            [
+                (r.unidad_origen, r.unidad_destino, r.factor_entero)
+                for r in directo.flujo_tipado.conversiones
+            ],
+            [("caja", "docena", 12), ("docena", "pieza", 12)],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-135h | 1 caja = 144 pieza | 2 ordenes | 1 digest\n"
+        )
+
+    def test_p135i_una_red_sin_fugas_ni_conversiones_conserva_la_forma_del_anillo7(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        red = self._cuadrada((b, c, d))
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        self.assertEqual(red.nodos_con_fuga, ())
+        self.assertEqual(red.grados_libertad_no_medidos, 0)
+        datos = a_dict_red(red)
+        self.assertNotIn("nodos_con_fuga", datos)
+        self.assertNotIn("conversiones", datos["flujo_tipado"])
+        self.assertNotIn("pivotes_para_cerrar", datos["incidencia"])
+        self.assertEqual(
+            set(datos["flujo_tipado"]),
+            {
+                "cantidad_declarada",
+                "cantidad_entregada",
+                "delta_flujo",
+                "cierra",
+                "partidas",
+                "por_tipo",
+            },
+        )
+        self.assertEqual(
+            set(datos["incidencia"]),
+            {
+                "vertices",
+                "bordes",
+                "matriz",
+                "filas",
+                "columnas",
+                "rango",
+                "nucleo",
+                "sin_medir",
+                "rango_sin_medir",
+                "grados_libertad_no_medidos",
+            },
+        )
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), red.digest())
+        self.assertEqual(a_dict_red(vuelta), datos)
+        _sys.stderr.write(
+            "MEDICION | P-135i | red medida sin reglas | claves anillo7 intactas\n"
+        )
+
+    def test_p135j_toda_fuga_pivote_o_factor_manipulado_en_json_levanta(
+        self,
+    ) -> None:
+        _, b, c, d = self._diamante()
+        fuga = a_dict_red(
+            self._red(
+                (b, c, d),
+                (
+                    ("A1->B", "SKU-1", "pieza", 10, 10),
+                    ("A2->B", "SKU-1", "pieza", 10, 10),
+                    ("A1->C", "SKU-1", "pieza", 10, 10),
+                    ("A2->C", "SKU-1", "pieza", 10, 10),
+                    ("B->D", "SKU-1", "pieza", 15, 15),
+                    ("C->D", "SKU-1", "pieza", 20, 20),
+                ),
+            )
+        )
+        for mutacion in ("delta", "nodo"):
+            alterado = _json.loads(_json.dumps(fuga))
+            if mutacion == "delta":
+                alterado["nodos_con_fuga"][0]["delta"] = 4
+            else:
+                alterado["nodos_con_fuga"][0]["nodo"] = "C"
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        pivotes = a_dict_red(
+            self._red(
+                (b, c, d),
+                (
+                    ("B->D", "SKU-1", "pieza", 24, 24),
+                    ("C->D", "SKU-1", "pieza", 24, 24),
+                ),
+            )
+        )
+        self.assertIn("pivotes_para_cerrar", pivotes["incidencia"])
+        alterado = _json.loads(_json.dumps(pivotes))
+        alterado["incidencia"]["pivotes_para_cerrar"] = []
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        conversion = a_dict_red(
+            self._red(
+                (b, c, d),
+                (
+                    ("A1->B", "SKU-1", "caja", 1, 1),
+                    ("A1->C", "SKU-1", "pieza", 12, 12),
+                    ("B->D", "SKU-1", "caja", 1, 1),
+                    ("C->D", "SKU-1", "pieza", 12, 12),
+                ),
+                (ConversionUnidad("SKU-1", "caja", "pieza", 12),),
+            )
+        )
+        alterado = _json.loads(_json.dumps(conversion))
+        alterado["flujo_tipado"]["conversiones"][0]["factor_entero"] = 13
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-135j | fuga, pivote y factor manipulados | 4 levantadas\n"
         )

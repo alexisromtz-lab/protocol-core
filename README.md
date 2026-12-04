@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 469 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 479 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -391,8 +391,26 @@ distingue `RC 0` (conserva), `RC 1` (válido y una fibra no cierra) y `RC 2`
 
 ```
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --salida-dir examples/dictamen-red-tipado-b2b   # el caudal por (sku, unidad), ∂₁ y procedencia
-python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 6 comprobaciones también sobre el caudal tipado
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 7 comprobaciones también sobre el caudal tipado
 ```
+
+**La conservación también es nodal.** El anillo 8 evalúa `(∂₁f)_v` en cada
+vértice interior: suma lo entregado que entra y lo declarado que sale, por
+`(sku, unidad)`. Un residual distinto de cero se publica ordenado en
+`nodos_con_fuga` y fuerza `conservado = false` y `frontera_rota`, aunque el
+borde final sume exactamente lo mismo. Una fibra solo se evalúa cuando todas
+sus aristas incidentes la miden: lo que falta es un grado de libertad, no una
+fuga.
+
+**Los pivotes son explícitos y las unidades se convierten solo con regla.** Las
+columnas no pivote de Bareiss sobre `B_sin_medir` se publican en
+`pivotes_para_cerrar`; su cardinalidad es `grados_libertad_no_medidos`, y medir
+esos bordes deja el grado en `0`. Una `ConversionUnidad(sku, origen, destino,
+factor_entero)` opcional multiplica de forma entera exacta —`1 caja = 12
+pieza`— y exige factor positivo, sin `float`, sin ciclos y una sola unidad
+terminal por SKU; sin regla declarada, dos unidades siguen siendo
+`ContratoViolado`. Los recibos del anillo 5/6/7 sin fugas ni conversiones
+conservan sus claves y su digest.
 
 ### El tercer vértice: quién emitió estos bytes
 

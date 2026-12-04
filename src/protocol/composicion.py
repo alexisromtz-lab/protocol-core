@@ -1479,6 +1479,151 @@ class PartidaTipada:
 
 
 @dataclass(frozen=True)
+class ConversionUnidad:
+    """Una regla exacta entre dos unidades del mismo SKU.
+
+    `1 unidad_origen = factor_entero unidad_destino`. El factor es un entero
+    positivo, no un `float`: la conversion se multiplica y se comprueba, no se
+    redondea. La unidad se canoniza a minusculas y sin espacios; el SKU
+    conserva su caja. Una regla que une una unidad consigo misma es un ciclo
+    trivial y se rechaza.
+    """
+
+    sku: str
+    unidad_origen: str
+    unidad_destino: str
+    factor_entero: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sku", _texto(self.sku, "sku"))
+        object.__setattr__(
+            self, "unidad_origen", _texto(self.unidad_origen, "unidad").lower()
+        )
+        object.__setattr__(
+            self, "unidad_destino", _texto(self.unidad_destino, "unidad").lower()
+        )
+        if isinstance(self.factor_entero, bool) or not isinstance(
+            self.factor_entero, int
+        ):
+            raise ContratoViolado(
+                "el factor de conversion no es un entero", valor=self.factor_entero
+            )
+        if self.factor_entero <= 0:
+            raise ContratoViolado(
+                "el factor de conversion no es positivo", valor=self.factor_entero
+            )
+        if self.unidad_origen == self.unidad_destino:
+            raise ContratoViolado(
+                "la conversion une una unidad consigo misma", unidad=self.unidad_origen
+            )
+
+
+def _grafos_de_conversion(
+    conversiones: Sequence[ConversionUnidad],
+) -> Dict[str, Dict[str, Tuple[str, int]]]:
+    """Valida las reglas y las agrupa por SKU como `origen -> (destino, factor)`.
+
+    Cada unidad de origen tiene a lo sumo una salida: dos destinos para la
+    misma unidad serian dos conversiones incompatibles. Un ciclo se rechaza
+    antes de usarlo, aunque sus factores sean enteros positivos.
+    """
+
+    grafos: Dict[str, Dict[str, Tuple[str, int]]] = {}
+    for conversion in conversiones:
+        if not isinstance(conversion, ConversionUnidad):
+            raise ContratoViolado(
+                "la conversion no es una regla de unidad", valor=type(conversion)
+            )
+        grafo = grafos.setdefault(conversion.sku, {})
+        if conversion.unidad_origen in grafo:
+            raise ContratoViolado(
+                "el SKU declara dos conversiones para la misma unidad",
+                sku=conversion.sku,
+                unidad=conversion.unidad_origen,
+            )
+        grafo[conversion.unidad_origen] = (
+            conversion.unidad_destino,
+            conversion.factor_entero,
+        )
+    for sku, grafo in grafos.items():
+        for inicio in grafo:
+            vistas = set()
+            actual = inicio
+            while actual in grafo:
+                if actual in vistas:
+                    raise ContratoViolado(
+                        "las conversiones forman un ciclo", sku=sku, unidad=actual
+                    )
+                vistas.add(actual)
+                actual = grafo[actual][0]
+    return grafos
+
+
+def _normalizar_partidas(
+    partidas: Sequence[PartidaTipada],
+    grafos: Dict[str, Dict[str, Tuple[str, int]]],
+) -> Tuple[PartidaTipada, ...]:
+    """Lleva cada partida a la unidad terminal que declaran sus conversiones.
+
+    Sin reglas para un SKU, la unidad no se toca y dos unidades distintas del
+    mismo SKU siguen siendo una obstruccion. Con reglas, todos los caminos del
+    SKU tienen que terminar en la misma unidad canonica; si terminan en dos, la
+    red no sabe cual manda y se rechaza. La multiplicacion es entera y exacta.
+    """
+
+    if not grafos:
+        return tuple(partidas)
+    normalizadas: List[PartidaTipada] = []
+    canonicas: Dict[str, str] = {}
+    for partida in partidas:
+        grafo = grafos.get(partida.sku)
+        if not grafo:
+            previa = canonicas.setdefault(partida.sku, partida.unidad)
+            if previa != partida.unidad:
+                raise ContratoViolado(
+                    "el mismo SKU declara dos unidades incompatibles",
+                    sku=partida.sku,
+                    unidades=sorted({previa, partida.unidad}),
+                )
+            normalizadas.append(partida)
+            continue
+        actual = partida.unidad
+        factor = 1
+        vistas = set()
+        while actual in grafo:
+            if actual in vistas:
+                raise ContratoViolado(
+                    "las conversiones forman un ciclo", sku=partida.sku, unidad=actual
+                )
+            vistas.add(actual)
+            destino, multiplicador = grafo[actual]
+            factor *= multiplicador
+            actual = destino
+        previa = canonicas.setdefault(partida.sku, actual)
+        if previa != actual:
+            raise ContratoViolado(
+                "las conversiones no determinan una unidad canonica",
+                sku=partida.sku,
+                unidades=sorted({previa, actual}),
+            )
+        if factor == 1 and actual == partida.unidad:
+            normalizadas.append(partida)
+        else:
+            normalizadas.append(
+                PartidaTipada(
+                    etiqueta=partida.etiqueta,
+                    sku=partida.sku,
+                    unidad=actual,
+                    cantidad_declarada=partida.cantidad_declarada * factor,
+                    cantidad_entregada=partida.cantidad_entregada * factor,
+                    actor_declarante=partida.actor_declarante,
+                    actor_receptor=partida.actor_receptor,
+                )
+            )
+    return tuple(normalizadas)
+
+
+@dataclass(frozen=True)
 class FlujoTipado:
     """El caudal descompuesto por `(sku, unidad)`: una fibra, no un promedio.
 
@@ -1487,12 +1632,14 @@ class FlujoTipado:
     verde que este anillo impide: los dos deltas viajan por separado y el
     veredicto queda en `frontera_rota`.
 
-    Un SKU no puede aparecer con dos unidades en la misma red. Convertir
-    `caja` en `pieza` exige una tasa declarada y una operacion que este anillo
-    no finge: la mezcla se rechaza como obstruccion de unidad.
+    Sin `conversiones`, un SKU no puede aparecer con dos unidades: la mezcla se
+    rechaza como obstruccion. Con `conversiones`, cada partida se lleva a la
+    unidad terminal declarada por multiplicacion entera exacta; dos terminales
+    para el mismo SKU siguen siendo una obstruccion.
     """
 
     partidas: Tuple[PartidaTipada, ...]
+    conversiones: Tuple[ConversionUnidad, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -1502,11 +1649,19 @@ class FlujoTipado:
                 raise ContratoViolado(
                     "la partida del flujo no es una partida tipada", valor=type(partida)
                 )
-        claves = [(p.etiqueta, p.sku, p.unidad) for p in self.partidas]
+        conversiones = tuple(
+            sorted(
+                self.conversiones,
+                key=lambda c: (c.sku, c.unidad_origen, c.unidad_destino, c.factor_entero),
+            )
+        )
+        grafos = _grafos_de_conversion(conversiones)
+        partidas = _normalizar_partidas(self.partidas, grafos)
+        claves = [(p.etiqueta, p.sku, p.unidad) for p in partidas]
         if len(set(claves)) != len(claves):
             raise ContratoViolado("el flujo tipado repite una partida")
         unidades: Dict[str, str] = {}
-        for partida in self.partidas:
+        for partida in partidas:
             previa = unidades.setdefault(partida.sku, partida.unidad)
             if previa != partida.unidad:
                 raise ContratoViolado(
@@ -1515,10 +1670,11 @@ class FlujoTipado:
                     unidades=sorted({previa, partida.unidad}),
                 )
         # El orden se importa: el digest no puede depender de como se escribio.
+        object.__setattr__(self, "conversiones", conversiones)
         object.__setattr__(
             self,
             "partidas",
-            tuple(sorted(self.partidas, key=lambda p: (p.etiqueta, p.sku, p.unidad))),
+            tuple(sorted(partidas, key=lambda p: (p.etiqueta, p.sku, p.unidad))),
         )
 
     @property
@@ -1560,16 +1716,17 @@ class FlujoTipado:
         return all(partida.conserva for partida in self.partidas)
 
 
-def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
-    """Rango exacto de una matriz entera por eliminacion fraccionaria (Bareiss).
+def _bareiss(matriz: Sequence[Sequence[int]]) -> Tuple[int, Tuple[int, ...]]:
+    """Rango exacto y columnas pivote por eliminacion fraccionaria (Bareiss).
 
-    No hay `float` en ningun paso: cada division es exacta y se comprueba. Una
-    matriz con una fila de longitud distinta no es una matriz y levanta; el
-    rango de la matriz vacia es cero.
+    No hay `float` en ningun paso: cada division es exacta y se comprueba. Las
+    columnas pivote son las que el algoritmo elige; las demas son variables
+    libres de la matriz. Una matriz con una fila de longitud distinta no es una
+    matriz y levanta; el rango de la matriz vacia es cero.
     """
 
     if not matriz:
-        return 0
+        return 0, ()
     filas = [list(fila) for fila in matriz]
     columnas = len(filas[0])
     if any(len(fila) != columnas for fila in filas):
@@ -1583,6 +1740,7 @@ def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
     fila_pivote = 0
     columna = 0
     pivote_previo = 1
+    pivotes: List[int] = []
     while fila_pivote < len(filas) and columna < columnas:
         elegida = None
         for candidata in range(fila_pivote, len(filas)):
@@ -1604,10 +1762,17 @@ def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
                     )
                 filas[i][j] = numerador // pivote_previo
             filas[i][columna] = 0
+        pivotes.append(columna)
         pivote_previo = pivote
         fila_pivote += 1
         columna += 1
-    return fila_pivote
+    return fila_pivote, tuple(pivotes)
+
+
+def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
+    """Rango exacto de una matriz entera por eliminacion fraccionaria."""
+
+    return _bareiss(matriz)[0]
 
 
 def _aristas_de_red(etapas: Sequence[ReciboDag]) -> Tuple[Tuple[str, str, str], ...]:
@@ -1656,8 +1821,19 @@ def _incidencia_de_red(
     submatriz = [
         [fila[columna] for columna in columnas_sin_medir] for fila in matriz
     ]
-    rango = _rango_bareiss(matriz)
-    rango_sin_medir = _rango_bareiss(submatriz)
+    rango, _pivotes = _bareiss(matriz)
+    rango_sin_medir, pivotes_sin_medir = _bareiss(submatriz)
+    columnas_pivote = {columnas_sin_medir[pos] for pos in pivotes_sin_medir}
+    pivotes_para_cerrar = [
+        etiqueta
+        for columna, (etiqueta, _origen, _destino) in enumerate(aristas)
+        if columna in set(columnas_sin_medir) and columna not in columnas_pivote
+    ]
+    grados_libertad = len(columnas_sin_medir) - rango_sin_medir
+    if len(pivotes_para_cerrar) != grados_libertad:  # pragma: no cover - invariante
+        raise ContratoViolado(
+            "los pivotes para cerrar no son la nulidad de la incidencia sin medir"
+        )
     return {
         "vertices": list(vertices),
         "bordes": [
@@ -1679,8 +1855,49 @@ def _incidencia_de_red(
             if etiqueta not in conjunto
         ],
         "rango_sin_medir": rango_sin_medir,
-        "grados_libertad_no_medidos": len(columnas_sin_medir) - rango_sin_medir,
+        "grados_libertad_no_medidos": grados_libertad,
+        "pivotes_para_cerrar": pivotes_para_cerrar,
     }
+
+
+def _fugas_nodales(
+    etapas: Sequence[ReciboDag], flujo_tipado: FlujoTipado
+) -> Tuple[Tuple[str, str, str, int], ...]:
+    """El residual `(partial_1 f)_v` por fibra en cada vertice interior.
+
+    Un vertice interior tiene al menos una arista entrante y una saliente. Para
+    la fibra `(sku, unidad)`, el residual es `Σ entregado entrante - Σ declarado
+    saliente`; positivo es materia que se acumula en el vertice, negativo es
+    materia que se pierde. Solo se evalua una fibra cuando **todas** las aristas
+    incidentes al vertice la miden: una arista sin medir deja el balance
+    indeterminado y se publica aparte como grado de libertad, no como fuga.
+    """
+
+    aristas = _aristas_de_red(etapas)
+    entrantes: Dict[str, List[str]] = {}
+    salientes: Dict[str, List[str]] = {}
+    for etiqueta, origen, destino in aristas:
+        salientes.setdefault(origen, []).append(etiqueta)
+        entrantes.setdefault(destino, []).append(etiqueta)
+    interiores = sorted(set(entrantes) & set(salientes))
+    medido = {(p.etiqueta, p.tipo): p for p in flujo_tipado.partidas}
+    fugas: List[Tuple[str, str, str, int]] = []
+    for nodo in interiores:
+        entradas = entrantes.get(nodo, [])
+        salidas = salientes.get(nodo, [])
+        for tipo in flujo_tipado.tipos:
+            if any((etiqueta, tipo) not in medido for etiqueta in entradas + salidas):
+                continue
+            entra = sum(
+                medido[(etiqueta, tipo)].cantidad_entregada for etiqueta in entradas
+            )
+            sale = sum(
+                medido[(etiqueta, tipo)].cantidad_declarada for etiqueta in salidas
+            )
+            delta = entra - sale
+            if delta != 0:
+                fugas.append((nodo, tipo[0], tipo[1], delta))
+    return tuple(fugas)
 
 
 def _clave_de_etapa(etapa: ReciboDag) -> Tuple[str, str]:
@@ -1906,6 +2123,7 @@ class ReciboRed:
             and all(frontera.cierra for frontera in self.fronteras)
             and (self.flujo is None or self.flujo.cierra)
             and (self.flujo_tipado is None or self.flujo_tipado.cierra)
+            and not self.nodos_con_fuga
         )
 
     @property
@@ -1938,6 +2156,36 @@ class ReciboRed:
         return valor
 
     @property
+    def pivotes_para_cerrar(self) -> Tuple[str, ...]:
+        """Las columnas libres de `B_sin_medir`: marcarlas cierra la nulidad.
+
+        Es la base explicita del nucleo de la incidencia restringida a los
+        bordes sin medir. Su cardinalidad es exactamente
+        `grados_libertad_no_medidos`; medir esos bordes deja la submatriz con
+        rango igual a sus columnas y el grado de libertad en cero.
+        """
+
+        incidencia = self.incidencia
+        if incidencia is None:
+            return ()
+        valor = incidencia["pivotes_para_cerrar"]
+        assert isinstance(valor, list)
+        return tuple(valor)
+
+    @property
+    def nodos_con_fuga(self) -> Tuple[Tuple[str, str, str, int], ...]:
+        """`(nodo, sku, unidad, delta)` en cada vertice interior que no cuadra.
+
+        `delta = Σ entregado entrante - Σ declarado saliente`. Una fuga no se
+        promedia con el resto de la red: fuerza `cierra = False` y el veredicto
+        `frontera_rota` aunque el nodo final tenga un total cuadrado.
+        """
+
+        if self.flujo_tipado is None:
+            return ()
+        return _fugas_nodales(self.etapas, self.flujo_tipado)
+
+    @property
     def declarado(self) -> Optional[int]:
         return self.cantidad_declarada
 
@@ -1965,10 +2213,14 @@ class ReciboRed:
 
     @property
     def cierra_flujo(self) -> bool:
-        """La frontera global del caudal. Sin caudal medido no cierra: no afirma."""
+        """La frontera global del caudal. Sin caudal medido no cierra: no afirma.
+
+        Con caudal tipado exige las dos cosas: que cada partida cierre en el
+        nodo final y que ningun vertice interior tenga fuga nodal.
+        """
 
         if self.flujo_tipado is not None:
-            return self.flujo_tipado.cierra
+            return self.flujo_tipado.cierra and not self.nodos_con_fuga
         return self.flujo is not None and self.flujo.cierra
 
     @property
@@ -1992,6 +2244,8 @@ class ReciboRed:
         if self.flujo is not None and not self.flujo.cierra:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         if self.flujo_tipado is not None and not self.flujo_tipado.cierra:
+            considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+        if self.nodos_con_fuga:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         return peor
 
@@ -2078,6 +2332,16 @@ class ReciboRed:
                     incidencia["grados_libertad_no_medidos"],
                 )
             )
+            for nodo, sku, unidad, delta in self.nodos_con_fuga:
+                salida.append(
+                    "fuga nodal | %s | %s | %s | delta %+d"
+                    % (nodo, sku, unidad, delta)
+                )
+            if self.pivotes_para_cerrar:
+                salida.append(
+                    "pivotes para cerrar | %s"
+                    % " ".join(self.pivotes_para_cerrar)
+                )
         salida.append("-> %s" % self.veredicto.value)
         return salida
 
@@ -2166,7 +2430,33 @@ class ReciboRed:
                     for sku, unidad, declarado, entregado, delta in self.flujo_tipado.por_tipo
                 ],
             }
-            cuerpo["incidencia"] = self.incidencia
+            if self.flujo_tipado.conversiones:
+                cuerpo["flujo_tipado"]["conversiones"] = [
+                    {
+                        "sku": conversion.sku,
+                        "unidad_origen": conversion.unidad_origen,
+                        "unidad_destino": conversion.unidad_destino,
+                        "factor_entero": conversion.factor_entero,
+                    }
+                    for conversion in self.flujo_tipado.conversiones
+                ]
+            incidencia = self.incidencia
+            assert incidencia is not None
+            if incidencia["grados_libertad_no_medidos"] == 0:
+                incidencia = dict(incidencia)
+                incidencia.pop("pivotes_para_cerrar", None)
+            cuerpo["incidencia"] = incidencia
+            fugas = self.nodos_con_fuga
+            if fugas:
+                cuerpo["nodos_con_fuga"] = [
+                    {
+                        "nodo": nodo,
+                        "sku": sku,
+                        "unidad": unidad,
+                        "delta": delta,
+                    }
+                    for nodo, sku, unidad, delta in fugas
+                ]
         return cuerpo
 
     def digest(self) -> str:
@@ -2447,7 +2737,23 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
                     actor_receptor=crudo_partida.get("actor_receptor", ""),
                 )
             )
-        flujo_tipado = FlujoTipado(tuple(partidas))
+    conversiones: List[ConversionUnidad] = []
+    if crudo_tipado is not None and isinstance(crudo_tipado, dict):
+        crudas_conversiones = crudo_tipado.get("conversiones", [])
+        if not isinstance(crudas_conversiones, list):
+            raise ContratoViolado("las conversiones del caudal no son una lista")
+        for cruda in crudas_conversiones:
+            if not isinstance(cruda, dict):
+                raise ContratoViolado("la conversion del caudal no es un objeto")
+            conversiones.append(
+                ConversionUnidad(
+                    sku=cruda.get("sku"),
+                    unidad_origen=cruda.get("unidad_origen"),
+                    unidad_destino=cruda.get("unidad_destino"),
+                    factor_entero=cruda.get("factor_entero"),
+                )
+            )
+        flujo_tipado = FlujoTipado(tuple(partidas), tuple(conversiones))
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
     )

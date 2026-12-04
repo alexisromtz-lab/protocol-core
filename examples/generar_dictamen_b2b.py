@@ -63,6 +63,7 @@ if os.path.join(RAIZ, "src") not in sys.path:
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
     CaudalDeRama,
+    ConversionUnidad,
     FlujoDeRed,
     FlujoTipado,
     PartidaTipada,
@@ -281,6 +282,8 @@ def _red_desde_csv(caso: Dict[str, object]) -> Dict[str, object]:
         flujo: Dict[str, object] = {
             "partidas": _partidas_finales_del_csv(crudas, final)
         }
+        if caso.get("conversiones") is not None:
+            flujo["conversiones"] = caso["conversiones"]
     else:
         flujo = {
             "ramas": [
@@ -380,6 +383,41 @@ def _flujo_de_caso(caso: Dict[str, object]) -> object:
     )
 
 
+def _conversiones_de_caso(crudo: object) -> Tuple[ConversionUnidad, ...]:
+    """Lee la tabla de conversiones de un caso sin elegir por el usuario.
+
+    Cada regla nombra su SKU, su unidad de origen, su unidad de destino y un
+    factor entero positivo. `FlujoTipado` valida despues el grafo: dos salidas
+    para un mismo origen o un ciclo se rechazan como obstruccion, no se
+    resuelven a conveniencia.
+    """
+
+    if crudo is None:
+        return ()
+    if not isinstance(crudo, list):
+        raise ValueError("las conversiones del caso no son una lista")
+    conversiones: List[ConversionUnidad] = []
+    for regla in crudo:
+        if not isinstance(regla, dict):
+            raise ValueError("la conversion del caso no es un objeto")
+        for campo in ("sku", "unidad_origen", "unidad_destino"):
+            valor = regla.get(campo)
+            if not isinstance(valor, str) or not valor.strip():
+                raise ValueError("la conversion del caso no nombra %s" % campo)
+        factor = regla.get("factor_entero")
+        if isinstance(factor, bool) or not isinstance(factor, int):
+            raise ValueError("el factor de conversion no es un entero")
+        conversiones.append(
+            ConversionUnidad(
+                sku=regla["sku"],
+                unidad_origen=regla["unidad_origen"],
+                unidad_destino=regla["unidad_destino"],
+                factor_entero=factor,
+            )
+        )
+    return tuple(conversiones)
+
+
 def _flujo_tipado_de_caso(caso: Dict[str, object]) -> object:
     crudo = caso.get("flujo_tipado")
     if crudo is None:
@@ -408,7 +446,7 @@ def _flujo_tipado_de_caso(caso: Dict[str, object]) -> object:
                 actor_receptor=partida.get("actor_receptor", ""),
             )
         )
-    return FlujoTipado(tuple(partidas))
+    return FlujoTipado(tuple(partidas), _conversiones_de_caso(crudo.get("conversiones")))
 
 
 def _red(caso: Dict[str, object]) -> ReciboRed:
@@ -537,6 +575,30 @@ def _tabla_red(red: ReciboRed) -> List[str]:
                     "si" if delta == 0 else "no",
                 )
             )
+        if red.flujo_tipado.conversiones:
+            lineas.extend(
+                [
+                    "",
+                    "| conversion | sku | origen | destino | factor entero |",
+                    "|---|---|---|---|---|",
+                ]
+            )
+            for conversion in red.flujo_tipado.conversiones:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %s | %d |"
+                    % (
+                        "%s:%s->%s"
+                        % (
+                            conversion.sku,
+                            conversion.unidad_origen,
+                            conversion.unidad_destino,
+                        ),
+                        conversion.sku,
+                        conversion.unidad_origen,
+                        conversion.unidad_destino,
+                        conversion.factor_entero,
+                    )
+                )
         incidencia = red.incidencia
         assert incidencia is not None
         lineas.extend(
@@ -554,6 +616,29 @@ def _tabla_red(red: ReciboRed) -> List[str]:
                 ),
             ]
         )
+        pivotes = red.pivotes_para_cerrar
+        if pivotes:
+            lineas.extend(
+                [
+                    "",
+                    "**Pivotes para cerrar:** %s. Medir esos bordes deja "
+                    "`grados_libertad_no_medidos = 0`."
+                    % ", ".join("`%s`" % pivote for pivote in pivotes),
+                ]
+            )
+        fugas = red.nodos_con_fuga
+        if fugas:
+            lineas.extend(
+                [
+                    "",
+                    "| fuga nodal | sku | unidad | delta (entra - sale) |",
+                    "|---|---|---|---|",
+                ]
+            )
+            for nodo, sku, unidad, delta in fugas:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %+d |" % (nodo, sku, unidad, delta)
+                )
     return lineas
 
 
@@ -592,6 +677,56 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
                 "cierra" if red.flujo_tipado.cierra else "no cierra",
             )
         )
+        if red.flujo_tipado.conversiones:
+            reglas = ", ".join(
+                "`%s` (%s→%s ×%d)"
+                % (
+                    conversion.sku,
+                    conversion.unidad_origen,
+                    conversion.unidad_destino,
+                    conversion.factor_entero,
+                )
+                for conversion in red.flujo_tipado.conversiones
+            )
+            lineas.append(
+                "La red declara conversiones enteras y lleva cada partida a su "
+                "unidad terminal antes de sumar: %s. Sin esa regla, un SKU con dos "
+                "unidades seria una obstruccion, no una eleccion." % reglas
+            )
+        fugas = red.nodos_con_fuga
+        incidencia = red.incidencia
+        assert incidencia is not None
+        if fugas:
+            detalles = ", ".join(
+                "`%s` %s/%s %+d" % (nodo, sku, unidad, delta)
+                for nodo, sku, unidad, delta in fugas
+            )
+            lineas.append(
+                "**Hay fuga nodal** en %d vertice(s) interior(es): %s. La suma de "
+                "saldos por vertice debe ser `∂₁f = 0`; una perdida intermedia no se "
+                "compensa aunque el nodo final cuadre, y el veredicto cae a "
+                "`frontera_rota`." % (len(fugas), detalles)
+            )
+        else:
+            lineas.append(
+                "En cada vertice interior con incidencia completa se cumple "
+                "`∂₁f = 0`; no hay fuga nodal que el total final pueda esconder."
+            )
+        if red.pivotes_para_cerrar:
+            lineas.append(
+                "Quedan **%d** grados de libertad no medidos. Los pivotes para "
+                "cerrar son %s: medir esos bordes reduce la nulidad de la "
+                "incidencia sin medir a cero."
+                % (
+                    incidencia["grados_libertad_no_medidos"],
+                    ", ".join("`%s`" % pivote for pivote in red.pivotes_para_cerrar),
+                )
+            )
+        else:
+            lineas.append(
+                "`grados_libertad_no_medidos = 0`: la incidencia medida determina "
+                "todos los bordes sin medir de la red."
+            )
     elif red.flujo is None:
         lineas.append(
             "La red no declara caudal: certifica continuidad de bytes entre etapas, "
@@ -624,8 +759,9 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
     else:
         lineas.append(
             "La red **no** conserva. El gate de CI debe detenerse en RC 1: alguna "
-            "etapa rompio la frontera, alguna rama no sostiene, o la particion del "
-            "nodo final no cuadra. La tabla nombra el borde exacto."
+            "etapa rompio la frontera, alguna rama no sostiene, la particion del "
+            "nodo final no cuadra o una fuga nodal deja masa fuera de la red. La "
+            "tabla nombra el borde o el vertice exacto."
         )
     lineas.extend(
         [
@@ -644,9 +780,11 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
             "La red certifica continuidad de bytes entre etapas y aritmetica exacta del "
             "caudal declarado; no prueba que cada etapa pesara el lote. "
             + (
-                "El caudal tipado exige una sola unidad por SKU en las partidas "
-                "medidas; no convierte `caja` en `pieza` ni certifica los bordes "
-                "que quedaron sin medir: `grados_libertad_no_medidos` publica cuantos."
+                "El caudal tipado exige una sola unidad terminal por SKU en las "
+                "partidas medidas; solo convierte cuando el caso declara una tabla "
+                "de conversion entera y aciclica, y no certifica los bordes que "
+                "quedaron sin medir: `grados_libertad_no_medidos` publica cuantos y "
+                "`pivotes_para_cerrar` nombra cuales medir para cerrarlos."
                 if red.flujo_tipado is not None
                 else "Sin caudal tipado, la unidad no se comprueba."
             ),
@@ -935,6 +1073,135 @@ def _mutaciones_que_escapan(verificar, documento, referencia) -> int:
     return escapadas
 
 
+def _caso_csv_sintetico(
+    directorio: str,
+    nombre: str,
+    filas: Sequence[Sequence[object]],
+    conversiones: object = None,
+) -> Dict[str, object]:
+    """Escribe un CSV de autotest y devuelve el caso CSV que lo consume."""
+
+    ruta = os.path.join(directorio, nombre)
+    with open(ruta, "w", encoding="utf-8", newline="") as flujo:
+        escritor = csv.writer(flujo)
+        escritor.writerow(
+            ["origen", "destino", "sku", "cantidad", "cantidad_entregada", "unidad"]
+        )
+        for fila in filas:
+            escritor.writerow(list(fila))
+    caso: Dict[str, object] = {
+        "esquema": ESQUEMA_CSV,
+        "csv": ruta,
+        "titulo": "Red sintetica de autotest",
+        "cliente": "autotest",
+    }
+    if conversiones is not None:
+        caso["conversiones"] = conversiones
+    return caso
+
+
+def _auto_test_anillo8(directorio: str) -> int:
+    """Ejercita fuga nodal, pivotes y conversion entera con recibos sinteticos.
+
+    El diamante `a1,a2 -> b,c -> fin` deja cuatro bordes de entrada sin medir;
+    su submatriz tiene nulidad uno y `pivotes_para_cerrar` debe nombrar el borde
+    que la cierra. La conversion `1 caja = 12 pieza` debe sumar en la unidad
+    terminal, y la misma red sin regla debe rechazarse. Nada de esto toca los
+    paquetes versionados: son casos temporales del autotest.
+    """
+
+    diamante = [
+        ("a1", "b", "SKU-1", 12, 12, "pieza"),
+        ("a2", "b", "SKU-1", 12, 12, "pieza"),
+        ("a1", "c", "SKU-1", 12, 12, "pieza"),
+        ("a2", "c", "SKU-1", 12, 12, "pieza"),
+        ("b", "fin", "SKU-1", 24, 24, "pieza"),
+        ("c", "fin", "SKU-1", 24, 24, "pieza"),
+    ]
+    base = [
+        ("a1", "b", "SKU-1", 1, 1, "caja"),
+        ("a2", "b", "SKU-1", 1, 1, "caja"),
+        ("a1", "c", "SKU-1", 12, 12, "pieza"),
+        ("a2", "c", "SKU-1", 12, 12, "pieza"),
+        ("b", "fin", "SKU-1", 2, 2, "caja"),
+        ("c", "fin", "SKU-1", 24, 24, "pieza"),
+    ]
+    regla = [
+        {
+            "sku": "SKU-1",
+            "unidad_origen": "caja",
+            "unidad_destino": "pieza",
+            "factor_entero": 12,
+        }
+    ]
+    # 1 · pivotes: la nulidad sin medir es uno y el pivote es un borde real.
+    pivotes = _caso_csv_sintetico(directorio, "autotest-pivotes.csv", diamante)
+    red = _red(pivotes)
+    incidencia = red.incidencia
+    assert incidencia is not None
+    if incidencia["grados_libertad_no_medidos"] != 1:
+        print("AUTOTEST | fallo | el diamante no deja un grado de libertad")
+        return 1
+    if len(red.pivotes_para_cerrar) != 1:
+        print("AUTOTEST | fallo | los pivotes no son la nulidad sin medir")
+        return 1
+    if red.pivotes_para_cerrar[0] not in incidencia["sin_medir"]:
+        print("AUTOTEST | fallo | el pivote no es un borde sin medir")
+        return 1
+    # 2 · conversion entera: 1 caja = 12 pieza suma en pieza y conserva.
+    convertido = _caso_csv_sintetico(directorio, "autotest-conversion.csv", base, regla)
+    red_convertida = _red(convertido)
+    if not red_convertida.conservado:
+        print("AUTOTEST | fallo | la conversion no conserva")
+        return 1
+    tipos = {
+        (sku, unidad)
+        for sku, unidad, _d, _e, _delta in red_convertida.flujo_tipado.por_tipo
+    }
+    if tipos != {("SKU-1", "pieza")}:
+        print("AUTOTEST | fallo | la conversion no unifica la unidad terminal")
+        return 1
+    # 3 · la misma conversion con merma no conserva.
+    merma = [list(fila) for fila in base]
+    merma[-1][4] = 23
+    caso_merma = _caso_csv_sintetico(
+        directorio, "autotest-merma.csv", merma, regla
+    )
+    red_merma = _red(caso_merma)
+    if red_merma.conservado:
+        print("AUTOTEST | fallo | la merma con conversion se declaro conservada")
+        return 1
+    # 4 · sin regla, dos unidades del mismo SKU son una obstruccion.
+    try:
+        _red(_caso_csv_sintetico(directorio, "autotest-sin-regla.csv", base))
+    except Exception:  # noqa: BLE001 - cualquier rechazo tipado cuenta
+        pass
+    else:
+        print("AUTOTEST | fallo | la red acepto dos unidades sin conversion")
+        return 1
+    # 5 · los tres recibos sinteticos pasan por el verificador autonomo.
+    esperados = (
+        (pivotes, 0),
+        (convertido, 0),
+        (caso_merma, 1),
+    )
+    for indice, (caso, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-paquete-%d" % indice)
+        generar(caso, destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete sintetico %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red sintetica %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -980,7 +1247,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         if escapadas:
             print("AUTOTEST | fallo | %d mutaciones escaparon al verificador" % escapadas)
             return 1
-        print("AUTOTEST | 6 comprobaciones | conforme")
+        # 7 · los casos sinteticos del anillo 8 (pivotes, conversion, merma)
+        # pasan por el mismo verificador emitido.
+        if _auto_test_anillo8(segundo) != 0:
+            return 1
+        print("AUTOTEST | 7 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

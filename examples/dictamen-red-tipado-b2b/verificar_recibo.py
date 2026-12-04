@@ -506,11 +506,16 @@ def _digesto_origen(recibo: Dict[str, object]) -> str:
     return str(tramos[0].get("digest_origen", ""))
 
 
-def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
-    """Rango entero por eliminacion fraccionaria, sin `float` y sin red."""
+def _bareiss(matriz: Sequence[Sequence[int]]) -> Tuple[int, Tuple[int, ...]]:
+    """Rango entero y columnas pivote por eliminacion fraccionaria.
+
+    Sin `float` y sin red: cada division es exacta y se comprueba. Las columnas
+    que el algoritmo no elige son las variables libres de la matriz; su numero
+    es la nulidad y sirven para publicar `pivotes_para_cerrar`.
+    """
 
     if not matriz:
-        return 0
+        return 0, ()
     filas = [list(fila) for fila in matriz]
     columnas = len(filas[0])
     if any(len(fila) != columnas for fila in filas):
@@ -522,6 +527,7 @@ def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
     fila_pivote = 0
     columna = 0
     pivote_previo = 1
+    pivotes: List[int] = []
     while fila_pivote < len(filas) and columna < columnas:
         elegida = None
         for candidata in range(fila_pivote, len(filas)):
@@ -541,10 +547,17 @@ def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
                     raise ValueError("la eliminacion entera no fue exacta")
                 filas[i][j] = numerador // pivote_previo
             filas[i][columna] = 0
+        pivotes.append(columna)
         pivote_previo = pivote
         fila_pivote += 1
         columna += 1
-    return fila_pivote
+    return fila_pivote, tuple(pivotes)
+
+
+def _rango_bareiss(matriz: Sequence[Sequence[int]]) -> int:
+    """Rango entero por eliminacion fraccionaria, sin `float` y sin red."""
+
+    return _bareiss(matriz)[0]
 
 
 def _aristas_de_red(
@@ -581,9 +594,18 @@ def _incidencia_red(
     submatriz = [
         [fila[columna] for columna in columnas_sin_medir] for fila in matriz
     ]
-    rango = _rango_bareiss(matriz)
-    rango_sin_medir = _rango_bareiss(submatriz)
-    return {
+    rango, _pivotes = _bareiss(matriz)
+    rango_sin_medir, pivotes_sin_medir = _bareiss(submatriz)
+    columnas_pivote = {columnas_sin_medir[pos] for pos in pivotes_sin_medir}
+    pivotes_para_cerrar = [
+        etiqueta
+        for columna, (etiqueta, _origen, _destino) in enumerate(aristas)
+        if columna in set(columnas_sin_medir) and columna not in columnas_pivote
+    ]
+    grados_libertad = len(columnas_sin_medir) - rango_sin_medir
+    if len(pivotes_para_cerrar) != grados_libertad:
+        raise ValueError("los pivotes para cerrar no son la nulidad sin medir")
+    resultado: Dict[str, object] = {
         "vertices": list(vertices),
         "bordes": [
             {
@@ -604,8 +626,146 @@ def _incidencia_red(
             if etiqueta not in conjunto
         ],
         "rango_sin_medir": rango_sin_medir,
-        "grados_libertad_no_medidos": len(columnas_sin_medir) - rango_sin_medir,
+        "grados_libertad_no_medidos": grados_libertad,
     }
+    if grados_libertad:
+        resultado["pivotes_para_cerrar"] = pivotes_para_cerrar
+    return resultado
+
+
+def _texto_canonico(valor: object, nombre: str) -> str:
+    if not isinstance(valor, str) or not valor.strip() or valor != valor.strip():
+        raise ValueError("la conversion no nombra su %s" % nombre)
+    return valor
+
+
+def _grafo_de_conversiones(
+    flujo_tipado: Dict[str, object],
+) -> Tuple[List[Dict[str, object]], Dict[str, Dict[str, Tuple[str, int]]]]:
+    """Valida la tabla de conversiones y la deja como `origen -> (destino, factor)`.
+
+    Cada origen tiene a lo sumo una salida y ningun camino se repite: dos
+    destinos o un ciclo convierten el factor en una eleccion, no en una regla.
+    El factor es entero positivo; `bool` no cuenta como entero.
+    """
+
+    crudas = flujo_tipado.get("conversiones", [])
+    if not isinstance(crudas, list):
+        raise ValueError("las conversiones del caudal no son una lista")
+    reglas: List[Dict[str, object]] = []
+    grafos: Dict[str, Dict[str, Tuple[str, int]]] = {}
+    for cruda in crudas:
+        if not isinstance(cruda, dict) or set(cruda) != {
+            "sku",
+            "unidad_origen",
+            "unidad_destino",
+            "factor_entero",
+        }:
+            raise ValueError("la conversion no declara solo sus campos")
+        sku = _texto_canonico(cruda["sku"], "sku")
+        origen = _texto_canonico(cruda["unidad_origen"], "unidad de origen")
+        destino = _texto_canonico(cruda["unidad_destino"], "unidad de destino")
+        if origen != origen.lower() or destino != destino.lower():
+            raise ValueError("la conversion no esta canonizada en minusculas")
+        if origen == destino:
+            raise ValueError("la conversion une una unidad consigo misma")
+        factor = cruda["factor_entero"]
+        if isinstance(factor, bool) or not isinstance(factor, int) or factor <= 0:
+            raise ValueError("el factor de conversion no es un entero positivo")
+        grafo = grafos.setdefault(sku, {})
+        if origen in grafo:
+            raise ValueError("el SKU declara dos conversiones para la misma unidad")
+        grafo[origen] = (destino, factor)
+        reglas.append(
+            {
+                "sku": sku,
+                "unidad_origen": origen,
+                "unidad_destino": destino,
+                "factor_entero": factor,
+            }
+        )
+    if reglas != sorted(
+        reglas,
+        key=lambda regla: (
+            str(regla["sku"]),
+            str(regla["unidad_origen"]),
+            str(regla["unidad_destino"]),
+            int(regla["factor_entero"]),
+        ),
+    ):
+        raise ValueError("las conversiones no estan en orden canonico")
+    for sku, grafo in grafos.items():
+        for inicio in grafo:
+            vistas = set()
+            actual = inicio
+            while actual in grafo:
+                if actual in vistas:
+                    raise ValueError("las conversiones de %s forman un ciclo" % sku)
+                vistas.add(actual)
+                actual = grafo[actual][0]
+    return reglas, grafos
+
+
+def _unidad_terminal(
+    sku: str,
+    unidad: str,
+    grafos: Dict[str, Dict[str, Tuple[str, int]]],
+) -> str:
+    grafo = grafos.get(sku)
+    if not grafo:
+        return unidad
+    actual = unidad
+    vistas = set()
+    while actual in grafo:
+        if actual in vistas:
+            raise ValueError("las conversiones de %s forman un ciclo" % sku)
+        vistas.add(actual)
+        actual = grafo[actual][0]
+    return actual
+
+
+def _fugas_nodales(
+    indices: Dict[str, Dict[str, object]],
+    partidas: Sequence[Dict[str, object]],
+) -> List[Dict[str, object]]:
+    """Recomputa `(partial_1 f)_v` por fibra en cada vertice interior medido."""
+
+    aristas = _aristas_de_red(indices)
+    entrantes: Dict[str, List[str]] = {}
+    salientes: Dict[str, List[str]] = {}
+    for etiqueta, origen, destino in aristas:
+        salientes.setdefault(origen, []).append(etiqueta)
+        entrantes.setdefault(destino, []).append(etiqueta)
+    interiores = sorted(set(entrantes) & set(salientes))
+    medido = {
+        (str(partida["etiqueta"]), str(partida["sku"]), str(partida["unidad"])): partida
+        for partida in partidas
+    }
+    fibras = sorted({(str(partida["sku"]), str(partida["unidad"])) for partida in partidas})
+    fugas: List[Dict[str, object]] = []
+    for nodo in interiores:
+        entradas = entrantes.get(nodo, [])
+        salidas = salientes.get(nodo, [])
+        for sku, unidad in fibras:
+            if any(
+                (etiqueta, sku, unidad) not in medido
+                for etiqueta in entradas + salidas
+            ):
+                continue
+            entra = sum(
+                int(medido[(etiqueta, sku, unidad)]["cantidad_entregada"])
+                for etiqueta in entradas
+            )
+            sale = sum(
+                int(medido[(etiqueta, sku, unidad)]["cantidad_declarada"])
+                for etiqueta in salidas
+            )
+            delta = entra - sale
+            if delta:
+                fugas.append(
+                    {"nodo": nodo, "sku": sku, "unidad": unidad, "delta": delta}
+                )
+    return fugas
 
 
 def verificar_red(
@@ -861,19 +1021,38 @@ def verificar_red(
         if flujo.get("ramas") != recomputadas:
             raise ValueError("las ramas del caudal no son las declaradas")
 
+    fugas: List[Dict[str, object]] = []
     tipado_cierra = flujo_tipado is None
     if flujo_tipado is not None:
         if not isinstance(flujo_tipado, dict):
             raise ValueError("el caudal tipado no es un objeto")
-        if set(flujo_tipado) != {
+        permitidas = {
             "cantidad_declarada",
             "cantidad_entregada",
             "delta_flujo",
             "cierra",
             "partidas",
             "por_tipo",
-        }:
+            "conversiones",
+        }
+        if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
+        for obligatoria in (
+            "cantidad_declarada",
+            "cantidad_entregada",
+            "delta_flujo",
+            "cierra",
+            "partidas",
+            "por_tipo",
+        ):
+            if obligatoria not in flujo_tipado:
+                raise ValueError("el caudal tipado no declara %s" % obligatoria)
+        reglas, grafos = _grafo_de_conversiones(flujo_tipado)
+        if reglas:
+            if flujo_tipado.get("conversiones") != reglas:
+                raise ValueError("las conversiones publicadas no son las declaradas")
+        elif "conversiones" in flujo_tipado:
+            raise ValueError("el caudal tipado publica una tabla de conversiones vacia")
         partidas = flujo_tipado.get("partidas")
         if not isinstance(partidas, list) or not partidas:
             raise ValueError("el caudal tipado no declara partidas")
@@ -905,6 +1084,8 @@ def verificar_red(
                 raise ValueError("la partida tipada no esta canonizada")
             if unidad != unidad.lower():
                 raise ValueError("la unidad de la partida no esta en minusculas")
+            if _unidad_terminal(str(sku), str(unidad), grafos) != unidad:
+                raise ValueError("la partida tipada no esta en la unidad terminal")
             for campo in ("actor_declarante", "actor_receptor"):
                 if not isinstance(partida[campo], str) or partida[campo] != partida[campo].strip():
                     raise ValueError("la procedencia de la partida no es texto canonico")
@@ -970,10 +1151,16 @@ def verificar_red(
             raise ValueError("las partidas tipadas no son las declaradas")
         if flujo_tipado.get("por_tipo") != por_tipo:
             raise ValueError("las fibras (sku, unidad) no se siguen de las partidas")
+        fugas = _fugas_nodales(indices, recomputadas)
+        if fugas:
+            if datos.get("nodos_con_fuga") != fugas:
+                raise ValueError("las fugas nodales no se siguen de las partidas")
+        elif "nodos_con_fuga" in datos:
+            raise ValueError("la red declara fugas nodales sin fuga medible")
         if datos.get("incidencia") != _incidencia_red(indices, etiquetas_tipadas):
             raise ValueError("la matriz de incidencia no se sigue de las etapas")
-    elif "incidencia" in datos:
-        raise ValueError("la red publica incidencia sin caudal tipado")
+    elif "incidencia" in datos or "nodos_con_fuga" in datos:
+        raise ValueError("la red publica incidencia o fugas sin caudal tipado")
 
     conservado = (
         not contradicciones
@@ -981,6 +1168,7 @@ def verificar_red(
         and all(frontera["estado"] == "cierra" for frontera in fronteras)
         and flujo_cierra
         and tipado_cierra
+        and not fugas
     )
     if datos.get("conservado") is not conservado:
         raise ValueError("la invariante de la red no se sigue de sus etapas")
@@ -999,6 +1187,8 @@ def verificar_red(
     if flujo is not None and not flujo_cierra and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if flujo_tipado is not None and not tipado_cierra and _posicion("frontera_rota") > _posicion(peor):
+        peor = "frontera_rota"
+    if fugas and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if datos.get("veredicto") != peor:
         raise ValueError("el veredicto de la red no se sigue de sus etapas y su caudal")
@@ -1080,6 +1270,26 @@ def verificar_red(
                 incidencia["grados_libertad_no_medidos"],
             )
         )
+        for fuga in datos.get("nodos_con_fuga") or []:
+            lineas.append(
+                "fuga nodal | %s | %s | %s | delta %+d"
+                % (fuga["nodo"], fuga["sku"], fuga["unidad"], fuga["delta"])
+            )
+        if "pivotes_para_cerrar" in incidencia:
+            lineas.append(
+                "pivotes para cerrar | %s"
+                % " ".join(incidencia["pivotes_para_cerrar"])
+            )
+        for conversion in flujo_tipado.get("conversiones") or []:
+            lineas.append(
+                "conversion | %s | %s -> %s | x%d"
+                % (
+                    conversion["sku"],
+                    conversion["unidad_origen"],
+                    conversion["unidad_destino"],
+                    conversion["factor_entero"],
+                )
+            )
     lineas.append("digest | %s" % datos["digest_red"])
     lineas.append("-> %s" % peor)
     return lineas, conservado

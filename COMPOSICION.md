@@ -725,6 +725,56 @@ rehace la matriz, el rango y la nulidad sin importar `protocol`, y conserva los
 tres códigos: `RC 0` conserva, `RC 1` es válido y una fibra o una unidad no
 cierra, `RC 2` es un documento que no se sigue de sus filas.
 
+### La conservación nodal: el vértice que retiene o pierde materia
+
+El anillo 7 compara el borde final por fibra; un nodo interior todavía podía
+recibir 20 y entregar 15 sin que el total final lo delatara, porque el borde
+final solo ve lo que sale. El anillo 8 evalúa `(∂₁f)_v` en cada vértice
+interior —in-degree ≥ 1 y out-degree ≥ 1—: por cada `(sku, unidad)`,
+`delta = Σ entregado entrante − Σ declarado saliente`. Un residual distinto de
+cero se publica ordenado como `(nodo, sku, unidad, delta)` en `nodos_con_fuga`
+y fuerza `conservado = false`, `sostiene = false` y el veredicto
+`frontera_rota`, aunque `flujo_tipado.cierra` siga siendo verdadero partida a
+partida y el borde final sume exactamente lo mismo (P-135a). Positivo es
+materia retenida; negativo, materia perdida.
+
+**Lo que no se midió no se acusa.** Una fibra de un vértice solo se evalúa
+cuando **todas** sus aristas incidentes tienen partida. Si falta una, el
+balance es indeterminado y se publica como grado de libertad, no como fuga.
+La distinción importa: `nodos_con_fuga` nombra una contradicción medida;
+`grados_libertad_no_medidos` cuenta lo que el auditor todavía no puede
+descartar.
+
+**La base del núcleo se publica.** `_bareiss` devuelve el rango y las columnas
+pivote; las columnas no pivote de la submatriz restringida a `B_sin_medir` son
+`pivotes_para_cerrar`. Su cardinalidad es exactamente
+`grados_libertad_no_medidos`, y medir esos bordes deja la nulidad en `0`
+(P-135b). No es una lista de deseos: es la base explícita del núcleo de la
+incidencia sin medir. Cuando el grado es cero la clave no se publica, de modo
+que una red completamente medida conserva la forma del anillo 7.
+
+**Convertir exige una regla, no una intuición.** El anillo 8 acepta
+`ConversionUnidad(sku, unidad_origen, unidad_destino, factor_entero)` dentro
+del recibo: `1 origen = factor destino`, con factor entero positivo, unidades
+canonizadas a minúsculas y multiplicación exacta a lo largo de la cadena
+(`1 caja = 12 docena` y `1 docena = 12 pieza` dan `1 caja = 144 pieza`,
+P-135h). Se rechazan `factor_entero <= 0`, `float`, `bool`, ciclos, dos
+orígenes para la misma unidad y dos unidades terminales para el mismo SKU
+(P-135f, P-135g). Las partidas se normalizan a la unidad terminal antes de
+comparar; `1 caja = 12 pieza` conserva `48 = 48` y la misma red con una pieza
+menos publica `delta -1` (P-135c, P-135d). Sin regla declarada, dos unidades
+del mismo SKU siguen siendo `ContratoViolado`; la conversión no se infiere
+(P-135e).
+
+**La forma vieja no se rompe.** `nodos_con_fuga` y `conversiones` solo se
+publican cuando existen; `pivotes_para_cerrar` desaparece con grado cero. Una
+red sin fugas, sin conversiones y completamente medida publica exactamente las
+claves del anillo 7 y el mismo digest (P-135i). `desde_dict_red` recalcula la
+red entera y exige que el documento coincida: una fuga, un pivote o un factor
+movido a mano no pasa la puerta de atrás (P-135j). El verificador autónomo
+rehace las fugas, la incidencia, los pivotes y la tabla de conversiones sin
+importar `protocol`, y conserva `RC 0`/`RC 1`/`RC 2`.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -789,16 +839,23 @@ cierra, `RC 2` es un documento que no se sigue de sus filas.
    cierra puede ser una mentira coherente. La red publica el delta por borde
    para que el tercero vea de dónde sale el cero, no para convertirlo en una
    medición física.
-11. **La fibra no convierte unidades ni autentica la procedencia.** El anillo 7
-   separa la cantidad por `(sku, unidad)` y rechaza dos unidades del mismo SKU,
-   pero no aplica una tasa de conversión ni comprueba que la unidad declarada
-   sea la que se pesó. `actor_declarante` y `actor_receptor` son texto dentro
-   del digest, no identidades firmadas: un tercero puede releer que el documento
-   dice «bodega», no que bodega midiera. La incidencia publica
-   `grados_libertad_no_medidos`, y ese número es exacto, pero cuenta las
-   sustituciones que el auditor **no puede descartar**; no reconstruye los
-   valores de los bordes que nadie midió. Una red tipada puede ser internamente
-   coherente y falsa.
+11. **La fibra no inventa la tasa de conversión ni autentica la procedencia.** El
+   anillo 7 separa la cantidad por `(sku, unidad)` y rechaza dos unidades del
+   mismo SKU; el anillo 8 solo convierte cuando el recibo declara la regla, y no
+   comprueba que la unidad declarada sea la que se pesó. `actor_declarante` y
+   `actor_receptor` son texto dentro del digest, no identidades firmadas: un
+   tercero puede releer que el documento dice «bodega», no que bodega midiera.
+   La incidencia publica `grados_libertad_no_medidos`, y ese número es exacto,
+   pero cuenta las sustituciones que el auditor **no puede descartar**; no
+   reconstruye los valores de los bordes que nadie midió. Una red tipada puede
+   ser internamente coherente y falsa.
+12. **La conservación nodal solo ve los bordes que se midieron, y la conversión
+   solo obedece la regla que se declaró.** Un vértice con una arista sin pesar
+   no se acusa: se publica como grado de libertad. Una tasa
+   `1 caja = 12 pieza` es exacta dentro del recibo, pero el anillo no comprueba
+   que el factor sea el del contrato físico ni que la caja pesada haya sido la
+   misma; convierte lo declarado, no lo medido. `pivotes_para_cerrar` nombra
+   los bordes que cerrarían la nulidad, no sus valores.
 
 ## 8. Falsadores
 
@@ -925,3 +982,13 @@ cierra, `RC 2` es un documento que no se sigue de sus filas.
 | los anillos 5 y 6 conservan su forma | P-134h |
 | la matriz de incidencia es un borde exacto | P-134i |
 | el dictamen tipado revalida y nombra la fibra rota | P-134j |
+| la fuga interior no se esconde en una frontera cuadrada | P-135a |
+| los pivotes son la nulidad sin medir y medirlos la cierra | P-135b |
+| `1 caja = 12 pieza` conserva en la unidad terminal | P-135c |
+| la merma tras convertir sigue siendo delta negativo | P-135d |
+| dos unidades sin regla siguen siendo obstrucción | P-135e |
+| factor no entero, no positivo o unidad vacía levantan | P-135f |
+| ciclos, orígenes repetidos y dos terminales levantan | P-135g |
+| la cadena multiplica entero y no depende del orden | P-135h |
+| sin fugas ni conversiones la forma del anillo 7 es la misma | P-135i |
+| fuga, pivote o factor manipulados no revalidan | P-135j |

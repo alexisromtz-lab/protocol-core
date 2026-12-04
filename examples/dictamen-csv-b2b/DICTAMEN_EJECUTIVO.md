@@ -29,6 +29,8 @@
 ## Caudal del nodo final
 
 El caudal tipado declara **100** y entrega **100**; `delta_flujo = +0` sobre 3 partidas y la frontera global **cierra**. Cada fibra `(sku, unidad)` se publica por separado: una ganancia en una fibra no compensa una perdida en otra.
+En cada vertice interior con incidencia completa se cumple `∂₁f = 0`; no hay fuga nodal que el total final pueda esconder.
+`grados_libertad_no_medidos = 0`: la incidencia medida determina todos los bordes sin medir de la red.
 
 ## Impacto operativo
 
@@ -44,4 +46,4 @@ python3 verificar_recibo.py
 
 ## Limite
 
-La red certifica continuidad de bytes entre etapas y aritmetica exacta del caudal declarado; no prueba que cada etapa pesara el lote. El caudal tipado exige una sola unidad por SKU en las partidas medidas; no convierte `caja` en `pieza` ni certifica los bordes que quedaron sin medir: `grados_libertad_no_medidos` publica cuantos.
+La red certifica continuidad de bytes entre etapas y aritmetica exacta del caudal declarado; no prueba que cada etapa pesara el lote. El caudal tipado exige una sola unidad terminal por SKU en las partidas medidas; solo convierte cuando el caso declara una tabla de conversion entera y aciclica, y no certifica los bordes que quedaron sin medir: `grados_libertad_no_medidos` publica cuantos y `pivotes_para_cerrar` nombra cuales medir para cerrarlos.
