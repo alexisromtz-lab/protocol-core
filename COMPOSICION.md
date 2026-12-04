@@ -987,6 +987,62 @@ verificador autónomo rehace la mochila acotada, la contracción entera y el
 testigo desde las partidas: RC 1 para un recibo válido no conservador, RC 0
 para uno conservador y RC 2 ante una mutación de un byte (P-139j).
 
+### Reticulo acoplado, casco entero y restriccion compartida
+
+El anillo 12 certificaba una fila por vez. El anillo 13 sube al sistema
+completo: mira la **combinacion de filas**, la **dimension exacta del hull
+entero** y las **capacidades que ligan varios bordes**, sin LP dentro del
+verificador y sin perder el cuerpo viejo.
+
+**13a — dos filas factibles pueden no tener un entero comun.** `2 x₁ + x₂ = 2`
+y `x₁ + 2 x₂ = 2` pasan la relajacion por separado, pero la combinacion
+`λ = (1, 1)` da `3 (x₁ + x₂) = 4`, imposible: `4` no es divisible por
+`gcd(3, 3) = 3`. El recibo publica `motivo =
+"obstruccion_reticulo_acoplado"` con `combinacion = (1, 1)` y la frontera cae
+a `frontera_rota` (P-140a). El multiplicador se busca con la transformacion
+`U` de Smith —cuando `b` no cae en `M ℤⁿ` siempre hay una fila que lo
+certifica— y se prefiere el `λ` primitivo y pequeno; `2 x₁ + x₂ = 4`,
+`x₁ + 2 x₂ = 5` tiene el entero `(1, 2)` y no se marca. La prueba solo corre
+cuando ninguna prueba por fila ya declaro el corte, para no duplicar el
+mismo defecto.
+
+**13b — la dimension racional no es la dimension entera.**
+`2 x₁ + 2 x₂ + 3 x₃ = 2` con `0 ≤ xᵢ ≤ 1` tiene relajacion de dimension 2,
+pero solo `(1, 0, 0)` y `(0, 1, 0)` son enteros: el hull entero tiene
+dimension 1, con la relacion implicita `x₁ + x₂ = 1` y `x₃ = 0`. El recibo
+publica `cascos_enteros` con `dimension_racional`, `dimension_entera`,
+`puntos`, `relaciones` y `fijas` (P-140b). Cuando la dimension entera no cae
+—o cae a cero, que ya se publica como deduccion— no se emite. En sistemas no
+acotados se acota cada variable por su maximo LP racional y se enumeran los
+enteros solo si el numero de puntos es pequeno; fuera de ese limite no se
+emite, y el limite queda declarado.
+
+**13c — una capacidad compartida puede volver infactible un corte
+racionalmente factible.** `RestriccionCompartida(etiqueta, sku, unidad,
+bordes, coeficientes, capacidad)` declara `C x ≤ capacidad` sobre varios
+bordes. `3 x₁ + 2 x₂ = 5` con `3 x₁ + 3 x₂ ≤ 5` es factible en racionales
+—`(5/3, 0)`—, pero restar la capacidad de la igualdad fuerza `x₂ = 0` y deja
+`3 x₁ = 5`, sin entero. El recibo publica `motivo =
+"restriccion_compartida_infactible"`, `combinacion = (1, 1)`,
+`restriccion = "vol"` y un testigo de Gomory con `módulo = 3`, `residuo = 1`;
+la frontera cae a `frontera_rota` (P-140c). Con capacidad `9` el entero
+`(1, 1)` existe y no se marca. Cuando la LP **con** la capacidad ya no tiene
+solucion (`x₁ + x₂ ≤ 1`), el testigo es el **Farkas extendido**
+`(y, β, α, γ)` con `α, β, γ ≥ 0`, `yᵀM + βᵀ − αᵀ + γᵀC ≥ 0` y
+`yᵀb + βᵀu − αᵀl + γᵀC < 0`; para `3 x₁ + 2 x₂ = 5` y `3 x₁ + 3 x₂ ≤ 1`
+resulta `y = 1`, `γ = (1,)` y la fila `3 > 0` con termino `5 + 1 = 6`
+(P-140d).
+
+**La forma vieja no se rompe.** `restricciones_compartidas`, `cascos_enteros`,
+`combinacion`, `restriccion` y `gamma` solo se emiten cuando existen. El
+recibo tipado del anillo 8 conserva su digest `d194c70f…`, el del anillo 10
+conserva `fa3992cb…` y uno del anillo 11 conserva `f34f53f…` sin ganar claves
+nuevas (P-140i). Toda restriccion, combinacion, `gamma` o casco movido a mano
+levanta `ContratoViolado` (P-140h). El verificador autonomo rehace el reticulo
+acoplado, el hull entero y la capacidad compartida desde las partidas: RC 1
+para un recibo no conservador, RC 0 para uno conservador y RC 2 ante una
+mutacion de un byte (P-140j).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1244,3 +1300,13 @@ para uno conservador y RC 2 ante una mutación de un byte (P-139j).
 | un recibo del anillo 11 conserva cuerpo y digest | P-139h |
 | toda cota, testigo o piso manipulado levanta | P-139i |
 | el verificador autónomo da RC 1, 0 y 2 sin importar `protocol` | P-139j |
+| `2x1 + x2 = 2` y `x1 + 2x2 = 2` no tienen entero comun | P-140a |
+| `2x1 + 2x2 + 3x3 = 2` baja de dimension 2 a 1 y publica `x1 + x2 = 1` | P-140b |
+| `3x1 + 2x2 = 5` con `3x1 + 3x2 <= 5` fuerza `x2 = 0` y rompe | P-140c |
+| la LP con la capacidad infactible publica un Farkas con `gamma` | P-140d |
+| la capacidad compartida infactible publica combinación y Gomory | P-140e |
+| el Farkas extendido se publica sin combinación entera | P-140f |
+| el casco entero viaja en el recibo y no rompe la conservación | P-140g |
+| toda restricción, combinación, `gamma` o casco manipulado levanta | P-140h |
+| los anillos 8, 10 y 11 conservan cuerpo y digest | P-140i |
+| el verificador autónomo da RC 1, 1, 0 y 2 sin importar `protocol` | P-140j |

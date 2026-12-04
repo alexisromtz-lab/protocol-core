@@ -22,6 +22,7 @@ Codigos de retorno:
 from __future__ import annotations
 
 import hashlib as _hashlib
+import itertools as _itertools
 import json as _json
 import os as _os
 import sys as _sys
@@ -1857,12 +1858,904 @@ def _exceso_de_capacidad(
     return -valor
 
 
+# ---------------------------------------------------------------------------
+# Anillo 13: reticulo acoplado, casco entero y capacidades compartidas.
+# ---------------------------------------------------------------------------
+
+def _smith_con_transformaciones(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[List[List[int]], List[List[int]], List[List[int]]]:
+    """Forma normal de Smith exacta con sus dos transformaciones unimodulares.
+
+    Devuelve `(D, U, V)` con `D = U M V`, `D` diagonal, sus enteros no nulos
+    en cadena de divisibilidad (`d_i | d_{i+1}`) y `U`, `V` unimodulares
+    enteras. La eliminacion es entera en cada paso: no hay `float` ni
+    redondeo. La forma se usa para decidir si `b` cae en el reticulo `M Z^n`
+    y para construir un testigo de obstruccion cuando no cae.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    for fila in matriz:
+        if len(fila) != columnas:
+            raise ValueError("la matriz del reticulo no es rectangular")
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ValueError(
+                    "la matriz del reticulo no es entera"
+                )
+
+    def identidad(n: int) -> List[List[int]]:
+        return [[1 if i == j else 0 for j in range(n)] for i in range(n)]
+
+    def coeficientes(a: int, b: int) -> Tuple[int, int, int]:
+        if b == 0:
+            if a == 0:
+                return 0, 0, 0
+            return abs(a), 1 if a > 0 else -1, 0
+        viejo_r, r = a, b
+        viejo_s, s = 1, 0
+        viejo_t, t = 0, 1
+        while r:
+            cociente = viejo_r // r
+            viejo_r, r = r, viejo_r - cociente * r
+            viejo_s, s = s, viejo_s - cociente * s
+            viejo_t, t = t, viejo_t - cociente * t
+        if viejo_r < 0:
+            return -viejo_r, -viejo_s, -viejo_t
+        return viejo_r, viejo_s, viejo_t
+
+    A = [list(fila) for fila in matriz]
+    U = identidad(filas)
+    V = identidad(columnas)
+    pivote = 0
+    vueltas = 0
+    while pivote < min(filas, columnas):
+        vueltas += 1
+        if vueltas > 200000:  # pragma: no cover - salvaguarda de entrada enorme
+            raise ValueError("la forma de Smith no convergio")
+        if all(
+            A[i][j] == 0
+            for i in range(pivote, filas)
+            for j in range(pivote, columnas)
+        ):
+            break
+        if A[pivote][pivote] == 0:
+            encontrado = False
+            for i in range(pivote, filas):
+                for j in range(pivote, columnas):
+                    if A[i][j] == 0:
+                        continue
+                    if i != pivote:
+                        A[pivote], A[i] = A[i], A[pivote]
+                        U[pivote], U[i] = U[i], U[pivote]
+                    if j != pivote:
+                        for r in range(filas):
+                            A[r][pivote], A[r][j] = A[r][j], A[r][pivote]
+                        for r in range(columnas):
+                            V[r][pivote], V[r][j] = V[r][j], V[r][pivote]
+                    encontrado = True
+                    break
+                if encontrado:
+                    break
+        while True:
+            for i in range(pivote + 1, filas):
+                if A[i][pivote] == 0:
+                    continue
+                a, b = A[pivote][pivote], A[i][pivote]
+                if b % a == 0:
+                    cociente = b // a
+                    A[i] = [
+                        A[i][k] - cociente * A[pivote][k]
+                        for k in range(columnas)
+                    ]
+                    U[i] = [
+                        U[i][k] - cociente * U[pivote][k]
+                        for k in range(filas)
+                    ]
+                else:
+                    g, x, y = coeficientes(a, b)
+                    fila_pivote = A[pivote][:]
+                    fila_i = A[i][:]
+                    A[pivote] = [
+                        x * fila_pivote[k] + y * fila_i[k]
+                        for k in range(columnas)
+                    ]
+                    A[i] = [
+                        (-b // g) * fila_pivote[k] + (a // g) * fila_i[k]
+                        for k in range(columnas)
+                    ]
+                    u_pivote = U[pivote][:]
+                    u_i = U[i][:]
+                    U[pivote] = [
+                        x * u_pivote[k] + y * u_i[k] for k in range(filas)
+                    ]
+                    U[i] = [
+                        (-b // g) * u_pivote[k] + (a // g) * u_i[k]
+                        for k in range(filas)
+                    ]
+            for j in range(pivote + 1, columnas):
+                if A[pivote][j] == 0:
+                    continue
+                a, b = A[pivote][pivote], A[pivote][j]
+                if b % a == 0:
+                    cociente = b // a
+                    for r in range(filas):
+                        A[r][j] -= cociente * A[r][pivote]
+                    for r in range(columnas):
+                        V[r][j] -= cociente * V[r][pivote]
+                else:
+                    g, x, y = coeficientes(a, b)
+                    columna_pivote = [A[r][pivote] for r in range(filas)]
+                    columna_j = [A[r][j] for r in range(filas)]
+                    for r in range(filas):
+                        A[r][pivote] = x * columna_pivote[r] + y * columna_j[r]
+                        A[r][j] = (
+                            (-b // g) * columna_pivote[r]
+                            + (a // g) * columna_j[r]
+                        )
+                    v_pivote = [V[r][pivote] for r in range(columnas)]
+                    v_j = [V[r][j] for r in range(columnas)]
+                    for r in range(columnas):
+                        V[r][pivote] = x * v_pivote[r] + y * v_j[r]
+                        V[r][j] = (
+                            (-b // g) * v_pivote[r]
+                            + (a // g) * v_j[r]
+                        )
+            if all(
+                A[i][pivote] == 0 for i in range(pivote + 1, filas)
+            ) and all(
+                A[pivote][j] == 0 for j in range(pivote + 1, columnas)
+            ):
+                break
+        malo = None
+        for i in range(pivote + 1, filas):
+            for j in range(pivote + 1, columnas):
+                if A[i][j] != 0 and A[i][j] % A[pivote][pivote] != 0:
+                    malo = i
+                    break
+            if malo is not None:
+                break
+        if malo is not None:
+            A[pivote] = [
+                A[pivote][k] + A[malo][k] for k in range(columnas)
+            ]
+            U[pivote] = [
+                U[pivote][k] + U[malo][k] for k in range(filas)
+            ]
+            continue
+        if A[pivote][pivote] < 0:
+            A[pivote] = [-valor for valor in A[pivote]]
+            U[pivote] = [-valor for valor in U[pivote]]
+        pivote += 1
+    return A, U, V
+
+
+def _hnf_filas(
+    vectores: Sequence[Sequence[int]],
+) -> Tuple[Tuple[int, ...], ...]:
+    """Forma normal de Hermite por filas de un conjunto de vectores enteros.
+
+    Elimina de abajo arriba y reduce tambien las filas superiores, de modo que
+    la base del reticulo sea unica. Un vector nulo se descarta; una entrada no
+    entera levanta.
+    """
+
+    filas = [list(vector) for vector in vectores if any(vector)]
+    if not filas:
+        return ()
+    columnas = len(filas[0])
+    for fila in filas:
+        if len(fila) != columnas:
+            raise ValueError("los vectores del reticulo no son rectangulares")
+        for valor in fila:
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ValueError(
+                    "el vector del reticulo no es entero"
+                )
+
+    def coeficientes(a: int, b: int) -> Tuple[int, int, int]:
+        viejo_r, r = a, b
+        viejo_s, s = 1, 0
+        viejo_t, t = 0, 1
+        while r:
+            cociente = viejo_r // r
+            viejo_r, r = r, viejo_r - cociente * r
+            viejo_s, s = s, viejo_s - cociente * s
+            viejo_t, t = t, viejo_t - cociente * t
+        if viejo_r < 0:
+            return -viejo_r, -viejo_s, -viejo_t
+        return viejo_r, viejo_s, viejo_t
+
+    rango = 0
+    for columna in range(columnas):
+        if rango >= len(filas):
+            break
+        pivote = next(
+            (i for i in range(rango, len(filas)) if filas[i][columna] != 0),
+            None,
+        )
+        if pivote is None:
+            continue
+        filas[rango], filas[pivote] = filas[pivote], filas[rango]
+        for i in range(rango + 1, len(filas)):
+            if filas[i][columna] == 0:
+                continue
+            a, b = filas[rango][columna], filas[i][columna]
+            if b % a == 0:
+                cociente = b // a
+                filas[i] = [
+                    filas[i][k] - cociente * filas[rango][k]
+                    for k in range(columnas)
+                ]
+            else:
+                g, x, y = coeficientes(a, b)
+                fila_rango = filas[rango][:]
+                fila_i = filas[i][:]
+                filas[rango] = [
+                    x * fila_rango[k] + y * fila_i[k]
+                    for k in range(columnas)
+                ]
+                filas[i] = [
+                    (-b // g) * fila_rango[k] + (a // g) * fila_i[k]
+                    for k in range(columnas)
+                ]
+        if filas[rango][columna] < 0:
+            filas[rango] = [-valor for valor in filas[rango]]
+        for i in range(rango):
+            cociente = filas[i][columna] // filas[rango][columna]
+            if cociente:
+                filas[i] = [
+                    filas[i][k] - cociente * filas[rango][k]
+                    for k in range(columnas)
+                ]
+        rango += 1
+    return tuple(tuple(fila) for fila in filas[:rango])
+
+
+def _nucleo_entero(matriz: Sequence[Sequence[int]]) -> Tuple[Tuple[int, ...], ...]:
+    """Base entera del nucleo `{x en Z^n : M x = 0}`, en forma de filas.
+
+    Las columnas libres de la transformacion `V` de Smith generan el nucleo
+    sobre `Z`; la forma normal de Hermite las reordena para que dos corridas
+    sobre la misma matriz produzcan la misma base.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0:
+        return ()
+    D, _U, V = _smith_con_transformaciones(matriz)
+    rango = 0
+    while rango < min(filas, columnas) and D[rango][rango] != 0:
+        rango += 1
+    generadores = [
+        tuple(V[i][j] for i in range(columnas)) for j in range(rango, columnas)
+    ]
+    return tuple(_hnf_filas(generadores))
+
+
+def _primitivo(valores: Sequence[int]) -> Tuple[int, ...]:
+    """Divide por el gcd y fija el signo del primer coeficiente no nulo."""
+
+    divisor = 0
+    for valor in valores:
+        divisor = _gcd(divisor, abs(int(valor)))
+    if divisor == 0:
+        return tuple(int(valor) for valor in valores)
+    normalizados = tuple(int(valor) // divisor for valor in valores)
+    for valor in normalizados:
+        if valor:
+            return normalizados if valor > 0 else tuple(-x for x in normalizados)
+    return normalizados
+
+
+def _testigo_reticulo_acoplado(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    limite: int = 2,
+) -> Optional[
+    Tuple[Tuple[int, ...], Tuple[int, ...], int, int, int]
+]:
+    """Congruencia entera que ninguna combinacion de filas puede satisfacer.
+
+    Busca un multiplicador entero `lambda` con `g = gcd(lambda^T M)` y
+    `lambda^T b` no divisible por `g`. Primero prueba los `lambda` pequenos
+    (primitivos y con el primer signo positivo) y, si no aparece, usa una fila
+    de la transformacion `U` de Smith: esa fila siempre existe cuando `b` no
+    cae en el reticulo `M Z^n`. Devuelve
+    `(lambda, coeficientes, termino, modulo, residuo)`.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if filas < 2 or columnas < 2 or len(terminos) != filas:
+        return None
+    if limite < 1:
+        return None
+    candidatos = []
+    for lambda_ in _producto_entero(limite, filas):
+        if not any(lambda_):
+            continue
+        divisor = 0
+        for valor in lambda_:
+            divisor = _gcd(divisor, abs(valor))
+        if divisor != 1:
+            continue
+        primero = next(valor for valor in lambda_ if valor)
+        if primero < 0:
+            continue
+        candidatos.append(lambda_)
+    candidatos.sort(
+        key=lambda lambda_: (
+            max(abs(valor) for valor in lambda_),
+            sum(abs(valor) for valor in lambda_),
+            lambda_,
+        )
+    )
+    for lambda_ in candidatos:
+        coeficientes = tuple(
+            sum(lambda_[i] * matriz[i][j] for i in range(filas))
+            for j in range(columnas)
+        )
+        divisor = 0
+        for coeficiente in coeficientes:
+            divisor = _gcd(divisor, abs(coeficiente))
+        termino = sum(lambda_[i] * terminos[i] for i in range(filas))
+        if divisor > 0 and termino % divisor != 0:
+            return lambda_, coeficientes, termino, divisor, termino % divisor
+    D, U, _V = _smith_con_transformaciones(matriz)
+    rango = 0
+    while rango < min(filas, columnas) and D[rango][rango] != 0:
+        rango += 1
+    transformado = [
+        sum(U[i][j] * terminos[j] for j in range(filas)) for i in range(filas)
+    ]
+    for i in range(filas):
+        if i < rango:
+            if D[i][i] == 0 or transformado[i] % D[i][i] == 0:
+                continue
+        elif transformado[i] == 0:
+            continue
+        lambda_ = tuple(U[i])
+        coeficientes = tuple(
+            sum(lambda_[k] * matriz[k][j] for k in range(filas))
+            for j in range(columnas)
+        )
+        divisor = 0
+        for coeficiente in coeficientes:
+            divisor = _gcd(divisor, abs(coeficiente))
+        termino = sum(lambda_[k] * terminos[k] for k in range(filas))
+        if divisor > 0 and termino % divisor != 0:
+            return lambda_, coeficientes, termino, divisor, termino % divisor
+    return None
+
+
+def _producto_entero(limite: int, largo: int) -> List[Tuple[int, ...]]:
+    """`[-limite, limite]^largo` como lista de tuplas, sin `float`."""
+
+    return list(_itertools.product(range(-limite, limite + 1), repeat=largo))
+
+
+def _dimension_afin(
+    puntos: Sequence[Sequence[int]],
+) -> Tuple[int, Tuple[Tuple[Tuple[int, ...], int], ...]]:
+    """Dimension exacta y relaciones implicitas de un conjunto finito entero.
+
+    La dimension es el rango de las diferencias contra el primer punto; las
+    relaciones son una base de Hermite del nucleo entero de esas diferencias,
+    cada una primitiva y con el primer signo positivo. Un conjunto vacio tiene
+    dimension `-1`; un unico punto tiene dimension `0`.
+    """
+
+    if not puntos:
+        return -1, ()
+    base = tuple(int(valor) for valor in puntos[0])
+    diferencias = [
+        tuple(int(valor) - base[indice] for indice, valor in enumerate(punto))
+        for punto in puntos[1:]
+        if tuple(int(valor) for valor in punto) != base
+    ]
+    if not diferencias:
+        dimension = 0
+    else:
+        dimension, _pivotes = _bareiss(diferencias)
+    relaciones = []
+    for vector in _nucleo_entero(diferencias):
+        primitivo = _primitivo(vector)
+        termino = sum(
+            primitivo[indice] * base[indice] for indice in range(len(base))
+        )
+        relaciones.append((primitivo, termino))
+    relaciones.sort()
+    return dimension, tuple(relaciones)
+
+
+def _dimension_racional(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+) -> Optional[int]:
+    """Dimension del sistema racional `M x = b`, `l <= x <= u`.
+
+    Se obtiene quitando al rango de `M` las variables que el propio sistema
+    fija (minimo y maximo iguales). Las cotas inactivas no reducen la
+    dimension; las que si lo hacen aparecen como una fila unidad adicional.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    cotas = [
+        None if techo is None else Fraction(int(techo)) for techo in superiores
+    ]
+    estado, _valor, _solucion = _lp_max_con_rango(
+        matriz, terminos, [0] * columnas, inferiores, cotas
+    )
+    if estado != "optimo":
+        return None
+    extendida = [list(fila) for fila in matriz]
+    for indice in range(columnas):
+        estado_j, minimo, maximo = _lp_rango_ext(
+            matriz, terminos, indice, cotas, inferiores
+        )
+        if estado_j != "optimo" or minimo is None or maximo is None:
+            return None
+        if minimo == maximo:
+            fila = [0] * columnas
+            fila[indice] = 1
+            extendida.append(fila)
+    rango, _pivotes = _bareiss(extendida) if extendida else (0, ())
+    return columnas - rango
+
+
+def _casco_entero(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[
+        int,
+        int,
+        int,
+        Tuple[Tuple[Tuple[int, ...], int], ...],
+        Tuple[Tuple[int, int], ...],
+        str,
+    ]
+]:
+    """Dimension racional y entera de un corte ciego, con sus relaciones.
+
+    Solo enumera cuando todas las variables tienen banda racional finita y el
+    producto de los cardinales no supera `limite_puntos`; fuera de ese limite
+    devuelve `None` y el corte no publica casco. Un casco vacio se devuelve con
+    dimension entera `-1` y motivo `casco_entero_vacio`.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    dimension_racional = _dimension_racional(
+        matriz, terminos, inferiores, superiores
+    )
+    if dimension_racional is None:
+        return None
+    cotas = [
+        None if techo is None else Fraction(int(techo)) for techo in superiores
+    ]
+    lows: List[int] = []
+    highs: List[int] = []
+    for indice in range(columnas):
+        estado_j, minimo, maximo = _lp_rango_ext(
+            matriz, terminos, indice, cotas, inferiores
+        )
+        if estado_j != "optimo" or minimo is None or maximo is None:
+            return None
+        bajo = max(int(inferiores[indice]), _techo_fraccion(minimo))
+        alto = _piso_fraccion(maximo)
+        if superiores[indice] is not None:
+            alto = min(alto, int(superiores[indice]))  # type: ignore[arg-type]
+        if bajo > alto:
+            return (
+                dimension_racional,
+                -1,
+                0,
+                (),
+                (),
+                "casco_entero_vacio",
+            )
+        lows.append(bajo)
+        highs.append(alto)
+    cardinal = 1
+    for bajo, alto in zip(lows, highs):
+        cardinal *= alto - bajo + 1
+        if cardinal > limite_puntos:
+            return None
+    puntos: List[Tuple[int, ...]] = []
+    for punto in _itertools.product(
+        *(range(bajo, alto + 1) for bajo, alto in zip(lows, highs))
+    ):
+        if all(
+            sum(matriz[i][j] * punto[j] for j in range(columnas))
+            == terminos[i]
+            for i in range(filas)
+        ):
+            puntos.append(tuple(punto))
+    if not puntos:
+        return (
+            dimension_racional,
+            -1,
+            0,
+            (),
+            (),
+            "casco_entero_vacio",
+        )
+    dimension, relaciones = _dimension_afin(puntos)
+    fijas = []
+    for indice in range(columnas):
+        valores = {punto[indice] for punto in puntos}
+        if len(valores) == 1:
+            fijas.append((indice, valores.pop()))
+    return (
+        dimension_racional,
+        dimension,
+        len(puntos),
+        relaciones,
+        tuple(fijas),
+        "",
+    )
+
+
+def _lp_factible_con_compartidas(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    cotas: Sequence[Optional[Fraction]],
+    inferiores: Sequence[int],
+    compartidas: Sequence[Tuple[Sequence[int], int]],
+) -> str:
+    """Factibilidad racional de `M x = b`, `l <= x <= u`, `C x <= d`.
+
+    Cada restriccion compartida se vuelve una ecuacion con holgura no negativa
+    `C x + s = d`; el simplex exacto no redondea ninguna cota. Devuelve el
+    estado del simplex (`optimo`, `infactible` o `ilimitado`).
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if not compartidas:
+        return _lp_max_con_rango(
+            matriz, terminos, [0] * columnas, inferiores, cotas
+        )
+    extra = len(compartidas)
+    nuevas_filas = [
+        list(fila) + [0] * extra for fila in matriz
+    ]
+    derechos = list(terminos)
+    for posicion, (coeficientes, capacidad) in enumerate(compartidas):
+        if len(coeficientes) != columnas:
+            return "infactible"
+        fila = list(coeficientes) + [0] * extra
+        fila[columnas + posicion] = 1
+        nuevas_filas.append(fila)
+        derechos.append(int(capacidad))
+    nuevas_inferiores = list(inferiores) + [0] * extra
+    nuevas_superiores: List[Optional[Fraction]] = list(cotas) + [None] * extra
+    estado, _valor, _solucion = _lp_max_con_rango(
+        nuevas_filas,
+        derechos,
+        [0] * (columnas + extra),
+        nuevas_inferiores,
+        nuevas_superiores,
+    )
+    return estado
+
+
+def _farkas_extendido(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    cotas: Optional[Sequence[Optional[Fraction]]] = None,
+    inferiores: Optional[Sequence[int]] = None,
+    compartidas: Sequence[Tuple[Sequence[int], int]] = (),
+) -> Optional[
+    Tuple[Tuple[int, ...], Tuple[int, ...], Tuple[int, ...], Tuple[int, ...]]
+]:
+    """Farkas entero con multiplicadores no negativos de restricciones compartidas.
+
+    Busca `y` libre, `beta >= 0` (techos), `alpha >= 0` (pisos) y `gamma >= 0`
+    (capacidades compartidas) con
+    `y^T M + beta^T - alpha^T + gamma^T C >= 0` y
+    `y^T b + beta^T u - alpha^T l + gamma^T d < 0`. El resultado se escala por
+    el mcm de los denominadores y se comprueba por multiplicacion entera antes
+    de publicarse.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if len(terminos) != filas:
+        return None
+    if cotas is None:
+        cotas = [None] * columnas
+    if inferiores is None:
+        inferiores = [0] * columnas
+    if len(cotas) != columnas or len(inferiores) != columnas:
+        return None
+    for coeficientes, _capacidad in compartidas:
+        if len(coeficientes) != columnas:
+            return None
+    acotadas = {
+        indice: posicion
+        for posicion, indice in enumerate(
+            indice for indice, cota in enumerate(cotas) if cota is not None
+        )
+    }
+    con_piso = {
+        indice: posicion
+        for posicion, indice in enumerate(
+            indice for indice, piso in enumerate(inferiores) if piso > 0
+        )
+    }
+    total_y = filas
+    total_beta = len(acotadas)
+    total_alpha = len(con_piso)
+    total_gamma = len(compartidas)
+    base_beta = 2 * total_y
+    base_alpha = base_beta + total_beta
+    base_gamma = base_alpha + total_alpha
+    base_slack = base_gamma + total_gamma
+    total_variables = base_slack + columnas
+    matriz_lp: List[List[int]] = []
+    derechos: List[int] = []
+    for columna in range(columnas):
+        fila = [0] * total_variables
+        for indice in range(total_y):
+            coeficiente = int(matriz[indice][columna])
+            fila[indice] = coeficiente
+            fila[total_y + indice] = -coeficiente
+        if columna in acotadas:
+            fila[base_beta + acotadas[columna]] = 1
+        if columna in con_piso:
+            fila[base_alpha + con_piso[columna]] = -1
+        for posicion, (coeficientes, _capacidad) in enumerate(compartidas):
+            fila[base_gamma + posicion] = int(coeficientes[columna])
+        fila[base_slack + columna] = -1
+        matriz_lp.append(fila)
+        derechos.append(0)
+    normalizacion = [0] * total_variables
+    for indice in range(total_y):
+        valor = int(terminos[indice])
+        normalizacion[indice] = valor
+        normalizacion[total_y + indice] = -valor
+    for columna, posicion in acotadas.items():
+        cota = cotas[columna]
+        if cota is None:  # pragma: no cover - por construccion
+            return None
+        normalizacion[base_beta + posicion] = int(cota)
+    for columna, posicion in con_piso.items():
+        normalizacion[base_alpha + posicion] = -int(inferiores[columna])
+    for posicion, (_coeficientes, capacidad) in enumerate(compartidas):
+        normalizacion[base_gamma + posicion] = int(capacidad)
+    matriz_lp.append(normalizacion)
+    derechos.append(-1)
+    estado, _valor, solucion = _lp_max(
+        matriz_lp, derechos, [0] * total_variables
+    )
+    if estado != "optimo" or solucion is None:
+        return None
+    y = tuple(
+        solucion[indice] - solucion[total_y + indice] for indice in range(total_y)
+    )
+    beta = [Fraction(0)] * columnas
+    for columna, posicion in acotadas.items():
+        beta[columna] = solucion[base_beta + posicion]
+    alpha = [Fraction(0)] * columnas
+    for columna, posicion in con_piso.items():
+        alpha[columna] = solucion[base_alpha + posicion]
+    gamma = [
+        solucion[base_gamma + posicion] for posicion in range(total_gamma)
+    ]
+    denominadores = [
+        valor.denominator
+        for valor in y + tuple(beta) + tuple(alpha) + tuple(gamma)
+        if valor
+    ]
+    escala = _mcm(denominadores) if denominadores else 1
+    y_entero = tuple(int(valor * escala) for valor in y)
+    beta_entero = tuple(int(valor * escala) for valor in beta)
+    alpha_entero = tuple(int(valor * escala) for valor in alpha)
+    gamma_entero = tuple(int(valor * escala) for valor in gamma)
+    for columna in range(columnas):
+        izquierda = (
+            sum(
+                y_entero[indice] * int(matriz[indice][columna])
+                for indice in range(filas)
+            )
+            + beta_entero[columna]
+            - alpha_entero[columna]
+            + sum(
+                gamma_entero[posicion] * int(coeficientes[columna])
+                for posicion, (coeficientes, _capacidad) in enumerate(compartidas)
+            )
+        )
+        if izquierda < 0:
+            return None
+    derecha = sum(
+        y_entero[indice] * int(terminos[indice]) for indice in range(filas)
+    )
+    for columna in range(columnas):
+        cota = cotas[columna]
+        if cota is not None:
+            derecha += beta_entero[columna] * int(cota)
+        derecha -= alpha_entero[columna] * int(inferiores[columna])
+    for posicion, (_coeficientes, capacidad) in enumerate(compartidas):
+        derecha += gamma_entero[posicion] * int(capacidad)
+    if derecha >= 0:
+        return None
+    return y_entero, beta_entero, alpha_entero, gamma_entero
+
+
+def _certificado_compartido(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    compartidas_alineadas: Sequence[Tuple[Tuple[int, ...], int, str]],
+) -> object:
+    """Congruencia entera que usa una capacidad compartida para fijar una variable.
+
+    Recibe las capacidades ya alineadas con las columnas del corte:
+    `(fila, capacidad, etiqueta)`. Combina una igualdad con una de ellas para
+    obtener `z . x = 0` con un unico coeficiente no nulo; como `x >= 0`, esa
+    variable queda en cero. Sustituida en las igualdades, si una fila residual
+    tiene un gcd que no divide a su termino, el corte no tiene solucion entera.
+    Devuelve `(combinacion, etiqueta, indice, coeficientes, termino, modulo,
+    residuo)` o `None`.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if filas == 0 or columnas == 0 or len(terminos) != filas:
+        return None
+    if not compartidas_alineadas:
+        return None
+
+    def forzado(
+        coeficientes: Sequence[int], derecho: int, signo: int
+    ):
+        if derecho != 0:
+            return None
+        activos = [
+            (indice, coeficiente)
+            for indice, coeficiente in enumerate(coeficientes)
+            if coeficiente
+        ]
+        if len(activos) != 1:
+            return None
+        indice, coeficiente = activos[0]
+        if coeficiente * signo > 0:
+            return indice
+        return None
+
+    def probar(
+        combinacion: Tuple[int, ...],
+        coeficientes: Sequence[int],
+        derecho: int,
+        signo: int,
+        etiqueta: str,
+    ):
+        indice = forzado(coeficientes, derecho, signo)
+        if indice is None:
+            return None
+        for fila in range(filas):
+            residual = [
+                0 if columna == indice else int(matriz[fila][columna])
+                for columna in range(columnas)
+            ]
+            divisor = 0
+            for valor in residual:
+                divisor = _gcd(divisor, abs(valor))
+            termino = int(terminos[fila])
+            if divisor > 0 and termino % divisor != 0:
+                return (
+                    combinacion,
+                    etiqueta,
+                    indice,
+                    tuple(residual),
+                    termino,
+                    divisor,
+                    termino % divisor,
+                )
+        return None
+
+    for fila in range(filas):
+        for coeficientes_c, capacidad, etiqueta in compartidas_alineadas:
+            combinacion = tuple(
+                [1 if indice == fila else 0 for indice in range(filas)]
+                + [-1]
+            )
+            resultado = probar(
+                combinacion,
+                [
+                    int(matriz[fila][columna]) - coeficientes_c[columna]
+                    for columna in range(columnas)
+                ],
+                int(terminos[fila]) - capacidad,
+                -1,
+                etiqueta,
+            )
+            if resultado is not None:
+                return resultado
+            combinacion = tuple(
+                [1 if indice == fila else 0 for indice in range(filas)] + [1]
+            )
+            resultado = probar(
+                combinacion,
+                [
+                    int(matriz[fila][columna]) + coeficientes_c[columna]
+                    for columna in range(columnas)
+                ],
+                int(terminos[fila]) + capacidad,
+                1,
+                etiqueta,
+            )
+            if resultado is not None:
+                return resultado
+    if filas <= 3 and len(compartidas_alineadas) <= 3:
+        for lambda_ in _producto_entero(1, filas):
+            if not any(lambda_):
+                continue
+            for mu in _producto_entero(1, len(compartidas_alineadas)):
+                if not any(valor for valor in mu):
+                    continue
+                for signo_global in (-1, 1):
+                    coeficientes = [
+                        sum(
+                            lambda_[i] * int(matriz[i][columna])
+                            for i in range(filas)
+                        )
+                        + signo_global
+                        * sum(
+                            mu[k] * compartidas_alineadas[k][0][columna]
+                            for k in range(len(compartidas_alineadas))
+                        )
+                        for columna in range(columnas)
+                    ]
+                    derecho = sum(
+                        lambda_[i] * int(terminos[i]) for i in range(filas)
+                    ) + signo_global * sum(
+                        mu[k] * compartidas_alineadas[k][1]
+                        for k in range(len(compartidas_alineadas))
+                    )
+                    combinacion = tuple(lambda_) + tuple(
+                        signo_global * valor for valor in mu
+                    )
+                    etiqueta = next(
+                        (
+                            compartidas_alineadas[k][2]
+                            for k in range(len(compartidas_alineadas))
+                            if mu[k]
+                        ),
+                        "",
+                    )
+                    resultado = probar(
+                        combinacion,
+                        coeficientes,
+                        derecho,
+                        signo_global,
+                        etiqueta,
+                    )
+                    if resultado is not None:
+                        return resultado
+    return None
+
 def _analisis_cortes_red(
     indices: Dict[str, Dict[str, object]],
     partidas: Sequence[Dict[str, object]],
     grafos: Dict[str, Dict[str, Tuple[str, int]]],
     empaques: Dict[Tuple[str, str, str], int],
     capacidades: Dict[Tuple[str, str, str], Tuple[int, object]],
+    compartidas: Sequence[Dict[str, object]] = (),
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -1873,8 +2766,9 @@ def _analisis_cortes_red(
     List[Dict[str, object]],
     List[Dict[str, object]],
     List[Dict[str, object]],
+    List[Dict[str, object]],
 ]:
-    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 12)."""
+    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 13)."""
 
     aristas = _aristas_de_red(indices)
     arista_por_etiqueta = {
@@ -1931,6 +2825,7 @@ def _analisis_cortes_red(
     capacidad: List[Dict[str, object]] = []
     testigos: List[Dict[str, object]] = []
     testigos_gomory: List[Dict[str, object]] = []
+    cascos: List[Dict[str, object]] = []
     granularidades = _granularidad_de_red(grafos)
 
     for miembros in grupos.values():
@@ -2040,6 +2935,34 @@ def _analisis_cortes_red(
                 None if techo is None else Fraction(int(techo))
                 for techo in superiores
             ]
+            # Anillo 13: capacidades que ligan varios bordes de la misma fibra.
+            indice_de_borde = {
+                etiqueta: posicion for posicion, etiqueta in enumerate(variables)
+            }
+            compartidas_alineadas: List[Tuple[Tuple[int, ...], int, str]] = []
+            for restriccion in compartidas:
+                if (
+                    str(restriccion["sku"]),
+                    str(restriccion["unidad"]),
+                ) != (sku, unidad):
+                    continue
+                bordes_compartidos = restriccion["bordes"]
+                if not isinstance(bordes_compartidos, list) or any(
+                    borde not in indice_de_borde for borde in bordes_compartidos
+                ):
+                    continue
+                fila_compartida = [0] * len(variables)
+                for borde, coeficiente in zip(
+                    bordes_compartidos, restriccion["coeficientes"]
+                ):
+                    fila_compartida[indice_de_borde[borde]] += int(coeficiente)
+                compartidas_alineadas.append(
+                    (
+                        tuple(fila_compartida),
+                        int(restriccion["capacidad"]),
+                        str(restriccion["etiqueta"]),
+                    )
+                )
             sin_cotas: List[object] = [None] * len(variables)
             estado_libre, _valor, _solucion = _lp_max(
                 matriz_lp, terminos, [0] * len(variables)
@@ -2276,6 +3199,174 @@ def _analisis_cortes_red(
             if fila_mochila is not None:
                 continue
 
+            # Anillo 13. Igual que el publicador: solo cuando las
+            # comprobaciones de fila no hallaron nada, para que un recibo de
+            # los anillos 5 a 12 conserve su cuerpo byte a byte.
+            if not residuos and not frobenius:
+                if compartidas_alineadas:
+                    estado_compartido = _lp_factible_con_compartidas(
+                        matriz_lp,
+                        terminos,
+                        cotas,
+                        inferiores,
+                        [
+                            (fila, capacidad)
+                            for fila, capacidad, _etiqueta in compartidas_alineadas
+                        ],
+                    )
+                    if estado_compartido == "infactible":
+                        testigo = _farkas_extendido(
+                            matriz_lp,
+                            terminos,
+                            cotas,
+                            inferiores,
+                            [
+                                (fila, capacidad)
+                                for fila, capacidad, _etiqueta in compartidas_alineadas
+                            ],
+                        )
+                        integridad.append(
+                            {
+                                "vertices": list(vertices),
+                                "sku": sku,
+                                "unidad": unidad,
+                                "bordes": list(variables),
+                                "granularidad": granularidad,
+                                "residuos": [],
+                                "delta_agregado": sum(terminos),
+                                "motivo": "restriccion_compartida_infactible",
+                                "restriccion": compartidas_alineadas[0][2],
+                            }
+                        )
+                        if testigo is not None:
+                            entrada_farkas: Dict[str, object] = {
+                                "vertices": list(vertices),
+                                "sku": sku,
+                                "unidad": unidad,
+                                "bordes": list(variables),
+                                "y": list(testigo[0]),
+                                "motivo": "restriccion_compartida",
+                            }
+                            if any(testigo[1]):
+                                entrada_farkas["beta"] = list(testigo[1])
+                            if any(testigo[2]):
+                                entrada_farkas["alpha"] = list(testigo[2])
+                            if any(testigo[3]):
+                                entrada_farkas["gamma"] = list(testigo[3])
+                            testigos.append(entrada_farkas)
+                        continue
+                    certificado = _certificado_compartido(
+                        matriz_lp, terminos, compartidas_alineadas
+                    )
+                    if certificado is not None:
+                        (
+                            combinacion_compartida,
+                            etiqueta_compartida,
+                            _indice_forzado,
+                            residual,
+                            termino_residual,
+                            modulo,
+                            residuo,
+                        ) = certificado
+                        integridad.append(
+                            {
+                                "vertices": list(vertices),
+                                "sku": sku,
+                                "unidad": unidad,
+                                "bordes": list(variables),
+                                "granularidad": granularidad,
+                                "residuos": [],
+                                "delta_agregado": sum(terminos),
+                                "motivo": "restriccion_compartida_infactible",
+                                "combinacion": list(combinacion_compartida),
+                                "restriccion": etiqueta_compartida,
+                            }
+                        )
+                        testigos_gomory.append(
+                            {
+                                "vertices": list(vertices),
+                                "sku": sku,
+                                "unidad": unidad,
+                                "bordes": list(variables),
+                                "motivo": "restriccion_compartida_infactible",
+                                "variable": "",
+                                "coeficientes": list(residual),
+                                "termino": termino_residual,
+                                "modulo": modulo,
+                                "residuo": residuo,
+                                "inferiores": list(inferiores),
+                                "superiores": list(superiores),
+                            }
+                        )
+                        continue
+
+                acoplado = _testigo_reticulo_acoplado(matriz_lp, terminos)
+                if acoplado is not None:
+                    (
+                        combinacion_acoplada,
+                        coeficientes_acoplados,
+                        termino_acoplado,
+                        modulo,
+                        residuo,
+                    ) = acoplado
+                    integridad.append(
+                        {
+                            "vertices": list(vertices),
+                            "sku": sku,
+                            "unidad": unidad,
+                            "bordes": list(variables),
+                            "granularidad": granularidad,
+                            "residuos": [],
+                            "delta_agregado": sum(terminos),
+                            "motivo": "obstruccion_reticulo_acoplado",
+                            "combinacion": list(combinacion_acoplada),
+                        }
+                    )
+                    testigos_gomory.append(
+                        {
+                            "vertices": list(vertices),
+                            "sku": sku,
+                            "unidad": unidad,
+                            "bordes": list(variables),
+                            "motivo": "obstruccion_reticulo_acoplado",
+                            "variable": "",
+                            "coeficientes": list(coeficientes_acoplados),
+                            "termino": termino_acoplado,
+                            "modulo": modulo,
+                            "residuo": residuo,
+                            "inferiores": list(inferiores),
+                            "superiores": list(superiores),
+                        }
+                    )
+                    continue
+
+                casco = _casco_entero(matriz_lp, terminos, inferiores, superiores)
+                if (
+                    casco is not None
+                    and casco[1] >= 1
+                    and casco[1] < casco[0]
+                ):
+                    entrada_casco: Dict[str, object] = {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "dimension_racional": casco[0],
+                        "dimension_entera": casco[1],
+                        "puntos": casco[2],
+                        "relaciones": [
+                            [list(coeficientes), termino]
+                            for coeficientes, termino in casco[3]
+                        ],
+                        "fijas": [
+                            [variables[indice], valor]
+                            for indice, valor in casco[4]
+                        ],
+                    }
+                    if casco[5]:
+                        entrada_casco["motivo"] = casco[5]
+                    cascos.append(entrada_casco)
+
             rangos_enteros: List[Tuple[int, object]] = [
                 (inferiores[indice], superiores[indice])
                 for indice in range(len(variables))
@@ -2453,6 +3544,13 @@ def _analisis_cortes_red(
             int(testigo["modulo"]),
         )
     )
+    cascos.sort(
+        key=lambda casco: (
+            tuple(casco["vertices"]),
+            str(casco["sku"]),
+            str(casco["unidad"]),
+        )
+    )
     return (
         cortes,
         obstrucciones,
@@ -2463,6 +3561,7 @@ def _analisis_cortes_red(
         capacidad,
         testigos,
         testigos_gomory,
+        cascos,
     )
 
 
@@ -2742,6 +3841,7 @@ def verificar_red(
             "conversiones",
             "empaques",
             "capacidades",
+            "restricciones_compartidas",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -2955,6 +4055,102 @@ def verificar_red(
         if orden_capacidades != sorted(orden_capacidades):
             raise ValueError("las capacidades no estan en orden canonico")
 
+        # Anillo 13: capacidades compartidas `C x <= capacidad` por fibra.
+        compartidas_declaradas = flujo_tipado.get("restricciones_compartidas", [])
+        if not isinstance(compartidas_declaradas, list):
+            raise ValueError("las restricciones compartidas del caudal no son una lista")
+        if "restricciones_compartidas" in flujo_tipado and not compartidas_declaradas:
+            raise ValueError(
+                "el caudal tipado publica una tabla de restricciones compartidas vacia"
+            )
+        compartidas_red: List[Dict[str, object]] = []
+        orden_compartidas = []
+        etiquetas_compartidas = set()
+        for restriccion in compartidas_declaradas:
+            if not isinstance(restriccion, dict):
+                raise ValueError("la restriccion compartida no es un objeto")
+            permitidas = {
+                "etiqueta",
+                "sku",
+                "unidad",
+                "bordes",
+                "coeficientes",
+                "capacidad",
+            }
+            if set(restriccion) != permitidas:
+                raise ValueError("la restriccion compartida no declara solo sus campos")
+            etiqueta_c = restriccion["etiqueta"]
+            sku_c = restriccion["sku"]
+            unidad_c = restriccion["unidad"]
+            for valor, nombre in (
+                (etiqueta_c, "etiqueta"),
+                (sku_c, "sku"),
+                (unidad_c, "unidad"),
+            ):
+                if not isinstance(valor, str) or not valor.strip():
+                    raise ValueError("la restriccion compartida no nombra su %s" % nombre)
+            if (
+                etiqueta_c != etiqueta_c.strip()
+                or sku_c != sku_c.strip()
+                or unidad_c != unidad_c.strip()
+            ):
+                raise ValueError("la restriccion compartida no esta canonizada")
+            if unidad_c != unidad_c.lower():
+                raise ValueError("la unidad de la restriccion compartida no esta en minusculas")
+            if etiqueta_c in etiquetas_compartidas:
+                raise ValueError("el caudal tipado declara dos restricciones con la misma etiqueta")
+            etiquetas_compartidas.add(etiqueta_c)
+            bordes_c = restriccion["bordes"]
+            coeficientes_c = restriccion["coeficientes"]
+            if not isinstance(bordes_c, list) or not bordes_c:
+                raise ValueError("la restriccion compartida no liga ningun borde")
+            if not isinstance(coeficientes_c, list) or len(coeficientes_c) != len(bordes_c):
+                raise ValueError(
+                    "la restriccion compartida no tiene un coeficiente por borde"
+                )
+            if len(set(bordes_c)) != len(bordes_c):
+                raise ValueError("la restriccion compartida repite un borde")
+            if bordes_c != sorted(bordes_c):
+                raise ValueError("los bordes de la restriccion compartida no estan ordenados")
+            for borde in bordes_c:
+                if not isinstance(borde, str) or not borde.strip():
+                    raise ValueError("la restriccion compartida no nombra un borde")
+                if borde not in etiquetas_red:
+                    raise ValueError("la restriccion compartida nombra un borde que la red no tiene")
+            for coeficiente in coeficientes_c:
+                if (
+                    isinstance(coeficiente, bool)
+                    or not isinstance(coeficiente, int)
+                    or coeficiente <= 0
+                ):
+                    raise ValueError(
+                        "el coeficiente de la restriccion compartida no es un entero positivo"
+                    )
+            capacidad_c = restriccion["capacidad"]
+            if (
+                isinstance(capacidad_c, bool)
+                or not isinstance(capacidad_c, int)
+                or capacidad_c <= 0
+            ):
+                raise ValueError(
+                    "la capacidad de la restriccion compartida no es un entero positivo"
+                )
+            compartidas_red.append(
+                {
+                    "etiqueta": etiqueta_c,
+                    "sku": sku_c,
+                    "unidad": unidad_c,
+                    "bordes": list(bordes_c),
+                    "coeficientes": list(coeficientes_c),
+                    "capacidad": capacidad_c,
+                }
+            )
+            orden_compartidas.append(
+                (etiqueta_c, sku_c, unidad_c, tuple(bordes_c))
+            )
+        if orden_compartidas != sorted(orden_compartidas):
+            raise ValueError("las restricciones compartidas no estan en orden canonico")
+
         fugas = _fugas_nodales(indices, recomputadas)
         if fugas:
             if datos.get("nodos_con_fuga") != fugas:
@@ -2971,8 +4167,14 @@ def verificar_red(
             capacidad,
             testigos,
             testigos_gomory,
+            cascos_enteros,
         ) = _analisis_cortes_red(
-            indices, recomputadas, grafos, empaques_map, capacidades_map
+            indices,
+            recomputadas,
+            grafos,
+            empaques_map,
+            capacidades_map,
+            compartidas_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
@@ -2984,6 +4186,7 @@ def verificar_red(
             ("obstrucciones_capacidad", capacidad),
             ("testigos_farkas", testigos),
             ("testigos_gomory", testigos_gomory),
+            ("cascos_enteros", cascos_enteros),
         ):
             if recomputado:
                 if datos.get(clave) != recomputado:
@@ -3014,6 +4217,7 @@ def verificar_red(
         or "obstrucciones_capacidad" in datos
         or "testigos_farkas" in datos
         or "testigos_gomory" in datos
+        or "cascos_enteros" in datos
     ):
         raise ValueError("la red publica incidencia o cortes sin caudal tipado")
 
@@ -3190,16 +4394,28 @@ def verificar_red(
             )
         for obstruccion in datos.get("obstrucciones_integridad") or []:
             if obstruccion.get("motivo"):
-                lineas.append(
-                    "obstruccion de integridad | %s | %s | %s | %s | objetivo %d"
-                    % (
-                        obstruccion["motivo"],
-                        " ".join(obstruccion["vertices"]),
-                        obstruccion["sku"],
-                        obstruccion["unidad"],
-                        obstruccion["objetivo"],
-                    )
+                linea = "obstruccion de integridad | %s | %s | %s | %s" % (
+                    obstruccion["motivo"],
+                    " ".join(obstruccion["vertices"]),
+                    obstruccion["sku"],
+                    obstruccion["unidad"],
                 )
+                if obstruccion.get("empaques"):
+                    linea += " | objetivo %d | empaques %s" % (
+                        obstruccion["objetivo"],
+                        " ".join(
+                            "%s:%d" % (etiqueta, factor)
+                            for etiqueta, factor in obstruccion["empaques"]
+                        ),
+                    )
+                if obstruccion.get("combinacion"):
+                    linea += " | combinacion %s" % " ".join(
+                        str(valor) for valor in obstruccion["combinacion"]
+                    )
+                if obstruccion.get("restriccion"):
+                    linea += " | restriccion %s" % obstruccion["restriccion"]
+                linea += " | bordes %s" % " ".join(obstruccion["bordes"])
+                lineas.append(linea)
                 continue
             lineas.append(
                 "obstruccion de integridad | %s | %s | %s | granularidad %d"
@@ -3222,16 +4438,20 @@ def verificar_red(
                 )
             )
         for testigo in datos.get("testigos_farkas") or []:
-            lineas.append(
-                "testigo de farkas | %s | %s | %s | %s | y %s"
-                % (
-                    testigo["motivo"],
-                    " ".join(testigo["vertices"]),
-                    testigo["sku"],
-                    testigo["unidad"],
-                    " ".join(str(valor) for valor in testigo["y"]),
-                )
+            linea = "testigo de farkas | %s | %s | %s | %s | y %s | beta %s | alpha %s" % (
+                testigo["motivo"],
+                " ".join(testigo["vertices"]),
+                testigo["sku"],
+                testigo["unidad"],
+                " ".join(str(valor) for valor in testigo["y"]),
+                " ".join(str(valor) for valor in testigo.get("beta", ())) or "-",
+                " ".join(str(valor) for valor in testigo.get("alpha", ())) or "-",
             )
+            if testigo.get("gamma"):
+                linea += " | gamma %s" % " ".join(
+                    str(valor) for valor in testigo["gamma"]
+                )
+            lineas.append(linea)
         for testigo in datos.get("testigos_gomory") or []:
             lineas.append(
                 "testigo de gomory | %s | %s | %s | %s | variable %s | modulo %d | residuo %d"
@@ -3245,6 +4465,28 @@ def verificar_red(
                     testigo["residuo"],
                 )
             )
+        for casco in datos.get("cascos_enteros") or []:
+            linea = "casco entero | %s | %s | %s | dim_Q %d | dim_Z %d | puntos %d" % (
+                " ".join(casco["vertices"]),
+                casco["sku"],
+                casco["unidad"],
+                casco["dimension_racional"],
+                casco["dimension_entera"],
+                casco["puntos"],
+            )
+            if casco.get("relaciones"):
+                linea += " | relaciones %s" % "; ".join(
+                    "%s = %d"
+                    % (" ".join(str(valor) for valor in coeficientes), termino)
+                    for coeficientes, termino in casco["relaciones"]
+                )
+            if casco.get("fijas"):
+                linea += " | fijas %s" % " ".join(
+                    "%s:%d" % (borde, valor) for borde, valor in casco["fijas"]
+                )
+            if casco.get("motivo"):
+                linea += " | %s" % casco["motivo"]
+            lineas.append(linea)
         if "pivotes_para_cerrar" in incidencia:
             lineas.append(
                 "pivotes para cerrar | %s"

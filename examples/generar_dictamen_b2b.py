@@ -73,6 +73,7 @@ from protocol.composicion import (  # noqa: E402
     Recibo,
     ReciboDag,
     ReciboRed,
+    RestriccionCompartida,
     Tramo,
     VeredictoDeComposicion,
     a_dict_dag,
@@ -1898,6 +1899,157 @@ def _auto_test_anillo12(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo13(directorio: str) -> int:
+    """Ejercita reticulo acoplado, casco entero y capacidades compartidas.
+
+    Sobre el mismo corte ciego: `3 x1 + 2 x2 = 5` con la capacidad compartida
+    `3 x1 + 3 x2 <= 5` es racionalmente factible, pero la capacidad fuerza
+    `x2 = 0` y deja `3 x1 = 5`, imposible: se publica
+    `restriccion_compartida_infactible` con su combinacion y un testigo de
+    Gomory. Con capacidad 1 la relajacion ya no tiene solucion y el testigo es
+    un Farkas extendido con `gamma`. Y `2 x1 + 2 x2 + 3 x3 = 2` con techo 1
+    tiene dos enteros: la dimension entera (1) cae por debajo de la racional
+    (2), con la relacion implicita `x1 + x2 = 1`.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        origenes: Sequence[str],
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+    ) -> ReciboRed:
+        v = etapa("v", origenes)
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+            ),
+        )
+
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 3),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    compartida = RestriccionCompartida(
+        "vol", "SKU-1", "pieza", ("a->v", "u->v"), (3, 3), 5
+    )
+
+    # 1 · 3 x1 + 2 x2 = 5 con 3 x1 + 3 x2 <= 5: la capacidad fuerza x2 = 0 y
+    # la fila residual 3 x1 = 5 no tiene entero.
+    red_compartida = red_de(("a", "u"), 5, empaques, (), (compartida,))
+    if [
+        (o.motivo, o.combinacion, o.restriccion)
+        for o in red_compartida.obstrucciones_integridad
+    ] != [("restriccion_compartida_infactible", (1, 1), "vol")]:
+        print("AUTOTEST | fallo | la capacidad compartida no se publico")
+        return 1
+    if [
+        (t.motivo, t.modulo, t.residuo)
+        for t in red_compartida.testigos_gomory
+    ] != [("restriccion_compartida_infactible", 3, 1)]:
+        print("AUTOTEST | fallo | el testigo de Gomory compartido no cerro")
+        return 1
+    if red_compartida.conservado:
+        print("AUTOTEST | fallo | la capacidad compartida infactible conservo")
+        return 1
+
+    # 2 · con capacidad 1 la LP con la capacidad ya no tiene solucion: el
+    # testigo es un Farkas extendido con gamma no negativo.
+    apretada = RestriccionCompartida(
+        "vol", "SKU-1", "pieza", ("a->v", "u->v"), (3, 3), 1
+    )
+    red_apretada = red_de(("a", "u"), 5, empaques, (), (apretada,))
+    if [
+        (t.motivo, t.y, t.gamma) for t in red_apretada.testigos_farkas
+    ] != [("restriccion_compartida", (1,), (1,))]:
+        print("AUTOTEST | fallo | el Farkas extendido no cerro")
+        return 1
+    if red_apretada.conservado:
+        print("AUTOTEST | fallo | la LP compartida infactible conservo")
+        return 1
+
+    # 3 · 2 x1 + 2 x2 + 3 x3 = 2 con techo 1: dos enteros y una direccion
+    # racional que ninguno recorre.
+    empaques_tres = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("w->v", "SKU-1", "pieza", 3),
+    )
+    techos_tres = tuple(
+        CapacidadDeArista(etiqueta, "SKU-1", "pieza", 1)
+        for etiqueta in ("a->v", "u->v", "w->v")
+    )
+    red_casco = red_de(("a", "u", "w"), 2, empaques_tres, techos_tres)
+    if red_casco.obstrucciones_integridad or not red_casco.conservado:
+        print("AUTOTEST | fallo | el casco entero rompio la conservacion")
+        return 1
+    if [
+        (c.dimension_racional, c.dimension_entera, c.puntos)
+        for c in red_casco.cascos_enteros
+    ] != [(2, 1, 2)]:
+        print("AUTOTEST | fallo | la dimension del casco entero no cerro")
+        return 1
+    if ((1, 1, 0), 1) not in red_casco.cascos_enteros[0].relaciones:
+        print("AUTOTEST | fallo | el casco no publico x1 + x2 = 1")
+        return 1
+    if red_casco.cascos_enteros[0].fijas != (("w->v", 0),):
+        print("AUTOTEST | fallo | el casco no fijo w->v en cero")
+        return 1
+
+    # 4 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = (
+        (red_compartida, 1),
+        (red_apretada, 1),
+        (red_casco, 0),
+    )
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo13-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 13 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -1963,7 +2115,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # diofantica y testigos de Gomory) pasan por el mismo verificador.
         if _auto_test_anillo12(segundo) != 0:
             return 1
-        print("AUTOTEST | 11 comprobaciones | conforme")
+        # 12 · los casos sinteticos del anillo 13 (reticulo acoplado, casco
+        # entero y capacidades compartidas) pasan por el mismo verificador.
+        if _auto_test_anillo13(segundo) != 0:
+            return 1
+        print("AUTOTEST | 12 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

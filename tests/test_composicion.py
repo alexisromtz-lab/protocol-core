@@ -74,8 +74,14 @@ from protocol.composicion import (  # noqa: E402
     FlujoTipado,
     PartidaTipada,
     Recibo,
+    RestriccionCompartida,
     Tramo,
     VeredictoDeComposicion,
+    _casco_entero,
+    _certificado_compartido,
+    _dimension_racional,
+    _farkas_extendido,
+    _testigo_reticulo_acoplado,
     a_dict,
     a_dict_dag,
     a_dict_red,
@@ -5335,4 +5341,526 @@ class TestRedAnillo12(_unittest.TestCase):
             self.assertEqual(resultado.returncode, 2, resultado.stdout + resultado.stderr)
         _sys.stderr.write(
             "MEDICION | P-139j | verificador RC 1, 0 y 2 | sin protocol\n"
+        )
+
+
+class TestRedAnillo13(_unittest.TestCase):
+    """P-140 — reticulo acoplado, casco entero y capacidades compartidas.
+
+    QUE MIDE. Que el corte ciego deje de razonar fila por fila cuando la
+    obstruccion vive en la combinacion de filas: `2 x1 + x2 = 2` y
+    `x1 + 2 x2 = 2` son factibles por separado, pero `3 (x1 + x2) = 4` no
+    tiene solucion entera (P-140a). Que la dimension exacta del casco entero
+    caiga por debajo de la racional: `2 x1 + 2 x2 + 3 x3 = 2` con techo 1 deja
+    dos puntos enteros y una relacion implicita `x1 + x2 = 1` (P-140b). Y que
+    una capacidad compartida que liga varios bordes pueda volver infactible un
+    corte racionalmente factible, con certificado entero (`3 x1 + 2 x2 = 5`,
+    `3 x1 + 3 x2 <= 5`) o con un Farkas extendido cuando la LP con la
+    capacidad ya no tiene solucion (P-140c/P-140d).
+    """
+
+    _DIGESTO_ANILLO8 = (
+        "d194c70f89d4461d410d7da3eaf75ec373b9d3ae9da3c73a65a0eace5df510ab"
+    )
+    _DIGESTO_ANILLO10 = (
+        "fa3992cbf4e2e6a9a11b500dd8a185733286aec196285d0cfb8232d6bd105279"
+    )
+    _DIGESTO_ANILLO11 = (
+        "f34f53f9ee7305f95ff4795c1f47d48890b4bc9aaeab8d02ca9a2985b83e1c61"
+    )
+    _GENERADOR = _os.path.join(_RAIZ, "examples", "generar_dictamen_b2b.py")
+    _PLANTILLA = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        etapas,
+        partidas: Sequence[Tuple[str, str, str, int, int]],
+        empaques: Sequence[EmpaqueDeArista] = (),
+        capacidades: Sequence[CapacidadDeArista] = (),
+        compartidas: Sequence[RestriccionCompartida] = (),
+    ) -> "ReciboRed":
+        return componer_red_dag(
+            etapas,
+            flujo_tipado=FlujoTipado(
+                tuple(PartidaTipada(*partida) for partida in partidas),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+            ),
+        )
+
+    def _canonica(
+        self,
+        cantidad: int,
+        empaques: Sequence[EmpaqueDeArista],
+        capacidades: Sequence[CapacidadDeArista] = (),
+        compartidas: Sequence[RestriccionCompartida] = (),
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return self._red(
+            (v, z),
+            (
+                ("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            empaques,
+            capacidades,
+            compartidas,
+        )
+
+    def _empaques(self, primero: int = 3, segundo: int = 2):
+        return (
+            EmpaqueDeArista("A->V", "SKU-1", "pieza", primero),
+            EmpaqueDeArista("U->V", "SKU-1", "pieza", segundo),
+        )
+
+    def _capacidad_compartida(self, capacidad: int) -> RestriccionCompartida:
+        return RestriccionCompartida(
+            "vol", "SKU-1", "pieza", ("A->V", "U->V"), (3, 3), capacidad
+        )
+
+    def _reparto(
+        self,
+        origenes: Sequence[str],
+        empaques: Sequence[EmpaqueDeArista],
+        capacidades: Sequence[CapacidadDeArista],
+        cantidad: int,
+        compartidas: Sequence[RestriccionCompartida] = (),
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, origenes)
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return self._red(
+            (v, z),
+            (
+                ("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            empaques,
+            capacidades,
+            compartidas,
+        )
+
+    def _cargar(self, ruta: str, nombre: str):
+        especificacion = _importlib_util.spec_from_file_location(nombre, ruta)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def test_p140a_dos_filas_factibles_no_hacen_un_sistema_entero(self) -> None:
+        # 2 x1 + x2 = 2 y x1 + 2 x2 = 2: la LP existe por separado, pero
+        # lambda = (1, 1) da 3 x1 + 3 x2 = 4, imposible en enteros.
+        self.assertEqual(
+            _testigo_reticulo_acoplado([[2, 1], [1, 2]], [2, 2]),
+            ((1, 1), (3, 3), 4, 3, 1),
+        )
+        # El contrapunto positivo del mismo reticulo si tiene solucion (1, 2).
+        self.assertIsNone(_testigo_reticulo_acoplado([[2, 1], [1, 2]], [4, 5]))
+        _sys.stderr.write(
+            "MEDICION | P-140a | 2x1+x2=2 y x1+2x2=2 | lambda (1,1), mod 3\n"
+        )
+
+    def test_p140b_el_casco_entero_contrae_la_dimension_racional(self) -> None:
+        # 2 x1 + 2 x2 + 3 x3 = 2 con techo 1: la relajacion tiene dimension 2,
+        # pero solo (1, 0, 0) y (0, 1, 0) son enteros; x3 = 0 y x1 + x2 = 1.
+        self.assertEqual(
+            _dimension_racional([[2, 2, 3]], [2], [0, 0, 0], [1, 1, 1]), 2
+        )
+        self.assertEqual(
+            _casco_entero([[2, 2, 3]], [2], [0, 0, 0], [1, 1, 1]),
+            (
+                2,
+                1,
+                2,
+                (((0, 0, 1), 0), ((1, 1, 0), 1)),
+                ((2, 0),),
+                "",
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-140b | dim_Q 2 y dim_Z 1, x3=0 y x1+x2=1\n"
+        )
+
+    def test_p140c_la_capacidad_compartida_forzó_una_variable_a_cero(self) -> None:
+        # 3 x1 + 2 x2 = 5 con 3 x1 + 3 x2 <= 5: la LP es (5/3, 0). Restando la
+        # capacidad de la igualdad queda x2 = 0 y despues 3 x1 = 5, imposible.
+        compartida = self._capacidad_compartida(5)
+        self.assertEqual(
+            _certificado_compartido(
+                [[3, 2]],
+                [5],
+                [compartida],
+                ("A->V", "U->V"),
+                [0, 0],
+                [None, None],
+            ),
+            ((1, -1), "vol", 1, (3, 0), 5, 3, 2),
+        )
+        # Con capacidad 9 el entero (1, 1) existe: no hay certificado.
+        self.assertIsNone(
+            _certificado_compartido(
+                [[3, 2]],
+                [5],
+                [self._capacidad_compartida(9)],
+                ("A->V", "U->V"),
+                [0, 0],
+                [None, None],
+            )
+        )
+        _sys.stderr.write(
+            "MEDICION | P-140c | 3x1+2x2=5 y 3x1+3x2<=5 | x2=0, 3x1=5\n"
+        )
+
+    def test_p140d_el_farkas_extendido_lleva_el_multiplicador_compartido(self) -> None:
+        # 3 x1 + 2 x2 = 5 con x1 + x2 <= 1 no tiene solucion racional. Con
+        # y = -1 y gamma = 3: -M + 3 C = (0, 1) >= 0 y -5 + 3 = -2 < 0.
+        testigo = _farkas_extendido(
+            [[3, 2]], [5], [None, None], [0, 0], [((1, 1), 1)]
+        )
+        self.assertEqual(testigo, ((-1,), (0, 0), (0, 0), (3,)))
+        y, beta, alpha, gamma = testigo
+        for columna in range(2):
+            izquierda = (
+                y[0] * 3
+                if columna == 0
+                else y[0] * 2
+            ) + beta[columna] - alpha[columna] + gamma[0] * 1
+            self.assertGreaterEqual(izquierda, 0)
+        derecha = y[0] * 5 + gamma[0] * 1
+        self.assertLess(derecha, 0)
+        # La misma igualdad con capacidad 9 si es factible: no hay Farkas.
+        self.assertIsNone(
+            _farkas_extendido(
+                [[3, 2]], [5], [None, None], [0, 0], [((3, 3), 9)]
+            )
+        )
+        _sys.stderr.write(
+            "MEDICION | P-140d | y=-1 y gamma=3 | Farkas extendido cierra\n"
+        )
+
+    def test_p140e_la_capacidad_compartida_infactible_publica_su_certificado(
+        self,
+    ) -> None:
+        red = self._canonica(
+            5, self._empaques(), (), (self._capacidad_compartida(5),)
+        )
+        self.assertEqual(red.obstrucciones_capacidad, ())
+        self.assertEqual(len(red.obstrucciones_integridad), 1)
+        obstruccion = red.obstrucciones_integridad[0]
+        self.assertEqual(obstruccion.motivo, "restriccion_compartida_infactible")
+        self.assertEqual(obstruccion.combinacion, (1, 1))
+        self.assertEqual(obstruccion.restriccion, "vol")
+        self.assertEqual(obstruccion.empaques, ())
+        self.assertEqual(len(red.testigos_gomory), 1)
+        testigo = red.testigos_gomory[0]
+        self.assertEqual(
+            (testigo.motivo, testigo.modulo, testigo.residuo),
+            ("restriccion_compartida_infactible", 3, 1),
+        )
+        self.assertFalse(red.conservado)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["obstrucciones_integridad"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "granularidad": 1,
+                    "residuos": [],
+                    "delta_agregado": -5,
+                    "motivo": "restriccion_compartida_infactible",
+                    "combinacion": [1, 1],
+                    "restriccion": "vol",
+                }
+            ],
+        )
+        self.assertNotIn("objetivo", datos["obstrucciones_integridad"][0])
+        self.assertNotIn("empaques", datos["obstrucciones_integridad"][0])
+        _sys.stderr.write(
+            "MEDICION | P-140e | 3x1+2x2=5 y 3x1+3x2<=5 | rota\n"
+        )
+
+    def test_p140f_la_lp_infactible_con_la_capacidad_publica_gamma(self) -> None:
+        # 3 x1 + 2 x2 = 5 con 3 x1 + 3 x2 <= 1: ni la relajacion tiene solucion.
+        red = self._canonica(5, self._empaques(), (), (self._capacidad_compartida(1),))
+        self.assertEqual(len(red.obstrucciones_integridad), 1)
+        self.assertEqual(
+            red.obstrucciones_integridad[0].motivo,
+            "restriccion_compartida_infactible",
+        )
+        self.assertEqual(red.obstrucciones_integridad[0].combinacion, ())
+        self.assertEqual(len(red.testigos_farkas), 1)
+        self.assertEqual(
+            (red.testigos_farkas[0].motivo, red.testigos_farkas[0].gamma),
+            ("restriccion_compartida", (1,)),
+        )
+        self.assertFalse(red.conservado)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["testigos_farkas"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "y": [1],
+                    "motivo": "restriccion_compartida",
+                    "gamma": [1],
+                }
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-140f | 3x1+3x2<=1 | Farkas con gamma 1\n"
+        )
+
+    def test_p140g_el_casco_entero_viaja_en_el_recibo_y_no_rompe_la_conservacion(
+        self,
+    ) -> None:
+        empaques = (
+            EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("U->V", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("W->V", "SKU-1", "pieza", 3),
+        )
+        capacidades = tuple(
+            CapacidadDeArista(etiqueta, "SKU-1", "pieza", 1)
+            for etiqueta in ("A->V", "U->V", "W->V")
+        )
+        red = self._reparto(("A", "U", "W"), empaques, capacidades, 2)
+        self.assertEqual(red.obstrucciones_integridad, ())
+        self.assertEqual(red.testigos_gomory, ())
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        self.assertEqual(len(red.cascos_enteros), 1)
+        casco = red.cascos_enteros[0]
+        self.assertEqual(
+            (casco.dimension_racional, casco.dimension_entera, casco.puntos),
+            (2, 1, 2),
+        )
+        self.assertIn(((1, 1, 0), 1), casco.relaciones)
+        self.assertEqual(casco.fijas, (("W->V", 0),))
+        self.assertEqual(
+            a_dict_red(red)["cascos_enteros"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V", "W->V"],
+                    "dimension_racional": 2,
+                    "dimension_entera": 1,
+                    "puntos": 2,
+                    "relaciones": [[[0, 0, 1], 0], [[1, 1, 0], 1]],
+                    "fijas": [["W->V", 0]],
+                }
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-140g | casco dim_Q 2 y dim_Z 1 | intacta\n"
+        )
+
+    def test_p140h_toda_restriccion_o_campo_del_anillo13_manipulado_levanta(
+        self,
+    ) -> None:
+        compartida = self._capacidad_compartida(5)
+        infactible = a_dict_red(
+            self._canonica(5, self._empaques(), (), (compartida,))
+        )
+        farkas = a_dict_red(
+            self._canonica(5, self._empaques(), (), (self._capacidad_compartida(1),))
+        )
+        casco = a_dict_red(
+            self._reparto(
+                ("A", "U", "W"),
+                (
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("W->V", "SKU-1", "pieza", 3),
+                ),
+                tuple(
+                    CapacidadDeArista(etiqueta, "SKU-1", "pieza", 1)
+                    for etiqueta in ("A->V", "U->V", "W->V")
+                ),
+                2,
+            )
+        )
+        for base in (infactible, farkas, casco):
+            self.assertEqual(
+                a_dict_red(desde_dict_red(_json.loads(_json.dumps(base)))), base
+            )
+        mutaciones = (
+            (infactible, ("obstrucciones_integridad", 0, "combinacion"), [1, -1]),
+            (infactible, ("obstrucciones_integridad", 0, "restriccion"), "otra"),
+            (infactible, ("obstrucciones_integridad", 0, "motivo"), "residuo"),
+            (farkas, ("testigos_farkas", 0, "gamma"), [2]),
+            (farkas, ("testigos_farkas", 0, "motivo"), "capacidad"),
+            (casco, ("cascos_enteros", 0, "dimension_entera"), 2),
+            (casco, ("cascos_enteros", 0, "relaciones"), [[[1, 1, 0], 0]]),
+            (casco, ("cascos_enteros", 0, "fijas"), []),
+            (infactible, ("flujo_tipado", "restricciones_compartidas"), []),
+        )
+        for base, ruta, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(base))
+            puntero = alterado
+            for clave in ruta[:-1]:
+                puntero = puntero[clave]
+            puntero[ruta[-1]] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        for campo, valor in (
+            ("capacidad", 6),
+            ("coeficientes", [3, 2]),
+            ("bordes", ["U->V", "A->V"]),
+            ("etiqueta", "otra"),
+        ):
+            alterado = _json.loads(_json.dumps(infactible))
+            alterado["flujo_tipado"]["restricciones_compartidas"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-140h | 13 mutaciones del anillo 13 | levantadas\n"
+        )
+
+    def test_p140i_los_anillos_anteriores_conservan_digesto_y_cuerpo(self) -> None:
+        for directorio, digesto in (
+            ("dictamen-red-tipado-b2b", self._DIGESTO_ANILLO8),
+            ("dictamen-red-b2b", self._DIGESTO_ANILLO10),
+        ):
+            ruta = _os.path.join(_RAIZ, "examples", directorio, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            self.assertEqual(datos["digest_red"], digesto)
+            for clave in ("cascos_enteros",):
+                self.assertNotIn(clave, datos)
+            if "flujo_tipado" in datos:
+                self.assertNotIn(
+                    "restricciones_compartidas", datos["flujo_tipado"]
+                )
+            red = desde_dict_red(datos)
+            self.assertEqual(red.digest(), digesto)
+            self.assertEqual(red.cascos_enteros, ())
+        red = self._canonica(30, self._empaques(12, 10), (
+            CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+            CapacidadDeArista("U->V", "SKU-1", "pieza", 1),
+        ))
+        self.assertEqual(red.digest(), self._DIGESTO_ANILLO11)
+        self.assertEqual(red.cascos_enteros, ())
+        self.assertEqual(red.flujo_tipado.restricciones_compartidas, ())
+        datos = a_dict_red(red)
+        self.assertNotIn("cascos_enteros", datos)
+        self.assertNotIn("restricciones_compartidas", datos["flujo_tipado"])
+        _sys.stderr.write(
+            "MEDICION | P-140i | anillos 8, 10 y 11 | mismos digestos\n"
+        )
+
+    def test_p140j_el_verificador_autonomo_recomputa_el_anillo13(self) -> None:
+        generador = self._cargar(self._GENERADOR, "generador_anillo13")
+        casos = (
+            (
+                self._canonica(
+                    5, self._empaques(), (), (self._capacidad_compartida(5),)
+                ),
+                1,
+            ),
+            (
+                self._canonica(
+                    5, self._empaques(), (), (self._capacidad_compartida(1),)
+                ),
+                1,
+            ),
+            (
+                self._reparto(
+                    ("A", "U", "W"),
+                    (
+                        EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                        EmpaqueDeArista("U->V", "SKU-1", "pieza", 2),
+                        EmpaqueDeArista("W->V", "SKU-1", "pieza", 3),
+                    ),
+                    tuple(
+                        CapacidadDeArista(etiqueta, "SKU-1", "pieza", 1)
+                        for etiqueta in ("A->V", "U->V", "W->V")
+                    ),
+                    2,
+                ),
+                0,
+            ),
+        )
+        with _tempfile.TemporaryDirectory() as temporal:
+            for indice, (red, esperado) in enumerate(casos):
+                destino = _os.path.join(temporal, "paquete-%d" % indice)
+                generador.generar(a_dict_red(red), destino)
+                resultado = _subprocess.run(
+                    [
+                        _sys.executable,
+                        "-B",
+                        _os.path.join(destino, "verificar_recibo.py"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(
+                    resultado.returncode,
+                    esperado,
+                    resultado.stdout + resultado.stderr,
+                )
+                self.assertIn("red |", resultado.stdout)
+            with _io.open(
+                _os.path.join(temporal, "paquete-0", "verificar_recibo.py"),
+                encoding="utf-8",
+            ) as flujo:
+                fuente = flujo.read()
+            self.assertNotIn("import protocol", fuente)
+            self.assertNotIn("from protocol", fuente)
+            ruta = _os.path.join(temporal, "paquete-0", "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                texto = flujo.read()
+            self.assertIn('"combinacion": [', texto)
+            self.assertIn('"restriccion": "vol"', texto)
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(texto.replace('"modulo": 3', '"modulo": 4', 1))
+            resultado = _subprocess.run(
+                [
+                    _sys.executable,
+                    "-B",
+                    _os.path.join(temporal, "paquete-0", "verificar_recibo.py"),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                resultado.returncode, 2, resultado.stdout + resultado.stderr
+            )
+            ruta = _os.path.join(temporal, "paquete-2", "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                texto = flujo.read()
+            self.assertIn('"dimension_entera": 1', texto)
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(
+                    texto.replace('"dimension_entera": 1', '"dimension_entera": 2', 1)
+                )
+            resultado = _subprocess.run(
+                [
+                    _sys.executable,
+                    "-B",
+                    _os.path.join(temporal, "paquete-2", "verificar_recibo.py"),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                resultado.returncode, 2, resultado.stdout + resultado.stderr
+            )
+        _sys.stderr.write(
+            "MEDICION | P-140j | verificador RC 1, 1, 0 y 2 | sin protocol\n"
         )
