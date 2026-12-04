@@ -793,6 +793,89 @@ def _dictamen_red(caso: Dict[str, object], red: ReciboRed) -> str:
                         deducido.cantidad,
                     )
                 )
+        intervalos = red.intervalos_flujo_ciego
+        if intervalos:
+            lineas.extend(
+                [
+                    "",
+                    "**Intervalos de flujo ciego (anillo 10a).** El corte no fija "
+                    "estos bordes, pero el borde medido los acota. La banda es "
+                    "exacta y el auditor puede afirmar que el caudal cae dentro "
+                    "sin inventar un promedio; la incertidumbre no rompe la "
+                    "frontera.",
+                    "",
+                    "| borde | sku | unidad | minimo | maximo |",
+                    "|---|---|---|---|---|",
+                ]
+            )
+            for intervalo in intervalos:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %s | %s |"
+                    % (
+                        intervalo.etiqueta,
+                        intervalo.sku,
+                        intervalo.unidad,
+                        intervalo.minimo,
+                        intervalo.maximo,
+                    )
+                )
+        no_acotadas = red.aristas_no_acotadas
+        if no_acotadas:
+            lineas.extend(
+                [
+                    "",
+                    "**Aristas no acotadas (anillo 10a).** El sistema tiene una "
+                    "direccion no negativa en su nucleo: el corte puede "
+                    "transportar tanto como quiera sin mover un borde medido. "
+                    "No es una fuga —no sobra ni falta masa— sino circulacion "
+                    "libre que la red no fija.",
+                    "",
+                    "| borde | sku | unidad | minimo | maximo | motivo |",
+                    "|---|---|---|---|---|---|",
+                ]
+            )
+            for arista in no_acotadas:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %s | inf | %s |"
+                    % (
+                        arista.etiqueta,
+                        arista.sku,
+                        arista.unidad,
+                        arista.minimo,
+                        arista.motivo,
+                    )
+                )
+        integridad = red.obstrucciones_integridad
+        if integridad:
+            lineas.extend(
+                [
+                    "",
+                    "**Obstrucciones de integridad (anillo 10b/10c).** El corte "
+                    "es racionalmente factible, pero los bordes ciegos se "
+                    "denominan en la unidad mayor declarada y el balance medido "
+                    "no es multiplo de su granularidad: no hay un numero entero "
+                    "de cajas que lo cierre. La frontera cae a `frontera_rota`.",
+                    "",
+                    "| corte | sku | unidad | granularidad | residuos | bordes |",
+                    "|---|---|---|---|---|---|",
+                ]
+            )
+            for obstruccion in integridad:
+                lineas.append(
+                    "| `%s` | `%s` | %s | %d | %s | %s |"
+                    % (
+                        " ".join(obstruccion.vertices),
+                        obstruccion.sku,
+                        obstruccion.unidad,
+                        obstruccion.granularidad,
+                        ", ".join(
+                            "%s mod %d = %d"
+                            % (vertice, obstruccion.granularidad, resto)
+                            for vertice, resto in obstruccion.residuos
+                        ),
+                        ", ".join("`%s`" % etiqueta for etiqueta in obstruccion.bordes),
+                    )
+                )
         estructural = incidencia.get("grados_libertad_estructurales")
         if red.pivotes_para_cerrar:
             lineas.append(
@@ -1070,7 +1153,7 @@ def _bytes(directorio: str, nombre: str) -> bytes:
 
 
 def auto_test(caso: Dict[str, object]) -> int:
-    """Cinco comprobaciones para el DAG; ocho para la red, sin red ni relojes."""
+    """Cinco comprobaciones para el DAG; nueve para la red, sin red ni relojes."""
 
     if _es_red(caso):
         return _auto_test_red(caso)
@@ -1414,6 +1497,141 @@ def _auto_test_anillo9(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo10(directorio: str) -> int:
+    """Ejercita intervalo, circulacion libre e integridad (anillo 10).
+
+    Cuatro redes sinteticas: una arista ciega acotada en `[10, 15]`, dos ramas
+    ciegas paralelas con techo infinito, un corte `2x1 + 2x2 = 5` que solo se
+    cierra con media caja y el mismo corte con `6`, que si tiene entero. Las
+    cuatro pasan por el verificador autonomo emitido: la obstruccion devuelve
+    RC 1 y las demas RC 0. Nada de esto toca los paquetes versionados.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str, veredicto=VeredictoDeComposicion.INTACTA):
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=veredicto,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(etapas, partidas, conversiones=()) -> ReciboRed:
+        return componer_red_dag(
+            tuple(etapas),
+            flujo_tipado=FlujoTipado(
+                tuple(PartidaTipada(*partida) for partida in partidas),
+                tuple(conversiones),
+            ),
+        )
+
+    # 1 · 10a: w y v son interiores; w->v no la mide nadie y el borde medido
+    # entra 10 por w y sale 15 por v, asi que el caudal cae en [10, 15].
+    red_intervalo = red_de(
+        (
+            etapa("w", ("u", "m")),
+            etapa("v", ("w", "a")),
+            etapa("z", ("v", "zz")),
+        ),
+        (
+            ("m->w", "SKU-1", "pieza", 10, 10),
+            ("v->z", "SKU-1", "pieza", 15, 15),
+            ("zz->z", "SKU-1", "pieza", 0, 0),
+        ),
+    )
+    if [
+        (i.etiqueta, i.minimo, i.maximo) for i in red_intervalo.intervalos_flujo_ciego
+    ] != [("w->v", 10, 15)]:
+        print("AUTOTEST | fallo | la arista ciega no publico su banda [10, 15]")
+        return 1
+    if not red_intervalo.conservado:
+        print("AUTOTEST | fallo | la incertidumbre acotada rompio la frontera")
+        return 1
+
+    # 2 · 10a: dos ramas ciegas del SKU-2 entran a b; la salida medida es del
+    # SKU-1, asi que ninguna las acota: circulacion libre, techo infinito.
+    red_no_acotada = red_de(
+        (etapa("b", ("a", "u", "m")), etapa("d", ("b", "f"))),
+        (
+            ("m->b", "SKU-2", "pieza", 10, 10),
+            ("b->d", "SKU-1", "pieza", 40, 40),
+            ("f->d", "SKU-1", "pieza", 0, 0),
+        ),
+    )
+    if [
+        (arista.etiqueta, arista.motivo) for arista in red_no_acotada.aristas_no_acotadas
+    ] != [("a->b", "circulacion_libre"), ("u->b", "circulacion_libre")]:
+        print("AUTOTEST | fallo | las ramas paralelas no se declararon libres")
+        return 1
+    if not red_no_acotada.conservado:
+        print("AUTOTEST | fallo | la circulacion libre se confundio con una fuga")
+        return 1
+
+    # 3 · 10b: v recibe dos bordes ciegos y declara 5 piezas; con 1 caja = 2
+    # piezas, 2 x1 + 2 x2 = 5 es racionalmente factible y no tiene entero.
+    def red_con_cantidad(cantidad: int) -> ReciboRed:
+        return red_de(
+            (etapa("v", ("a", "u")), etapa("z", ("v", "zz"))),
+            (
+                ("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                ("zz->z", "SKU-1", "pieza", 0, 0),
+            ),
+            (ConversionUnidad("SKU-1", "caja", "pieza", 2),),
+        )
+
+    red_integridad = red_con_cantidad(5)
+    if [
+        (o.granularidad, o.residuos, o.delta_agregado)
+        for o in red_integridad.obstrucciones_integridad
+    ] != [(2, (("v", 1),), -5)]:
+        print("AUTOTEST | fallo | 2x1 + 2x2 = 5 no se publico como obstruccion")
+        return 1
+    if red_integridad.conservado:
+        print("AUTOTEST | fallo | la obstruccion de integridad conservo")
+        return 1
+    # 4 · 10b: el mismo corte con 6 tiene 3 cajas enteras: cero falsos positivos.
+    red_entera = red_con_cantidad(6)
+    if red_entera.obstrucciones_integridad or not red_entera.conservado:
+        print("AUTOTEST | fallo | 2x1 + 2x2 = 6 se marco como obstruccion")
+        return 1
+
+    # 5 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = (
+        (red_intervalo, 0),
+        (red_no_acotada, 0),
+        (red_integridad, 1),
+        (red_entera, 0),
+    )
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo10-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 10 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -1467,7 +1685,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # deduccion) pasan por el mismo verificador emitido.
         if _auto_test_anillo9(segundo) != 0:
             return 1
-        print("AUTOTEST | 8 comprobaciones | conforme")
+        # 9 · los casos sinteticos del anillo 10 (intervalo, circulacion libre,
+        # integridad) pasan por el mismo verificador emitido.
+        if _auto_test_anillo10(segundo) != 0:
+            return 1
+        print("AUTOTEST | 9 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

@@ -74,6 +74,7 @@ import json as _json
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
+from math import gcd
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .ausencia import Testigo, VeredictoDeAusencia
@@ -1955,6 +1956,110 @@ class FlujoDeducido:
     cantidad: int
 
 
+@dataclass(frozen=True)
+class IntervaloFlujoCiego:
+    """Una arista ciega cuyo caudal esta acotado pero no determinado.
+
+    `minimo` y `maximo` son exactos: el simplex no redondea y se publican como
+    `"p/q"`. Solo se publica un intervalo cuando `minimo > 0` y
+    `0 < maximo - minimo < inf`: un intervalo `[0, b]` es solo el piso de
+    no-negatividad —el corte puede no transportar nada— y no aporta una cota
+    inferior que el auditor no tuviera ya. Un intervalo degenerado
+    (`minimo == maximo`) es un `flujo_deducido` del anillo 9 y un maximo
+    infinito es una `arista_no_acotada`.
+    """
+
+    vertices: Tuple[str, ...]
+    etiqueta: str
+    sku: str
+    unidad: str
+    minimo: Fraction
+    maximo: Fraction
+
+
+@dataclass(frozen=True)
+class AristaNoAcotada:
+    """Una arista ciega con `maximo = inf`: circulacion libre, no incertidumbre.
+
+    El sistema `M x = b`, `x >= 0` tiene una direccion no negativa en su nucleo
+    (`ker(M) ∩ Q>=0^k != {0}`): el corte puede transportar tanto como quiera sin
+    mover ningun borde medido. No es una fuga —no sobra ni falta masa— sino una
+    red que no fija el caudal; se publica separada de los intervalos acotados.
+    """
+
+    vertices: Tuple[str, ...]
+    etiqueta: str
+    sku: str
+    unidad: str
+    minimo: Fraction
+    motivo: str = "circulacion_libre"
+
+
+@dataclass(frozen=True)
+class ObstruccionDeIntegridad:
+    """Un corte racionalmente factible pero sin solucion entera.
+
+    La unidad terminal del SKU no es la unica: una conversion declarada fija
+    una granularidad `g` (por ejemplo, `1 caja = 12 pieza` da `g = 12`). Los
+    bordes ciegos se denominan en esa granularidad; si el balance medido de un
+    vertice no es multiplo de `g`, no hay numero entero de unidades mayores que
+    lo cierre. `residuos` publica `(vertice, resto mod g)` solo donde el resto
+    no es cero: una red entera no produce ninguno.
+    """
+
+    vertices: Tuple[str, ...]
+    sku: str
+    unidad: str
+    bordes: Tuple[str, ...]
+    granularidad: int
+    residuos: Tuple[Tuple[str, int], ...]
+    delta_agregado: int
+
+
+def _granularidad_de_conversiones(
+    conversiones: Sequence[ConversionUnidad],
+) -> Dict[str, int]:
+    """La unidad mayor de cada SKU como divisor exacto de la unidad terminal.
+
+    `1 caja = 12 pieza` fija `g = 12`: un borde ciego no puede entregar media
+    caja. Con una cadena `caja -> docena -> pieza` el divisor es el mcd de los
+    factores de todas las unidades no terminales (`gcd(144, 12) = 12`). Si un
+    SKU declara dos terminales incompatibles, no se afirma granularidad: `1`
+    evita una obstruccion falsa que la normalizacion ya habria rechazado.
+    """
+
+    if not conversiones:
+        return {}
+    grafos = _grafos_de_conversion(conversiones)
+    granularidades: Dict[str, int] = {}
+    for sku, grafo in grafos.items():
+        destinos = {destino for destino, _factor in grafo.values()}
+        terminales = sorted(destinos - set(grafo))
+        if len(terminales) != 1:
+            granularidades[sku] = 1
+            continue
+        terminal = terminales[0]
+        granularidad = 0
+        for origen in grafo:
+            actual = origen
+            factor = 1
+            vistas = set()
+            while actual in grafo:
+                if actual in vistas:  # pragma: no cover - ya validado
+                    break
+                vistas.add(actual)
+                actual, multiplicador = grafo[actual]
+                factor *= multiplicador
+            if actual == terminal and factor > 1:
+                granularidad = (
+                    factor
+                    if granularidad == 0
+                    else gcd(granularidad, factor)
+                )
+        granularidades[sku] = granularidad or 1
+    return granularidades
+
+
 def _entero_exacto(valor: Fraction) -> int:
     """Convierte una solucion racional exacta en entero, o levanta."""
 
@@ -1963,6 +2068,12 @@ def _entero_exacto(valor: Fraction) -> int:
             "la deduccion del corte no es entera", valor=str(valor)
         )
     return int(valor)
+
+
+def _texto_fraccion(valor: Optional[Fraction]) -> str:
+    """Serializa una cota exacta: `"p/q"` para racionales y `"inf"` sin techo."""
+
+    return "inf" if valor is None else str(valor)
 
 
 def _lp_max(
@@ -2142,12 +2253,45 @@ def _lp_rango(
     return "optimo", -negativo, maximo
 
 
+def _lp_rango_ext(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    columna: int,
+) -> Tuple[str, Optional[Fraction], Optional[Fraction]]:
+    """Rango exacto `[minimo, maximo]` con `maximo = None` cuando es `inf`.
+
+    A diferencia de `_lp_rango`, no pierde el minimo cuando la variable es
+    ilimitada por arriba: una arista ciega `[10, inf)` sigue teniendo un piso
+    exacto que el auditor puede afirmar. El piso es siempre finito porque
+    `x >= 0`; solo el techo puede faltar.
+    """
+
+    m = len(matriz[0]) if matriz else 0
+    estado, _valor, _solucion = _lp_max(matriz, terminos, [0] * m)
+    if estado != "optimo":
+        return estado, None, None
+    negativo_c = [-1 if indice == columna else 0 for indice in range(m)]
+    estado, negativo, _solucion = _lp_max(matriz, terminos, negativo_c)
+    if estado != "optimo" or negativo is None:
+        return estado, None, None
+    positivo_c = [1 if indice == columna else 0 for indice in range(m)]
+    estado, maximo, _solucion = _lp_max(matriz, terminos, positivo_c)
+    if estado == "ilimitado":
+        return "optimo", -negativo, None
+    if estado != "optimo":
+        return estado, None, None
+    return "optimo", -negativo, maximo
+
+
 def _analisis_cortes(
     etapas: Sequence[ReciboDag], flujo_tipado: Optional[FlujoTipado]
 ) -> Tuple[
     Tuple[CorteConFuga, ...],
     Tuple[ObstruccionDePositividad, ...],
     Tuple[FlujoDeducido, ...],
+    Tuple[IntervaloFlujoCiego, ...],
+    Tuple[AristaNoAcotada, ...],
+    Tuple[ObstruccionDeIntegridad, ...],
 ]:
     """Contrae los cortes ciegos y decide que se puede deducir de ellos.
 
@@ -2159,7 +2303,14 @@ def _analisis_cortes(
       `corte_con_fuga` cuando no es cero (9a);
     - si queda borde sin medir, se resuelve `M x = b`, `x >= 0` por vertice. Un
       sistema infactible es una `obstruccion_de_positividad`; una variable con
-      minimo igual a maximo es un `flujo_deducido` (9b).
+      minimo igual a maximo es un `flujo_deducido` (9b); una variable acotada
+      con piso positivo es un `intervalo_flujo_ciego` y una con techo infinito
+      es una `arista_no_acotada` (10a);
+    - si el SKU declara una conversion a una unidad mayor, los bordes ciegos se
+      denominan en esa unidad y aportan `g` por unidad al balance terminal. Un
+      termino que no es multiplo de `g` no puede cerrarse con unidades enteras:
+      `obstruccion_de_integridad` (10b/10c), aunque el sistema sea racionalmente
+      factible.
 
     Los vertices de una componente con solo aristas ciegas internas no se
     mezclan con las fugas nodales del anillo 8: esas ya las mide
@@ -2167,7 +2318,8 @@ def _analisis_cortes(
     """
 
     if flujo_tipado is None:
-        return (), (), ()
+        return (), (), (), (), (), ()
+    granularidades = _granularidad_de_conversiones(flujo_tipado.conversiones)
     aristas = _aristas_de_red(etapas)
     arista_por_etiqueta = {
         etiqueta: (origen, destino) for etiqueta, origen, destino in aristas
@@ -2214,6 +2366,9 @@ def _analisis_cortes(
     cortes: List[CorteConFuga] = []
     obstrucciones: List[ObstruccionDePositividad] = []
     deducidos: List[FlujoDeducido] = []
+    intervalos: List[IntervaloFlujoCiego] = []
+    no_acotadas: List[AristaNoAcotada] = []
+    integridad: List[ObstruccionDeIntegridad] = []
 
     for miembros in grupos.values():
         vertices = tuple(sorted(miembros))
@@ -2298,7 +2453,15 @@ def _analisis_cortes(
                         derecho -= partida.cantidad_declarada
                 terminos.append(derecho)
 
-            estado, _valor, _solucion = _lp_max(matriz, terminos, [0] * len(variables))
+            granularidad = granularidades.get(tipo[0], 1)
+            matriz_lp = (
+                matriz
+                if granularidad == 1
+                else [[coeficiente * granularidad for coeficiente in fila] for fila in matriz]
+            )
+            estado, _valor, _solucion = _lp_max(
+                matriz_lp, terminos, [0] * len(variables)
+            )
             if estado == "infactible":
                 obstrucciones.append(
                     ObstruccionDePositividad(
@@ -2312,24 +2475,66 @@ def _analisis_cortes(
                 continue
             if estado != "optimo":  # pragma: no cover - objetivo cero acotado
                 continue
-            for posicion, etiqueta in enumerate(variables):
-                estado_j, minimo, maximo = _lp_rango(
-                    matriz, terminos, posicion
-                )
-                if estado_j != "optimo" or minimo is None or maximo is None:
-                    continue
-                if minimo != maximo:
-                    continue
-                if etiqueta in etiquetas_medidas:
-                    continue
-                deducidos.append(
-                    FlujoDeducido(
-                        etiqueta=etiqueta,
+            residuos = tuple(
+                (vertice, terminos[posicion] % granularidad)
+                for posicion, vertice in enumerate(vertices)
+                if granularidad > 1 and terminos[posicion] % granularidad != 0
+            )
+            if residuos:
+                integridad.append(
+                    ObstruccionDeIntegridad(
+                        vertices=vertices,
                         sku=tipo[0],
                         unidad=tipo[1],
-                        cantidad=_entero_exacto(minimo),
+                        bordes=tuple(variables),
+                        granularidad=granularidad,
+                        residuos=residuos,
+                        delta_agregado=sum(terminos),
                     )
                 )
+            for posicion, etiqueta in enumerate(variables):
+                estado_j, minimo, maximo = _lp_rango_ext(
+                    matriz_lp, terminos, posicion
+                )
+                if estado_j != "optimo" or minimo is None:
+                    continue
+                if etiqueta in etiquetas_medidas:  # pragma: no cover - por construccion
+                    continue
+                minimo_terminal = minimo * granularidad
+                if maximo is None:
+                    no_acotadas.append(
+                        AristaNoAcotada(
+                            vertices=vertices,
+                            etiqueta=etiqueta,
+                            sku=tipo[0],
+                            unidad=tipo[1],
+                            minimo=minimo_terminal,
+                        )
+                    )
+                    continue
+                maximo_terminal = maximo * granularidad
+                if minimo_terminal == maximo_terminal:
+                    if minimo_terminal.denominator == 1:
+                        deducidos.append(
+                            FlujoDeducido(
+                                etiqueta=etiqueta,
+                                sku=tipo[0],
+                                unidad=tipo[1],
+                                cantidad=int(minimo_terminal),
+                            )
+                        )
+                    continue
+                if minimo_terminal > 0 and maximo_terminal > minimo_terminal:
+                    intervalos.append(
+                        IntervaloFlujoCiego(
+                            vertices=vertices,
+                            etiqueta=etiqueta,
+                            sku=tipo[0],
+                            unidad=tipo[1],
+                            minimo=minimo_terminal,
+                            maximo=maximo_terminal,
+                        )
+                    )
 
     cortes.sort(key=lambda corte: (corte.vertices, corte.sku, corte.unidad))
     obstrucciones.sort(
@@ -2342,7 +2547,27 @@ def _analisis_cortes(
     deducidos.sort(
         key=lambda deducido: (deducido.etiqueta, deducido.sku, deducido.unidad)
     )
-    return tuple(cortes), tuple(obstrucciones), tuple(deducidos)
+    intervalos.sort(
+        key=lambda intervalo: (intervalo.etiqueta, intervalo.sku, intervalo.unidad)
+    )
+    no_acotadas.sort(
+        key=lambda arista: (arista.etiqueta, arista.sku, arista.unidad)
+    )
+    integridad.sort(
+        key=lambda obstruccion: (
+            obstruccion.vertices,
+            obstruccion.sku,
+            obstruccion.unidad,
+        )
+    )
+    return (
+        tuple(cortes),
+        tuple(obstrucciones),
+        tuple(deducidos),
+        tuple(intervalos),
+        tuple(no_acotadas),
+        tuple(integridad),
+    )
 
 
 def _incidencia_con_deducciones(
@@ -2599,6 +2824,7 @@ class ReciboRed:
             and not self.nodos_con_fuga
             and not self.cortes_con_fuga
             and not self.obstrucciones_positividad
+            and not self.obstrucciones_integridad
         )
 
     @property
@@ -2625,9 +2851,7 @@ class ReciboRed:
         if self.flujo_tipado is None:
             return None
         bruta = _incidencia_de_red(self.etapas, self.flujo_tipado.etiquetas)
-        _cortes, _obstrucciones, deducidos = _analisis_cortes(
-            self.etapas, self.flujo_tipado
-        )
+        deducidos = _analisis_cortes(self.etapas, self.flujo_tipado)[2]
         return _incidencia_con_deducciones(bruta, deducidos)
 
     @property
@@ -2694,6 +2918,35 @@ class ReciboRed:
         return _analisis_cortes(self.etapas, self.flujo_tipado)[2]
 
     @property
+    def intervalos_flujo_ciego(self) -> Tuple[IntervaloFlujoCiego, ...]:
+        """Aristas ciegas con una banda exacta `[minimo, maximo]` (anillo 10a).
+
+        Solo aparecen las bandas con piso positivo y techo finito: son la
+        incertidumbre que el auditor no puede eliminar sin medir el borde. Un
+        piso cero es el simple hecho de que el borde puede no transportar nada.
+        """
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes(self.etapas, self.flujo_tipado)[3]
+
+    @property
+    def aristas_no_acotadas(self) -> Tuple[AristaNoAcotada, ...]:
+        """Aristas ciegas con `maximo = inf`: circulacion libre (anillo 10a)."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes(self.etapas, self.flujo_tipado)[4]
+
+    @property
+    def obstrucciones_integridad(self) -> Tuple[ObstruccionDeIntegridad, ...]:
+        """Cortes racionales sin solucion entera en la unidad mayor (10b/10c)."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes(self.etapas, self.flujo_tipado)[5]
+
+    @property
     def declarado(self) -> Optional[int]:
         return self.cantidad_declarada
 
@@ -2733,6 +2986,7 @@ class ReciboRed:
                 and not self.nodos_con_fuga
                 and not self.cortes_con_fuga
                 and not self.obstrucciones_positividad
+                and not self.obstrucciones_integridad
             )
         return self.flujo is not None and self.flujo.cierra
 
@@ -2761,6 +3015,8 @@ class ReciboRed:
         if self.nodos_con_fuga:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         if self.cortes_con_fuga or self.obstrucciones_positividad:
+            considerar(VeredictoDeComposicion.FRONTERA_ROTA)
+        if self.obstrucciones_integridad:
             considerar(VeredictoDeComposicion.FRONTERA_ROTA)
         return peor
 
@@ -2887,6 +3143,43 @@ class ReciboRed:
                         deducido.sku,
                         deducido.unidad,
                         deducido.cantidad,
+                    )
+                )
+            for intervalo in self.intervalos_flujo_ciego:
+                salida.append(
+                    "intervalo de flujo ciego | %s | %s | %s | [%s, %s]"
+                    % (
+                        intervalo.etiqueta,
+                        intervalo.sku,
+                        intervalo.unidad,
+                        _texto_fraccion(intervalo.minimo),
+                        _texto_fraccion(intervalo.maximo),
+                    )
+                )
+            for arista in self.aristas_no_acotadas:
+                salida.append(
+                    "arista no acotada | %s | %s | %s | minimo %s | maximo inf | %s"
+                    % (
+                        arista.etiqueta,
+                        arista.sku,
+                        arista.unidad,
+                        _texto_fraccion(arista.minimo),
+                        arista.motivo,
+                    )
+                )
+            for obstruccion in self.obstrucciones_integridad:
+                salida.append(
+                    "obstruccion de integridad | %s | %s | %s | granularidad %d | residuos %s | bordes %s"
+                    % (
+                        " ".join(obstruccion.vertices),
+                        obstruccion.sku,
+                        obstruccion.unidad,
+                        obstruccion.granularidad,
+                        " ".join(
+                            "%s:%d" % (vertice, resto)
+                            for vertice, resto in obstruccion.residuos
+                        ),
+                        " ".join(obstruccion.bordes),
                     )
                 )
         salida.append("-> %s" % self.veredicto.value)
@@ -3038,6 +3331,50 @@ class ReciboRed:
                         "cantidad": deducido.cantidad,
                     }
                     for deducido in deducidos
+                ]
+            intervalos = self.intervalos_flujo_ciego
+            if intervalos:
+                cuerpo["intervalos_flujo_ciego"] = [
+                    {
+                        "vertices": list(intervalo.vertices),
+                        "etiqueta": intervalo.etiqueta,
+                        "sku": intervalo.sku,
+                        "unidad": intervalo.unidad,
+                        "minimo": _texto_fraccion(intervalo.minimo),
+                        "maximo": _texto_fraccion(intervalo.maximo),
+                    }
+                    for intervalo in intervalos
+                ]
+            no_acotadas = self.aristas_no_acotadas
+            if no_acotadas:
+                cuerpo["aristas_no_acotadas"] = [
+                    {
+                        "vertices": list(arista.vertices),
+                        "etiqueta": arista.etiqueta,
+                        "sku": arista.sku,
+                        "unidad": arista.unidad,
+                        "minimo": _texto_fraccion(arista.minimo),
+                        "maximo": "inf",
+                        "motivo": arista.motivo,
+                    }
+                    for arista in no_acotadas
+                ]
+            integridad = self.obstrucciones_integridad
+            if integridad:
+                cuerpo["obstrucciones_integridad"] = [
+                    {
+                        "vertices": list(obstruccion.vertices),
+                        "sku": obstruccion.sku,
+                        "unidad": obstruccion.unidad,
+                        "bordes": list(obstruccion.bordes),
+                        "granularidad": obstruccion.granularidad,
+                        "residuos": [
+                            [vertice, resto]
+                            for vertice, resto in obstruccion.residuos
+                        ],
+                        "delta_agregado": obstruccion.delta_agregado,
+                    }
+                    for obstruccion in integridad
                 ]
         return cuerpo
 

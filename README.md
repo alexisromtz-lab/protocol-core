@@ -391,7 +391,7 @@ distingue `RC 0` (conserva), `RC 1` (válido y una fibra no cierra) y `RC 2`
 
 ```
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --salida-dir examples/dictamen-red-tipado-b2b   # el caudal por (sku, unidad), ∂₁ y procedencia
-python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 8 comprobaciones también sobre el caudal tipado
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 9 comprobaciones también sobre el caudal tipado
 ```
 
 **La conservación también es nodal.** El anillo 8 evalúa `(∂₁f)_v` en cada
@@ -429,6 +429,21 @@ rompiendo la frontera; la deducción solo retira incertidumbre.
 `grados_libertad_estructurales` guarda la nulidad original cuando la
 no-negatividad ya forzó columnas, y `grados_libertad_no_medidos` publica los
 grados efectivos que quedan.
+
+**El corte ciego también tiene rango.** El anillo 10 resuelve el mínimo y el
+máximo de cada arista ciega sobre el mismo simplex exacto. Una banda
+`[10, 15]` se publica en `intervalos_flujo_ciego`; un techo infinito
+—`ker(M) ∩ Q≥0^k ≠ {0}`— se publica en `aristas_no_acotadas` como
+`circulacion_libre`, porque no es una fuga sino un caudal que la red no fija.
+Un piso cero no se publica: es la no-negatividad, no una cota.
+
+**Entero no es solo racional.** Si el SKU declara `1 caja = 12 pieza`, los
+bordes ciegos se denominan en cajas y cada unidad aporta `12` al balance
+terminal. Un sistema racionalmente factible cuyo término no es múltiplo de la
+granularidad —`2x₁ + 2x₂ = 5`— se publica en `obstrucciones_integridad` y
+rompe la frontera; un múltiplo exacto no produce ningún falso positivo. La
+conversión también se aplica al borde medido de un corte: `10 cajas = 120
+piezas` contra `100` es una fuga de `20`.
 
 ### El tercer vértice: quién emitió estos bytes
 

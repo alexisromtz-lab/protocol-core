@@ -26,6 +26,7 @@ import json as _json
 import os as _os
 import sys as _sys
 from fractions import Fraction
+from math import gcd as _gcd
 from typing import Dict, List, Sequence, Tuple
 
 FORMATO_DAG = "recibo-dag/1"
@@ -952,11 +953,91 @@ def _lp_rango(
     return "optimo", -negativo, maximo
 
 
+def _lp_rango_ext(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    columna: int,
+) -> Tuple[str, object, object]:
+    """Rango exacto `[minimo, maximo]`, con `maximo = None` cuando es `inf`.
+
+    El piso de una variable `x >= 0` siempre es finito; solo el techo puede
+    faltar. Una arista `[10, inf)` conserva su minimo aunque no tenga cota
+    superior.
+    """
+
+    m = len(matriz[0]) if matriz else 0
+    estado, _valor, _solucion = _lp_max(matriz, terminos, [0] * m)
+    if estado != "optimo":
+        return estado, None, None
+    negativo_c = [-1 if indice == columna else 0 for indice in range(m)]
+    estado, negativo, _solucion = _lp_max(matriz, terminos, negativo_c)
+    if estado != "optimo" or negativo is None:
+        return estado, None, None
+    positivo_c = [1 if indice == columna else 0 for indice in range(m)]
+    estado, maximo, _solucion = _lp_max(matriz, terminos, positivo_c)
+    if estado == "ilimitado":
+        return "optimo", -negativo, None
+    if estado != "optimo":
+        return estado, None, None
+    return "optimo", -negativo, maximo
+
+
+def _texto_cota(valor: object) -> str:
+    """Serializa una cota exacta: `"p/q"` para racionales y `"inf"` sin techo."""
+
+    return "inf" if valor is None else str(valor)
+
+
+def _granularidad_de_red(
+    grafos: Dict[str, Dict[str, Tuple[str, int]]],
+) -> Dict[str, int]:
+    """La unidad mayor de cada SKU como divisor exacto de la terminal (anillo 10).
+
+    `1 caja = 12 pieza` fija `g = 12`; una cadena `caja -> docena -> pieza`
+    fija el mcd de los factores de sus unidades no terminales. Dos terminales
+    incompatibles no fijan granularidad: `1` evita una obstruccion falsa.
+    """
+
+    granularidades: Dict[str, int] = {}
+    for sku, grafo in grafos.items():
+        destinos = {destino for destino, _factor in grafo.values()}
+        terminales = sorted(destinos - set(grafo))
+        if len(terminales) != 1:
+            granularidades[sku] = 1
+            continue
+        terminal = terminales[0]
+        granularidad = 0
+        for origen in grafo:
+            actual = origen
+            factor = 1
+            vistas = set()
+            while actual in grafo:
+                if actual in vistas:
+                    break
+                vistas.add(actual)
+                actual, multiplicador = grafo[actual]
+                factor *= multiplicador
+            if actual == terminal and factor > 1:
+                granularidad = (
+                    factor if granularidad == 0 else _gcd(granularidad, factor)
+                )
+        granularidades[sku] = granularidad or 1
+    return granularidades
+
+
 def _analisis_cortes_red(
     indices: Dict[str, Dict[str, object]],
     partidas: Sequence[Dict[str, object]],
-) -> Tuple[List[Dict[str, object]], List[Dict[str, object]], List[Dict[str, object]]]:
-    """Recomputa cortes ciegos, obstrucciones y flujos forzados (anillo 9)."""
+    grafos: Dict[str, Dict[str, Tuple[str, int]]],
+) -> Tuple[
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+]:
+    """Recomputa cortes ciegos, obstrucciones y cotas (anillos 9 y 10)."""
 
     aristas = _aristas_de_red(indices)
     arista_por_etiqueta = {
@@ -1007,6 +1088,10 @@ def _analisis_cortes_red(
     cortes: List[Dict[str, object]] = []
     obstrucciones: List[Dict[str, object]] = []
     deducidos: List[Dict[str, object]] = []
+    intervalos: List[Dict[str, object]] = []
+    no_acotadas: List[Dict[str, object]] = []
+    integridad: List[Dict[str, object]] = []
+    granularidades = _granularidad_de_red(grafos)
 
     for miembros in grupos.values():
         vertices = tuple(sorted(miembros))
@@ -1087,8 +1172,17 @@ def _analisis_cortes_red(
                         derecho -= int(partida["cantidad_declarada"])
                 terminos.append(derecho)
 
+            granularidad = granularidades.get(sku, 1)
+            matriz_lp = (
+                matriz
+                if granularidad == 1
+                else [
+                    [coeficiente * granularidad for coeficiente in fila]
+                    for fila in matriz
+                ]
+            )
             estado, _valor, _solucion = _lp_max(
-                matriz, terminos, [0] * len(variables)
+                matriz_lp, terminos, [0] * len(variables)
             )
             if estado == "infactible":
                 obstrucciones.append(
@@ -1103,20 +1197,68 @@ def _analisis_cortes_red(
                 continue
             if estado != "optimo":
                 continue
-            for posicion, etiqueta in enumerate(variables):
-                estado_j, minimo, maximo = _lp_rango(matriz, terminos, posicion)
-                if estado_j != "optimo" or minimo is None or maximo is None:
-                    continue
-                if minimo != maximo or etiqueta in etiquetas_medidas:
-                    continue
-                deducidos.append(
+            residuos = [
+                (vertice, terminos[posicion] % granularidad)
+                for posicion, vertice in enumerate(vertices)
+                if granularidad > 1 and terminos[posicion] % granularidad != 0
+            ]
+            if residuos:
+                integridad.append(
                     {
-                        "etiqueta": etiqueta,
+                        "vertices": list(vertices),
                         "sku": sku,
                         "unidad": unidad,
-                        "cantidad": _entero_del_corte(minimo),
+                        "bordes": list(variables),
+                        "granularidad": granularidad,
+                        "residuos": [[vertice, resto] for vertice, resto in residuos],
+                        "delta_agregado": sum(terminos),
                     }
                 )
+            for posicion, etiqueta in enumerate(variables):
+                estado_j, minimo, maximo = _lp_rango_ext(
+                    matriz_lp, terminos, posicion
+                )
+                if estado_j != "optimo" or minimo is None:
+                    continue
+                if etiqueta in etiquetas_medidas:
+                    continue
+                minimo_terminal = minimo * granularidad
+                if maximo is None:
+                    no_acotadas.append(
+                        {
+                            "vertices": list(vertices),
+                            "etiqueta": etiqueta,
+                            "sku": sku,
+                            "unidad": unidad,
+                            "minimo": _texto_cota(minimo_terminal),
+                            "maximo": "inf",
+                            "motivo": "circulacion_libre",
+                        }
+                    )
+                    continue
+                maximo_terminal = maximo * granularidad
+                if minimo_terminal == maximo_terminal:
+                    if minimo_terminal.denominator == 1:
+                        deducidos.append(
+                            {
+                                "etiqueta": etiqueta,
+                                "sku": sku,
+                                "unidad": unidad,
+                                "cantidad": _entero_del_corte(minimo_terminal),
+                            }
+                        )
+                    continue
+                if minimo_terminal > 0 and maximo_terminal > minimo_terminal:
+                    intervalos.append(
+                        {
+                            "vertices": list(vertices),
+                            "etiqueta": etiqueta,
+                            "sku": sku,
+                            "unidad": unidad,
+                            "minimo": _texto_cota(minimo_terminal),
+                            "maximo": _texto_cota(maximo_terminal),
+                        }
+                    )
 
     cortes.sort(
         key=lambda corte: (
@@ -1139,7 +1281,35 @@ def _analisis_cortes_red(
             str(deducido["unidad"]),
         )
     )
-    return cortes, obstrucciones, deducidos
+    intervalos.sort(
+        key=lambda intervalo: (
+            str(intervalo["etiqueta"]),
+            str(intervalo["sku"]),
+            str(intervalo["unidad"]),
+        )
+    )
+    no_acotadas.sort(
+        key=lambda arista: (
+            str(arista["etiqueta"]),
+            str(arista["sku"]),
+            str(arista["unidad"]),
+        )
+    )
+    integridad.sort(
+        key=lambda obstruccion: (
+            tuple(obstruccion["vertices"]),
+            str(obstruccion["sku"]),
+            str(obstruccion["unidad"]),
+        )
+    )
+    return (
+        cortes,
+        obstrucciones,
+        deducidos,
+        intervalos,
+        no_acotadas,
+        integridad,
+    )
 
 
 def verificar_red(
@@ -1399,6 +1569,9 @@ def verificar_red(
     cortes: List[Dict[str, object]] = []
     obstrucciones: List[Dict[str, object]] = []
     deducidos: List[Dict[str, object]] = []
+    intervalos: List[Dict[str, object]] = []
+    no_acotadas: List[Dict[str, object]] = []
+    integridad: List[Dict[str, object]] = []
     tipado_cierra = flujo_tipado is None
     if flujo_tipado is not None:
         if not isinstance(flujo_tipado, dict):
@@ -1534,18 +1707,21 @@ def verificar_red(
                 raise ValueError("las fugas nodales no se siguen de las partidas")
         elif "nodos_con_fuga" in datos:
             raise ValueError("la red declara fugas nodales sin fuga medible")
-        cortes, obstrucciones, deducidos = _analisis_cortes_red(
-            indices, recomputadas
+        cortes, obstrucciones, deducidos, intervalos, no_acotadas, integridad = (
+            _analisis_cortes_red(indices, recomputadas, grafos)
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
             ("obstrucciones_positividad", obstrucciones),
             ("flujos_deducidos", deducidos),
+            ("intervalos_flujo_ciego", intervalos),
+            ("aristas_no_acotadas", no_acotadas),
+            ("obstrucciones_integridad", integridad),
         ):
             if recomputado:
                 if datos.get(clave) != recomputado:
                     raise ValueError(
-                        "los campos del anillo 9 no se siguen de las partidas: %s"
+                        "los campos del corte ciego no se siguen de las partidas: %s"
                         % clave
                     )
             elif clave in datos:
@@ -1562,6 +1738,9 @@ def verificar_red(
         or "cortes_con_fuga" in datos
         or "obstrucciones_positividad" in datos
         or "flujos_deducidos" in datos
+        or "intervalos_flujo_ciego" in datos
+        or "aristas_no_acotadas" in datos
+        or "obstrucciones_integridad" in datos
     ):
         raise ValueError("la red publica incidencia o cortes sin caudal tipado")
 
@@ -1574,6 +1753,7 @@ def verificar_red(
         and not fugas
         and not cortes
         and not obstrucciones
+        and not integridad
     )
     if datos.get("conservado") is not conservado:
         raise ValueError("la invariante de la red no se sigue de sus etapas")
@@ -1595,7 +1775,7 @@ def verificar_red(
         peor = "frontera_rota"
     if fugas and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
-    if (cortes or obstrucciones) and _posicion("frontera_rota") > _posicion(peor):
+    if (cortes or obstrucciones or integridad) and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if datos.get("veredicto") != peor:
         raise ValueError("el veredicto de la red no se sigue de sus etapas y su caudal")
@@ -1710,6 +1890,38 @@ def verificar_red(
                     deducido["sku"],
                     deducido["unidad"],
                     deducido["cantidad"],
+                )
+            )
+        for intervalo in datos.get("intervalos_flujo_ciego") or []:
+            lineas.append(
+                "intervalo de flujo ciego | %s | %s | %s | [%s, %s]"
+                % (
+                    intervalo["etiqueta"],
+                    intervalo["sku"],
+                    intervalo["unidad"],
+                    intervalo["minimo"],
+                    intervalo["maximo"],
+                )
+            )
+        for arista in datos.get("aristas_no_acotadas") or []:
+            lineas.append(
+                "arista no acotada | %s | %s | %s | minimo %s | maximo inf | %s"
+                % (
+                    arista["etiqueta"],
+                    arista["sku"],
+                    arista["unidad"],
+                    arista["minimo"],
+                    arista["motivo"],
+                )
+            )
+        for obstruccion in datos.get("obstrucciones_integridad") or []:
+            lineas.append(
+                "obstruccion de integridad | %s | %s | %s | granularidad %d"
+                % (
+                    " ".join(obstruccion["vertices"]),
+                    obstruccion["sku"],
+                    obstruccion["unidad"],
+                    obstruccion["granularidad"],
                 )
             )
         if "pivotes_para_cerrar" in incidencia:

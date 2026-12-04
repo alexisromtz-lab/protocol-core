@@ -4037,3 +4037,465 @@ class TestRedAnillo9(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-136j | red sin cortes ciegos | claves anillo 9 ausentes\n"
         )
+
+
+class TestRedAnillo10(_unittest.TestCase):
+    """P-137 — el corte ciego tiene rango: intervalo, rayo o entero imposible.
+
+    QUE MIDE. Que el simplex exacto del anillo 9 se extienda a **todas** las
+    aristas ciegas de una componente, no solo a las forzadas. Una arista cuyo
+    caudal queda en `[10, 15]` es incertidumbre acotada y se publica como
+    `intervalo_flujo_ciego`; una que puede crecer sin tocar el borde medido es
+    `arista_no_acotada` (circulacion libre); y una que solo admite una fraccion
+    de la unidad mayor declarada —`2x1 + 2x2 = 5`— es una
+    `obstruccion_de_integridad` aunque el sistema racional tenga solucion. La
+    incertidumbre no rompe la frontera; la obstruccion si.
+    """
+
+    _DIGESTO_ANILLO8 = (
+        "d194c70f89d4461d410d7da3eaf75ec373b9d3ae9da3c73a65a0eace5df510ab"
+    )
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        etapas,
+        partidas: Sequence[Tuple[str, str, str, int, int]],
+        conversiones: Sequence[ConversionUnidad] = (),
+    ) -> "ReciboRed":
+        return componer_red_dag(
+            etapas,
+            flujo_tipado=FlujoTipado(
+                tuple(PartidaTipada(*partida) for partida in partidas),
+                tuple(conversiones),
+            ),
+        )
+
+    def _intervalo(self):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("W", pagina, ("U", "M")),
+            self._etapa("V", pagina, ("W", "A")),
+            self._etapa("Z", pagina, ("V", "ZZ")),
+        )
+
+    def _obstruccion_de_dos(self, cantidad: int):
+        pagina = _pagina("a.tsv", "b.tsv")
+        return (
+            pagina,
+            self._etapa("V", pagina, ("A", "U")),
+            self._etapa("Z", pagina, ("V", "ZZ")),
+        ), (
+            ("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+            ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+        )
+
+    def test_p137a_una_arista_ciega_acotada_publica_su_banda_exacta(self) -> None:
+        pagina, w, v, z = self._intervalo()
+        # W y V son interiores y W->V no la mide nadie. El borde medido entra
+        # 10 por W y sale 15 por V: W->V tiene que transportar entre 10 y 15.
+        red = self._red(
+            (w, v, z),
+            (
+                ("M->W", "SKU-1", "pieza", 10, 10),
+                ("V->Z", "SKU-1", "pieza", 15, 15),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(len(red.intervalos_flujo_ciego), 1)
+        intervalo = red.intervalos_flujo_ciego[0]
+        self.assertEqual(intervalo.vertices, ("V", "W"))
+        self.assertEqual(intervalo.etiqueta, "W->V")
+        self.assertEqual((intervalo.sku, intervalo.unidad), ("SKU-1", "pieza"))
+        self.assertEqual(intervalo.minimo, 10)
+        self.assertEqual(intervalo.maximo, 15)
+        self.assertEqual(red.aristas_no_acotadas, ())
+        # La incertidumbre no es una fuga: el corte puede cerrar sin saber cuanto.
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["intervalos_flujo_ciego"],
+            [
+                {
+                    "vertices": ["V", "W"],
+                    "etiqueta": "W->V",
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "minimo": "10",
+                    "maximo": "15",
+                }
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-137a | arista ciega W->V | [10, 15] | intacta\n"
+        )
+
+    def test_p137b_dos_ramas_ciegas_paralelas_tienen_techo_infinito(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        # B recibe dos ramas ciegas del SKU-2. La salida B->D esta medida para
+        # el SKU-1: para el SKU-2 no acota nada, asi que cada rama puede crecer
+        # sin mover un solo borde medido de su fibra.
+        b = self._etapa("B", pagina, ("A", "U", "M"))
+        d = self._etapa("D", pagina, ("B", "F"))
+        red = self._red(
+            (b, d),
+            (
+                ("M->B", "SKU-2", "pieza", 10, 10),
+                ("B->D", "SKU-1", "pieza", 40, 40),
+                ("F->D", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(
+            [
+                (arista.etiqueta, arista.sku, arista.minimo, arista.motivo)
+                for arista in red.aristas_no_acotadas
+            ],
+            [
+                ("A->B", "SKU-2", 0, "circulacion_libre"),
+                ("U->B", "SKU-2", 0, "circulacion_libre"),
+            ],
+        )
+        self.assertEqual(red.intervalos_flujo_ciego, ())
+        datos = a_dict_red(red)
+        self.assertEqual(
+            [arista["maximo"] for arista in datos["aristas_no_acotadas"]],
+            ["inf", "inf"],
+        )
+        self.assertEqual(
+            [arista["motivo"] for arista in datos["aristas_no_acotadas"]],
+            ["circulacion_libre", "circulacion_libre"],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-137b | paralelas A->B y U->B | maximo inf | 2 aristas\n"
+        )
+
+    def test_p137c_dos_por_uno_mas_dos_por_dos_igual_a_cinco_no_tiene_entero(
+        self,
+    ) -> None:
+        (_, v, z), partidas = self._obstruccion_de_dos(5)
+        red = self._red(
+            (v, z),
+            partidas,
+            (ConversionUnidad("SKU-1", "caja", "pieza", 2),),
+        )
+        # 2 x1 + 2 x2 = 5 es racionalmente factible (2.5 + 0) pero ningun
+        # numero entero de cajas lo cierra: el residuo -5 no es multiplo de 2.
+        self.assertEqual(red.obstrucciones_positividad, ())
+        self.assertEqual(len(red.obstrucciones_integridad), 1)
+        obstruccion = red.obstrucciones_integridad[0]
+        self.assertEqual(obstruccion.vertices, ("V",))
+        self.assertEqual(obstruccion.bordes, ("A->V", "U->V"))
+        self.assertEqual(obstruccion.granularidad, 2)
+        self.assertEqual(obstruccion.residuos, (("V", 1),))
+        self.assertEqual(obstruccion.delta_agregado, -5)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["obstrucciones_integridad"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "granularidad": 2,
+                    "residuos": [["V", 1]],
+                    "delta_agregado": -5,
+                }
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-137c | 2x1 + 2x2 = 5 | residuo 1 mod 2 | frontera rota\n"
+        )
+
+    def test_p137d_dos_por_uno_mas_dos_por_dos_igual_a_seis_si_tiene_entero(
+        self,
+    ) -> None:
+        (_, v, z), partidas = self._obstruccion_de_dos(6)
+        red = self._red(
+            (v, z),
+            partidas,
+            (ConversionUnidad("SKU-1", "caja", "pieza", 2),),
+        )
+        # 2 x1 + 2 x2 = 6 se cierra con 3 cajas: cero falsos positivos.
+        self.assertEqual(red.obstrucciones_integridad, ())
+        self.assertTrue(red.conservado)
+        self.assertTrue(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        datos = a_dict_red(red)
+        self.assertNotIn("obstrucciones_integridad", datos)
+        _sys.stderr.write(
+            "MEDICION | P-137d | 2x1 + 2x2 = 6 | residuo 0 mod 2 | intacta\n"
+        )
+
+    def test_p137e_el_almacen_ciego_proyecta_cajas_a_piezas_y_delata_el_residuo(
+        self,
+    ) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        # (1) Borde completamente medido: entran 10 cajas = 120 piezas y salen
+        # 100. El corte {V,W} no se promedia: fuga de 20 piezas.
+        v = self._etapa("V", pagina, ("A", "M"))
+        w = self._etapa("W", pagina, ("V", "B"))
+        z = self._etapa("Z", pagina, ("W", "ZZ"))
+        fuga = self._red(
+            (v, w, z),
+            (
+                ("A->V", "SKU-1", "caja", 10, 10),
+                ("M->V", "SKU-1", "pieza", 0, 0),
+                ("B->W", "SKU-1", "pieza", 0, 0),
+                ("W->Z", "SKU-1", "pieza", 100, 100),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            (ConversionUnidad("SKU-1", "caja", "pieza", 12),),
+        )
+        self.assertEqual(len(fuga.cortes_con_fuga), 1)
+        corte = fuga.cortes_con_fuga[0]
+        self.assertEqual(corte.vertices, ("V", "W"))
+        self.assertEqual((corte.unidad, corte.residual), ("pieza", 20))
+        self.assertFalse(fuga.conservado)
+        self.assertIs(fuga.veredicto, _V.FRONTERA_ROTA)
+
+        # (2) Borde ciego: la unica arista sin medir tendria que llevar 100/12
+        # cajas. Hay solucion racional, no entera: obstruccion de integridad.
+        v = self._etapa("V", pagina, ("A", "M"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        ciego = self._red(
+            (v, z),
+            (
+                ("M->V", "SKU-1", "pieza", 0, 0),
+                ("V->Z", "SKU-1", "pieza", 100, 100),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            (ConversionUnidad("SKU-1", "caja", "pieza", 12),),
+        )
+        self.assertEqual(len(ciego.obstrucciones_integridad), 1)
+        obstruccion = ciego.obstrucciones_integridad[0]
+        self.assertEqual(obstruccion.bordes, ("A->V",))
+        self.assertEqual(obstruccion.granularidad, 12)
+        self.assertEqual(obstruccion.residuos, (("V", 8),))
+        self.assertEqual(obstruccion.delta_agregado, -100)
+        self.assertFalse(ciego.cierra_flujo)
+        self.assertIs(ciego.veredicto, _V.FRONTERA_ROTA)
+        _sys.stderr.write(
+            "MEDICION | P-137e | 1 caja = 12 pieza | fuga 20 y residuo 8 | rota\n"
+        )
+
+    def test_p137f_los_recibos_de_los_anillos_8_y_9_conservan_su_cuerpo(
+        self,
+    ) -> None:
+        ruta = _os.path.join(
+            _RAIZ, "examples", "dictamen-red-tipado-b2b", "recibo.json"
+        )
+        with _io.open(ruta, encoding="utf-8") as flujo:
+            datos = _json.load(flujo)
+        self.assertEqual(datos["digest_red"], self._DIGESTO_ANILLO8)
+        for clave in (
+            "intervalos_flujo_ciego",
+            "aristas_no_acotadas",
+            "obstrucciones_integridad",
+        ):
+            self.assertNotIn(clave, datos)
+        red = desde_dict_red(datos)
+        self.assertEqual(red.digest(), self._DIGESTO_ANILLO8)
+        self.assertEqual(red.intervalos_flujo_ciego, ())
+        self.assertEqual(red.aristas_no_acotadas, ())
+        self.assertEqual(red.obstrucciones_integridad, ())
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = componer_dag(
+            (
+                _salto("A", "B", pagina),
+                _salto("A", "B", pagina, veredicto=_V.REUBICADA),
+            ),
+            "B",
+            pagina.filas,
+        )
+        d = self._etapa("D", pagina, ("B", "F"))
+        anillo9 = self._red(
+            (b, d),
+            (
+                ("B->D", "SKU-1", "pieza", 0, 0),
+                ("F->D", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(
+            [(deducido.etiqueta, deducido.cantidad) for deducido in anillo9.flujos_deducidos],
+            [("A->B#1", 0), ("A->B#2", 0)],
+        )
+        cuerpo = a_dict_red(anillo9)
+        for clave in (
+            "intervalos_flujo_ciego",
+            "aristas_no_acotadas",
+            "obstrucciones_integridad",
+        ):
+            self.assertNotIn(clave, cuerpo)
+        vuelta = desde_dict_red(_json.loads(_json.dumps(cuerpo)))
+        self.assertEqual(vuelta.digest(), anillo9.digest())
+        _sys.stderr.write(
+            "MEDICION | P-137f | anillos 8 y 9 | digest d194c70f | claves ausentes\n"
+        )
+
+    def test_p137g_toda_cota_o_obstruccion_manipulada_levanta(self) -> None:
+        pagina, w, v, z = self._intervalo()
+        intervalo = a_dict_red(
+            self._red(
+                (w, v, z),
+                (
+                    ("M->W", "SKU-1", "pieza", 10, 10),
+                    ("V->Z", "SKU-1", "pieza", 15, 15),
+                    ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+            )
+        )
+        for campo, valor in (
+            ("minimo", "9"),
+            ("maximo", "16"),
+            ("vertices", ["W"]),
+            ("etiqueta", "X->V"),
+        ):
+            alterado = _json.loads(_json.dumps(intervalo))
+            alterado["intervalos_flujo_ciego"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+
+        pagina = _pagina("a.tsv", "b.tsv")
+        b = self._etapa("B", pagina, ("A", "U", "M"))
+        d = self._etapa("D", pagina, ("B", "F"))
+        no_acotada = a_dict_red(
+            self._red(
+                (b, d),
+                (
+                    ("M->B", "SKU-2", "pieza", 10, 10),
+                    ("B->D", "SKU-1", "pieza", 40, 40),
+                    ("F->D", "SKU-1", "pieza", 0, 0),
+                ),
+            )
+        )
+        for campo, valor in (
+            ("minimo", "1"),
+            ("maximo", "12"),
+            ("motivo", "cota"),
+            ("etiqueta", "X->B"),
+        ):
+            alterado = _json.loads(_json.dumps(no_acotada))
+            alterado["aristas_no_acotadas"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+
+        (_, v, z), partidas = self._obstruccion_de_dos(5)
+        integridad = a_dict_red(
+            self._red(
+                (v, z),
+                partidas,
+                (ConversionUnidad("SKU-1", "caja", "pieza", 2),),
+            )
+        )
+        for campo, valor in (
+            ("granularidad", 3),
+            ("residuos", [["V", 0]]),
+            ("delta_agregado", -4),
+            ("bordes", ["A->V"]),
+        ):
+            alterado = _json.loads(_json.dumps(integridad))
+            alterado["obstrucciones_integridad"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-137g | cotas y obstrucciones manipuladas | 12 levantadas\n"
+        )
+
+    def test_p137h_una_caja_doce_piezas_divisible_se_deduce_en_piezas(
+        self,
+    ) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "M"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        red = self._red(
+            (v, z),
+            (
+                ("M->V", "SKU-1", "pieza", 0, 0),
+                ("V->Z", "SKU-1", "pieza", 120, 120),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            (ConversionUnidad("SKU-1", "caja", "pieza", 12),),
+        )
+        # 12 cajas enteras son 120 piezas: la deduccion se publica en la unidad
+        # terminal, no en la mayor, y no hay obstruccion.
+        self.assertEqual(red.obstrucciones_integridad, ())
+        self.assertEqual(
+            [(deducido.etiqueta, deducido.unidad, deducido.cantidad) for deducido in red.flujos_deducidos],
+            [("A->V", "pieza", 120)],
+        )
+        self.assertEqual(red.intervalos_flujo_ciego, ())
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        _sys.stderr.write(
+            "MEDICION | P-137h | 1 caja = 12 pieza | deduce 120 pieza | intacta\n"
+        )
+
+    def test_p137i_el_orden_de_las_etapas_no_cambia_intervalos_ni_obstrucciones(
+        self,
+    ) -> None:
+        pagina, w, v, z = self._intervalo()
+        partidas = (
+            ("M->W", "SKU-1", "pieza", 10, 10),
+            ("V->Z", "SKU-1", "pieza", 15, 15),
+            ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+        )
+        directa = self._red((w, v, z), partidas)
+        inversa = self._red((z, v, w), partidas)
+        self.assertEqual(inversa.digest(), directa.digest())
+        self.assertEqual(
+            inversa.intervalos_flujo_ciego, directa.intervalos_flujo_ciego
+        )
+        self.assertEqual(a_dict_red(inversa), a_dict_red(directa))
+
+        (_, v2, z2), partidas2 = self._obstruccion_de_dos(5)
+        regla = (ConversionUnidad("SKU-1", "caja", "pieza", 2),)
+        directa = self._red((v2, z2), partidas2, regla)
+        inversa = self._red((z2, v2), partidas2, regla)
+        self.assertEqual(inversa.digest(), directa.digest())
+        self.assertEqual(
+            inversa.obstrucciones_integridad, directa.obstrucciones_integridad
+        )
+        _sys.stderr.write(
+            "MEDICION | P-137i | orden de etapas | 2 ordenes | 1 digest\n"
+        )
+
+    def test_p137j_un_piso_cero_no_se_publica_como_intervalo(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        # Dos ramas ciegas entran a B y una salida medida de 30 las acota en
+        # [0, 30] cada una. El piso cero es la no-negatividad, no una cota: no
+        # se publica intervalo y el recibo conserva las claves del anillo 9.
+        b = self._etapa("B", pagina, ("A", "C"))
+        d = self._etapa("D", pagina, ("B", "E"))
+        red = self._red(
+            (b, d),
+            (
+                ("B->D", "SKU-1", "pieza", 30, 30),
+                ("E->D", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(red.intervalos_flujo_ciego, ())
+        self.assertEqual(red.aristas_no_acotadas, ())
+        self.assertEqual(red.flujos_deducidos, ())
+        datos = a_dict_red(red)
+        for clave in (
+            "intervalos_flujo_ciego",
+            "aristas_no_acotadas",
+            "obstrucciones_integridad",
+        ):
+            self.assertNotIn(clave, datos)
+        self.assertTrue(red.conservado)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        _sys.stderr.write(
+            "MEDICION | P-137j | piso cero [0, 30] | sin intervalo | intacta\n"
+        )

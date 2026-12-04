@@ -833,6 +833,54 @@ obstrucción o una deducción movida a mano no pasan la puerta de atrás
 factibilidad, los flujos forzados y los grados efectivos desde las partidas,
 sin importar `protocol`.
 
+### El rango del corte ciego: banda, rayo o entero imposible
+
+El anillo 9 publica solo lo forzado. El anillo 10 publica el **rango** de cada
+arista ciega, para no confundir «no lo sé» con «no lo miro».
+
+**10a — la banda es exacta.** Para cada fibra y cada variable `x_e ≥ 0` del
+corte se resuelve el máximo y el mínimo con el mismo simplex de `Fraction`.
+Si `0 < min < max < ∞`, la arista se publica en `intervalos_flujo_ciego` con
+`minimo` y `maximo` como `"p/q"`; el auditor puede afirmar una banda sin
+inventar un promedio (P-137a). Un piso cero es solo la no-negatividad —el
+corte puede no transportar nada— y no se publica (P-137j). Si `max = ∞`, el
+sistema tiene una dirección no negativa en su núcleo
+(`ker(M) ∩ Q≥0^k ≠ {0}`): la arista se publica en `aristas_no_acotadas` con
+`maximo = "inf"` y `motivo = "circulacion_libre"`. No es una fuga: la red
+conserva, pero no fija el caudal (P-137b). Distinguir el rayo de la banda es
+la diferencia entre «puede ser 10 o 15» y «puede ser cualquier cosa».
+
+**10b — factible en Q no es factible en Z.** Las partidas ya están
+normalizadas a la unidad terminal antes del análisis, y la incidencia es
+totalmente unimodular: en unidades terminales la factibilidad racional ya
+implica la entera. El hueco aparece al **denominar los bordes ciegos en la
+unidad mayor**: si `1 caja = 12 pieza`, cada unidad de la variable aporta `12`
+al balance terminal. Se calcula la granularidad `g` por SKU —el `gcd` de los
+factores no terminales de su cadena de conversiones— y se resuelve el sistema
+escalado. Si el sistema es racionalmente factible pero algún término `b_v` no
+es múltiplo de `g`, no hay un número entero de cajas que lo cierre: se publica
+`obstrucciones_integridad` con `granularidad`, `residuos` y
+`delta_agregado`, y la frontera cae a `frontera_rota` (P-137c). El mismo
+sistema con un múltiplo de `g` no produce ninguna obstrucción: cero falsos
+positivos (P-137d). `2x₁ + 2x₂ = 5` es el caso mínimo, con `g = 2`.
+
+**10c — la conversión también delata la fuga.** Cuando el borde de `U` está
+completamente medido pero mezcla unidades del mismo SKU, el balance se
+proyecta a la terminal antes de restar: `10 cajas = 120 piezas` contra `100`
+piezas es un residual de `20`, no de `-90` (P-137e). Un borde ciego que
+tendría que llevar `100/12` cajas es una obstrucción de integridad
+(`residuos = (("V", 8),)`), no una fracción aceptable (P-137e). Sin regla
+declarada, dos unidades siguen siendo `ContratoViolado` (anillo 8).
+
+**La forma vieja no se rompe.** `intervalos_flujo_ciego`,
+`aristas_no_acotadas` y `obstrucciones_integridad` solo se publican cuando
+existen; una red sin cortes ciegos no añade ninguna clave. El recibo tipado
+del anillo 8 conserva su digest `d194c70f…` y una deducción del anillo 9
+sigue siendo la misma (P-137f). Una cota, un rayo o una obstrucción movidos a
+mano no pasan la puerta de atrás (P-137g). El orden de las etapas no cambia
+ni el digest ni las bandas (P-137i). El verificador autónomo rehace el rango,
+la granularidad y los residuos desde las partidas, sin importar `protocol`.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1060,3 +1108,13 @@ sin importar `protocol`.
 | toda fuga, obstrucción o deducción manipulada levanta | P-136h |
 | el orden de las etapas no cambia el corte | P-136i |
 | sin cortes ciegos las claves del anillo 9 no aparecen | P-136j |
+| la arista ciega acotada publica su banda exacta | P-137a |
+| dos ramas ciegas paralelas tienen techo infinito | P-137b |
+| `2x1 + 2x2 = 5` no tiene entero y rompe la frontera | P-137c |
+| `2x1 + 2x2 = 6` no produce falso positivo | P-137d |
+| `1 caja = 12 pieza` delata la fuga y el residuo | P-137e |
+| los recibos de los anillos 8 y 9 conservan su cuerpo | P-137f |
+| toda cota u obstrucción manipulada levanta | P-137g |
+| una caja de doce piezas se deduce en piezas | P-137h |
+| el orden de las etapas no cambia intervalos ni obstrucciones | P-137i |
+| un piso cero no se publica como intervalo | P-137j |
