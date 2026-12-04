@@ -64,8 +64,10 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_EXTERNO,
     FORMATO_RED,
     RANGO,
+    CapacidadDeArista,
     CaudalDeRama,
     ConversionUnidad,
+    EmpaqueDeArista,
     EstadoDeFrontera,
     FlujoDeRed,
     FlujoTipado,
@@ -4498,4 +4500,421 @@ class TestRedAnillo10(_unittest.TestCase):
         self.assertIs(red.veredicto, _V.INTACTA)
         _sys.stderr.write(
             "MEDICION | P-137j | piso cero [0, 30] | sin intervalo | intacta\n"
+        )
+
+
+class TestRedAnillo11(_unittest.TestCase):
+    """P-138 — el empaque heterogeneo y el techo tambien tienen certificado.
+
+    QUE MIDE. Que el corte ciego no se cierre con «hay solucion racional»: con
+    empaques distintos por arista, `12 x1 + 10 x2 = 14` es divisible por el gcd
+    (2) y aun asi no tiene combinacion entera no negativa, mientras que `= 22`
+    si (`12 + 10`). Publica `frobenius_no_representable` y no degrada el caso
+    representable. Que un techo por arista convierta un rayo infinito en banda
+    finita y que un corte que no cabe publique `obstrucciones_capacidad` con su
+    `exceso` entero. Y que la infactibilidad viaje con un testigo de Farkas
+    entero: `y^T M + beta^T >= 0` y `y^T b + beta^T u < 0`, comprobado por
+    multiplicacion entera, sin LP y sin importar `protocol`.
+    """
+
+    _DIGESTO_ANILLO8 = (
+        "d194c70f89d4461d410d7da3eaf75ec373b9d3ae9da3c73a65a0eace5df510ab"
+    )
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        etapas,
+        partidas: Sequence[Tuple[str, str, str, int, int]],
+        empaques: Sequence[EmpaqueDeArista] = (),
+        capacidades: Sequence[CapacidadDeArista] = (),
+    ) -> "ReciboRed":
+        return componer_red_dag(
+            etapas,
+            flujo_tipado=FlujoTipado(
+                tuple(PartidaTipada(*partida) for partida in partidas),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+            ),
+        )
+
+    def _empaques(self) -> Tuple[EmpaqueDeArista, ...]:
+        return (
+            EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+            EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+        )
+
+    def _frobenius(self, cantidad: int, capacidades=()) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return self._red(
+            (v, z),
+            (
+                ("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            self._empaques(),
+            capacidades,
+        )
+
+    def test_p138a_doce_por_uno_mas_diez_por_dos_igual_a_catorce_no_se_representa(
+        self,
+    ) -> None:
+        red = self._frobenius(14)
+        # gcd(12, 10) = 2 divide a 14: el residuo clasico no lo ve. El
+        # semigrupo {12a + 10b} empieza en 22, asi que 14 no tiene entero.
+        self.assertEqual(red.obstrucciones_positividad, ())
+        self.assertEqual(len(red.obstrucciones_integridad), 1)
+        obstruccion = red.obstrucciones_integridad[0]
+        self.assertEqual(obstruccion.motivo, "frobenius_no_representable")
+        self.assertEqual(obstruccion.vertices, ("V",))
+        self.assertEqual(obstruccion.bordes, ("A->V", "U->V"))
+        self.assertEqual(obstruccion.granularidad, 2)
+        self.assertEqual(obstruccion.objetivo, 14)
+        self.assertEqual(obstruccion.residuos, ())
+        self.assertEqual(obstruccion.empaques, (("A->V", 12), ("U->V", 10)))
+        self.assertEqual(obstruccion.delta_agregado, -14)
+        self.assertFalse(red.conservado)
+        self.assertFalse(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["obstrucciones_integridad"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "granularidad": 2,
+                    "residuos": [],
+                    "delta_agregado": -14,
+                    "motivo": "frobenius_no_representable",
+                    "objetivo": 14,
+                    "empaques": [["A->V", 12], ["U->V", 10]],
+                }
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-138a | 12x1 + 10x2 = 14 | gcd 2, objetivo 14 | rota\n"
+        )
+
+    def test_p138b_doce_por_uno_mas_diez_por_dos_igual_a_veintidos_si_se_representa(
+        self,
+    ) -> None:
+        red = self._frobenius(22)
+        # 22 = 12 + 10: el mismo corte con objetivo representable no se marca.
+        self.assertEqual(red.obstrucciones_integridad, ())
+        self.assertTrue(red.conservado)
+        self.assertTrue(red.cierra_flujo)
+        self.assertIs(red.veredicto, _V.INTACTA)
+        datos = a_dict_red(red)
+        self.assertNotIn("obstrucciones_integridad", datos)
+        _sys.stderr.write(
+            "MEDICION | P-138b | 12 + 10 = 22 | sin Frobenius | intacta\n"
+        )
+
+    def test_p138c_un_techo_por_arista_publica_capacidad_y_exceso(
+        self,
+    ) -> None:
+        red = self._frobenius(
+            30,
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 1),
+            ),
+        )
+        # 12 x1 + 10 x2 = 30 pide mas de una caja por arista; el maximo con
+        # techo es 22 y sobran 8 piezas, que cuestan una caja extra.
+        self.assertEqual(len(red.obstrucciones_capacidad), 1)
+        obstruccion = red.obstrucciones_capacidad[0]
+        self.assertEqual(obstruccion.vertices, ("V",))
+        self.assertEqual(obstruccion.bordes, ("A->V", "U->V"))
+        self.assertEqual(obstruccion.capacidad_total, 2)
+        self.assertEqual(obstruccion.exceso, 1)
+        self.assertFalse(red.conservado)
+        self.assertIs(red.veredicto, _V.FRONTERA_ROTA)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["obstrucciones_capacidad"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "capacidad_total": 2,
+                    "exceso": 1,
+                }
+            ],
+        )
+        vuelta = desde_dict_red(_json.loads(_json.dumps(datos)))
+        self.assertEqual(vuelta.digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-138c | techos 1 y 1, objetivo 30 | exceso 1 | rota\n"
+        )
+
+    def test_p138d_el_testigo_de_capacidad_cierra_por_multiplicacion_entera(
+        self,
+    ) -> None:
+        red = self._frobenius(
+            30,
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 1),
+            ),
+        )
+        self.assertEqual(len(red.testigos_farkas), 1)
+        testigo = red.testigos_farkas[0]
+        self.assertEqual(testigo.motivo, "capacidad")
+        self.assertEqual(testigo.y, (1,))
+        self.assertEqual(testigo.beta, (12, 10))
+        # La matriz en unidades de paquete es [-12, -10] y el derecho -30.
+        matriz = [[-12, -10]]
+        terminos = [-30]
+        bordes = [1, 1]
+        for columna in range(2):
+            izquierda = sum(
+                testigo.y[fila] * matriz[fila][columna]
+                for fila in range(len(matriz))
+            ) + testigo.beta[columna]
+            self.assertGreaterEqual(izquierda, 0)
+        derecha = sum(
+            testigo.y[fila] * terminos[fila] for fila in range(len(terminos))
+        ) + sum(
+            testigo.beta[columna] * bordes[columna] for columna in range(len(bordes))
+        )
+        self.assertLess(derecha, 0)
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["testigos_farkas"],
+            [
+                {
+                    "vertices": ["V"],
+                    "sku": "SKU-1",
+                    "unidad": "pieza",
+                    "bordes": ["A->V", "U->V"],
+                    "y": [1],
+                    "motivo": "capacidad",
+                    "beta": [12, 10],
+                }
+            ],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-138d | testigo y=1, beta=12,10 | yM+beta>=0, yb+bu<0\n"
+        )
+
+    def test_p138e_la_infactibilidad_de_positividad_tambien_trae_su_testigo(
+        self,
+    ) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        # V recibe 5 medidos y no declara salida; las dos entradas ciegas
+        # tendrian que aportar -5, imposible con x >= 0 y coeficientes -1.
+        v = self._etapa("V", pagina, ("A", "U", "M"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        red = self._red(
+            (v, z),
+            (
+                ("M->V", "SKU-1", "pieza", 5, 5),
+                ("V->Z", "SKU-1", "pieza", 0, 0),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+        )
+        self.assertEqual(len(red.obstrucciones_positividad), 1)
+        self.assertEqual(len(red.testigos_farkas), 1)
+        testigo = red.testigos_farkas[0]
+        self.assertEqual(testigo.motivo, "positividad")
+        self.assertEqual(testigo.y, (-1,))
+        self.assertEqual(testigo.beta, ())
+        self.assertEqual(testigo.bordes, ("A->V", "U->V"))
+        # y = -1: y M = (1, 1) >= 0 y y b = -5 < 0.
+        self.assertEqual([testigo.y[0] * coeficiente for coeficiente in (-1, -1)], [1, 1])
+        self.assertLess(testigo.y[0] * 5, 0)
+        self.assertNotIn("beta", a_dict_red(red)["testigos_farkas"][0])
+        _sys.stderr.write(
+            "MEDICION | P-138e | positividad y=-1 | sin beta | frontera rota\n"
+        )
+
+    def test_p138f_los_recibos_anteriores_conservan_cuerpo_y_digesto(self) -> None:
+        ruta = _os.path.join(
+            _RAIZ, "examples", "dictamen-red-tipado-b2b", "recibo.json"
+        )
+        with _io.open(ruta, encoding="utf-8") as flujo:
+            datos = _json.load(flujo)
+        self.assertEqual(datos["digest_red"], self._DIGESTO_ANILLO8)
+        for clave in (
+            "obstrucciones_capacidad",
+            "testigos_farkas",
+        ):
+            self.assertNotIn(clave, datos)
+        for clave in ("empaques", "capacidades"):
+            self.assertNotIn(clave, datos["flujo_tipado"])
+        red = desde_dict_red(datos)
+        self.assertEqual(red.digest(), self._DIGESTO_ANILLO8)
+        self.assertEqual(red.flujo_tipado.empaques, ())
+        self.assertEqual(red.flujo_tipado.capacidades, ())
+        self.assertEqual(red.obstrucciones_capacidad, ())
+        self.assertEqual(red.testigos_farkas, ())
+        _sys.stderr.write(
+            "MEDICION | P-138f | recibo anillo 8 | d194c70f | claves ausentes\n"
+        )
+
+    def test_p138g_toda_obstruccion_o_testigo_manipulado_levanta(self) -> None:
+        frobenius = a_dict_red(self._frobenius(14))
+        for campo, valor in (
+            ("motivo", "residuo"),
+            ("objetivo", 12),
+            ("granularidad", 1),
+            ("empaques", [["A->V", 11], ["U->V", 10]]),
+        ):
+            alterado = _json.loads(_json.dumps(frobenius))
+            alterado["obstrucciones_integridad"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+
+        capacidad = a_dict_red(
+            self._frobenius(
+                30,
+                (
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 1),
+                ),
+            )
+        )
+        for seccion, campo, valor in (
+            ("obstrucciones_capacidad", "exceso", 2),
+            ("obstrucciones_capacidad", "capacidad_total", 3),
+            ("obstrucciones_capacidad", "bordes", ["A->V"]),
+            ("testigos_farkas", "y", [2]),
+            ("testigos_farkas", "beta", [1, 1]),
+            ("testigos_farkas", "motivo", "positividad"),
+        ):
+            alterado = _json.loads(_json.dumps(capacidad))
+            alterado[seccion][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+
+        for seccion, campo, valor in (
+            ("empaques", "factor_entero", 11),
+            ("capacidades", "capacidad_maxima", 2),
+        ):
+            alterado = _json.loads(_json.dumps(capacidad))
+            alterado["flujo_tipado"][seccion][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-138g | Frobenius, capacidad y testigos | 12 levantadas\n"
+        )
+
+    def test_p138h_el_techo_convierte_el_rayo_en_banda_o_delata_el_corte(
+        self,
+    ) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        w = self._etapa("W", pagina, ("U", "M"))
+        v = self._etapa("V", pagina, ("W", "A"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        partidas = (
+            ("M->W", "SKU-1", "pieza", 10, 10),
+            ("V->Z", "SKU-1", "pieza", 15, 15),
+            ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+        )
+        sin_techo = self._red((w, v, z), partidas)
+        self.assertEqual(
+            [
+                (intervalo.etiqueta, intervalo.minimo, intervalo.maximo)
+                for intervalo in sin_techo.intervalos_flujo_ciego
+            ],
+            [("W->V", 10, 15)],
+        )
+        con_techo = self._red(
+            (w, v, z),
+            partidas,
+            (),
+            (CapacidadDeArista("W->V", "SKU-1", "pieza", 12),),
+        )
+        bandas = {
+            intervalo.etiqueta: (intervalo.minimo, intervalo.maximo)
+            for intervalo in con_techo.intervalos_flujo_ciego
+        }
+        self.assertEqual(bandas["W->V"], (10, 12))
+        self.assertEqual(con_techo.aristas_no_acotadas, ())
+        self.assertTrue(con_techo.conservado)
+        self.assertIs(con_techo.veredicto, _V.INTACTA)
+
+        techo_corto = self._red(
+            (w, v, z),
+            partidas,
+            (),
+            (CapacidadDeArista("W->V", "SKU-1", "pieza", 9),),
+        )
+        self.assertEqual(techo_corto.intervalos_flujo_ciego, ())
+        self.assertEqual(len(techo_corto.obstrucciones_capacidad), 1)
+        self.assertFalse(techo_corto.conservado)
+        self.assertIs(techo_corto.veredicto, _V.FRONTERA_ROTA)
+        _sys.stderr.write(
+            "MEDICION | P-138h | cap 12 -> [10, 12], cap 9 -> obstruye | rota\n"
+        )
+
+    def test_p138i_el_orden_de_etapas_y_empaques_no_cambia_el_digesto(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        partidas = (
+            ("V->Z", "SKU-1", "pieza", 30, 30),
+            ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+        )
+        capacidades = (
+            CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+            CapacidadDeArista("U->V", "SKU-1", "pieza", 1),
+        )
+        directa = self._red((v, z), partidas, self._empaques(), capacidades)
+        inversa = self._red(
+            (z, v), partidas, tuple(reversed(self._empaques())), tuple(reversed(capacidades))
+        )
+        self.assertEqual(inversa.digest(), directa.digest())
+        self.assertEqual(a_dict_red(inversa), a_dict_red(directa))
+        self.assertEqual(
+            inversa.testigos_farkas, directa.testigos_farkas
+        )
+        _sys.stderr.write(
+            "MEDICION | P-138i | 2 ordenes de etapas y empaques | 1 digest\n"
+        )
+
+    def test_p138j_el_exceso_de_capacidad_es_un_techo_exacto_no_un_piso(
+        self,
+    ) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        # 4 x1 + 6 x2 = 13 con una caja por arista: ampliar los techos cuesta
+        # 1/2 en total; el exceso publicado es su techo entero, 1, no 0.
+        red = self._red(
+            (v, z),
+            (
+                ("V->Z", "SKU-1", "pieza", 13, 13),
+                ("ZZ->Z", "SKU-1", "pieza", 0, 0),
+            ),
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 4),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 6),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 1),
+            ),
+        )
+        self.assertEqual(len(red.obstrucciones_capacidad), 1)
+        exceso = red.obstrucciones_capacidad[0].exceso
+        self.assertIsInstance(exceso, int)
+        self.assertEqual(exceso, 1)
+        self.assertEqual(red.obstrucciones_capacidad[0].capacidad_total, 2)
+        self.assertFalse(red.conservado)
+        _sys.stderr.write(
+            "MEDICION | P-138j | 4x1 + 6x2 = 13, techos 1 | exceso 1 exacto\n"
         )

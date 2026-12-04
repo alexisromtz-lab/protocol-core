@@ -63,8 +63,10 @@ if os.path.join(RAIZ, "src") not in sys.path:
 from protocol.ausencia import pagina_desde_manifiesto  # noqa: E402
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
+    CapacidadDeArista,
     CaudalDeRama,
     ConversionUnidad,
+    EmpaqueDeArista,
     FlujoDeRed,
     FlujoTipado,
     PartidaTipada,
@@ -1153,7 +1155,7 @@ def _bytes(directorio: str, nombre: str) -> bytes:
 
 
 def auto_test(caso: Dict[str, object]) -> int:
-    """Cinco comprobaciones para el DAG; nueve para la red, sin red ni relojes."""
+    """Cinco comprobaciones para el DAG; diez para la red, sin red ni relojes."""
 
     if _es_red(caso):
         return _auto_test_red(caso)
@@ -1632,6 +1634,132 @@ def _auto_test_anillo10(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo11(directorio: str) -> int:
+    """Ejercita empaques heterogeneos, techos y testigos de Farkas (anillo 11).
+
+    Tres redes sinteticas sobre el mismo corte ciego: `12 x1 + 10 x2 = 14` no
+    tiene combinacion entera no negativa (Frobenius), `= 22` si (`12 + 10`), y
+    `= 30` con una caja por arista excede el techo y publica su certificado
+    entero. La primera y la tercera devuelven RC 1; la segunda RC 0.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    v = etapa("v", ("a", "u"))
+    z = etapa("z", ("v", "zz"))
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+    )
+
+    def red_de(cantidad: int, capacidades=()) -> ReciboRed:
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                empaques,
+                tuple(capacidades),
+            ),
+        )
+
+    # 1 · 11a: 12 x1 + 10 x2 = 14 es factible en racionales (gcd 2 divide),
+    # pero 14 < 22 y no es combinacion entera: obstruccion de Frobenius.
+    red_frobenius = red_de(14)
+    if [
+        (o.motivo, o.granularidad, o.objetivo, o.empaques, o.vertices)
+        for o in red_frobenius.obstrucciones_integridad
+    ] != [
+        (
+            "frobenius_no_representable",
+            2,
+            14,
+            (("a->v", 12), ("u->v", 10)),
+            ("v",),
+        )
+    ]:
+        print("AUTOTEST | fallo | 12x1 + 10x2 = 14 no se publico como Frobenius")
+        return 1
+    if red_frobenius.conservado:
+        print("AUTOTEST | fallo | la obstruccion de Frobenius conservo")
+        return 1
+
+    # 2 · 11a: 22 = 12 + 10 si se representa: cero falsos positivos.
+    red_representable = red_de(22)
+    if red_representable.obstrucciones_integridad or not red_representable.conservado:
+        print("AUTOTEST | fallo | 12 + 10 = 22 se marco como obstruccion")
+        return 1
+
+    # 3 · 11b y 11c: con una caja por arista, 12 x1 + 10 x2 = 30 no cabe en
+    # los techos (maximo 22) y el certificado entero de Farkas lo demuestra.
+    red_capacidad = red_de(
+        30,
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 1),
+        ),
+    )
+    if [
+        (o.vertices, o.bordes, o.capacidad_total, o.exceso)
+        for o in red_capacidad.obstrucciones_capacidad
+    ] != [(("v",), ("a->v", "u->v"), 2, 1)]:
+        print("AUTOTEST | fallo | el corte 12x1 + 10x2 = 30 no publico su exceso")
+        return 1
+    if [
+        (t.motivo, t.y, t.beta) for t in red_capacidad.testigos_farkas
+    ] != [("capacidad", (1,), (12, 10))]:
+        print("AUTOTEST | fallo | el testigo de Farkas de capacidad no cerro")
+        return 1
+    if red_capacidad.conservado:
+        print("AUTOTEST | fallo | la obstruccion de capacidad conservo")
+        return 1
+
+    # 4 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = (
+        (red_frobenius, 1),
+        (red_representable, 0),
+        (red_capacidad, 1),
+    )
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo11-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 11 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -1689,7 +1817,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # integridad) pasan por el mismo verificador emitido.
         if _auto_test_anillo10(segundo) != 0:
             return 1
-        print("AUTOTEST | 9 comprobaciones | conforme")
+        # 10 · los casos sinteticos del anillo 11 (empaques heterogeneos,
+        # techos y testigos de Farkas) pasan por el mismo verificador emitido.
+        if _auto_test_anillo11(segundo) != 0:
+            return 1
+        print("AUTOTEST | 10 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

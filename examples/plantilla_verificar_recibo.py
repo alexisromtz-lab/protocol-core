@@ -806,14 +806,14 @@ def _lp_max(
         if len(fila) != m:
             raise ValueError("la matriz del corte no es rectangular")
         for valor in fila:
-            if isinstance(valor, bool) or not isinstance(valor, int):
-                raise ValueError("la matriz del corte no es entera")
+            if isinstance(valor, bool) or not isinstance(valor, (int, Fraction)):
+                raise ValueError("la matriz del corte no es exacta")
     for valor in terminos:
-        if isinstance(valor, bool) or not isinstance(valor, int):
-            raise ValueError("el termino del corte no es entero")
+        if isinstance(valor, bool) or not isinstance(valor, (int, Fraction)):
+            raise ValueError("el termino del corte no es exacto")
     for valor in objetivo:
-        if isinstance(valor, bool) or not isinstance(valor, int):
-            raise ValueError("el objetivo del corte no es entero")
+        if isinstance(valor, bool) or not isinstance(valor, (int, Fraction)):
+            raise ValueError("el objetivo del corte no es exacto")
     if m == 0:
         if any(Fraction(termino) != 0 for termino in terminos):
             return "infactible", None, None
@@ -929,6 +929,56 @@ def _lp_max(
     return "optimo", valor, tuple(solucion)
 
 
+def _lp_max_con_cotas(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    objetivo: Sequence[int],
+    cotas: Sequence[object],
+) -> Tuple[str, object, object]:
+    """`_lp_max` con techos exactos `x_j <= cotas[j]` (anillo 11b).
+
+    Cada cota se introduce como una ecuacion `x_j + s_j = cota_j` con holgura
+    no negativa. Una cota incompatible se detecta como `infactible`; ninguna
+    cota se redondea.
+    """
+
+    n = len(matriz)
+    m = len(objetivo)
+    if len(terminos) != n:
+        raise ValueError("el corte no tiene un termino por ecuacion")
+    if len(cotas) != m:
+        raise ValueError("el corte no tiene una cota por variable")
+    for fila in matriz:
+        if len(fila) != m:
+            raise ValueError("la matriz del corte no es rectangular")
+    acotadas = [indice for indice, cota in enumerate(cotas) if cota is not None]
+    if not acotadas:
+        return _lp_max(matriz, terminos, objetivo)
+    extra = len(acotadas)
+    filas: List[List[object]] = [
+        [Fraction(valor) for valor in fila] + [Fraction(0)] * extra
+        for fila in matriz
+    ]
+    derechos: List[object] = [Fraction(valor) for valor in terminos]
+    for posicion, columna in enumerate(acotadas):
+        cota = cotas[columna]
+        if isinstance(cota, bool) or not isinstance(cota, (int, Fraction)):
+            raise ValueError("la cota del corte no es exacta")
+        if Fraction(cota) < 0:
+            raise ValueError("la cota del corte es negativa")
+        fila = [Fraction(0)] * (m + extra)
+        fila[columna] = Fraction(1)
+        fila[m + posicion] = Fraction(1)
+        filas.append(fila)
+        derechos.append(Fraction(cota))
+    estado, valor, solucion = _lp_max(
+        filas, derechos, [Fraction(valor) for valor in objetivo] + [Fraction(0)] * extra
+    )
+    if estado != "optimo" or solucion is None:
+        return estado, valor, None
+    return "optimo", valor, solucion[:m]
+
+
 def _lp_rango(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -957,24 +1007,32 @@ def _lp_rango_ext(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
     columna: int,
+    cotas: Sequence[object] = (),
 ) -> Tuple[str, object, object]:
     """Rango exacto `[minimo, maximo]`, con `maximo = None` cuando es `inf`.
 
     El piso de una variable `x >= 0` siempre es finito; solo el techo puede
     faltar. Una arista `[10, inf)` conserva su minimo aunque no tenga cota
-    superior.
+    superior. Con `cotas`, un techo declarado convierte el rayo en banda finita
+    o vuelve el corte `infactible` (anillo 11b).
     """
 
     m = len(matriz[0]) if matriz else 0
-    estado, _valor, _solucion = _lp_max(matriz, terminos, [0] * m)
+    if not cotas:
+        cotas = [None] * m
+
+    def resolver(objetivo: Sequence[int]):
+        return _lp_max_con_cotas(matriz, terminos, objetivo, cotas)
+
+    estado, _valor, _solucion = resolver([0] * m)
     if estado != "optimo":
         return estado, None, None
     negativo_c = [-1 if indice == columna else 0 for indice in range(m)]
-    estado, negativo, _solucion = _lp_max(matriz, terminos, negativo_c)
+    estado, negativo, _solucion = resolver(negativo_c)
     if estado != "optimo" or negativo is None:
         return estado, None, None
     positivo_c = [1 if indice == columna else 0 for indice in range(m)]
-    estado, maximo, _solucion = _lp_max(matriz, terminos, positivo_c)
+    estado, maximo, _solucion = resolver(positivo_c)
     if estado == "ilimitado":
         return "optimo", -negativo, None
     if estado != "optimo":
@@ -1025,10 +1083,192 @@ def _granularidad_de_red(
     return granularidades
 
 
+def _mcm(valores: Sequence[int]) -> int:
+    """Minimo comun multiplo exacto de enteros positivos."""
+
+    resultado = 1
+    for valor in valores:
+        resultado = resultado * valor // _gcd(resultado, valor)
+    return resultado
+
+
+def _semigrupo_contiene(generadores: Sequence[int], objetivo: int) -> bool:
+    """¿Es `objetivo` una combinacion no negativa entera de `generadores`?
+
+    Semigrupo numerico por caminos minimos entre residuos modulo el menor
+    generador. Los generadores deben ser positivos; cero es la combinacion
+    vacia y un objetivo negativo no se representa.
+    """
+
+    if objetivo < 0:
+        return False
+    limpios = sorted({int(generador) for generador in generadores if generador > 0})
+    if not limpios:
+        return objetivo == 0
+    if objetivo == 0:
+        return True
+    modulo = limpios[0]
+    if modulo == 1:
+        return True
+    infinito = objetivo + 1
+    distancia = [infinito] * modulo
+    distancia[0] = 0
+    cambio = True
+    while cambio:
+        cambio = False
+        for residuo in range(modulo):
+            base = distancia[residuo]
+            if base >= infinito:
+                continue
+            for generador in limpios[1:]:
+                siguiente = (residuo + generador) % modulo
+                candidato = base + generador
+                if candidato < distancia[siguiente]:
+                    distancia[siguiente] = candidato
+                    cambio = True
+    return distancia[objetivo % modulo] <= objetivo
+
+
+def _farkas(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    cotas: Sequence[object],
+) -> object:
+    """Certificado entero de infactibilidad, escalado por el mcm (anillo 11c).
+
+    Busca `y` libre y `beta >= 0` (solo para variables acotadas) con
+    `y^T M + beta^T >= 0` y `y^T b + beta^T u = -1`, y multiplica por el mcm
+    de los denominadores. Devuelve `(y, beta)` o `None`.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if len(terminos) != filas:
+        return None
+    if len(cotas) != columnas:
+        return None
+    acotadas = {
+        indice: posicion
+        for posicion, indice in enumerate(
+            indice for indice, cota in enumerate(cotas) if cota is not None
+        )
+    }
+    total_y = filas
+    total_beta = len(acotadas)
+    total_variables = 2 * total_y + total_beta + columnas
+    matriz_lp: List[List[int]] = []
+    derechos: List[int] = []
+    for columna in range(columnas):
+        fila = [0] * total_variables
+        for indice in range(total_y):
+            coeficiente = int(matriz[indice][columna])
+            fila[indice] = coeficiente
+            fila[total_y + indice] = -coeficiente
+        if columna in acotadas:
+            fila[2 * total_y + acotadas[columna]] = 1
+        fila[2 * total_y + total_beta + columna] = -1
+        matriz_lp.append(fila)
+        derechos.append(0)
+    normalizacion = [0] * total_variables
+    for indice in range(total_y):
+        valor = int(terminos[indice])
+        normalizacion[indice] = valor
+        normalizacion[total_y + indice] = -valor
+    for columna, posicion in acotadas.items():
+        cota = cotas[columna]
+        if cota is None:
+            return None
+        normalizacion[2 * total_y + posicion] = int(cota)
+    matriz_lp.append(normalizacion)
+    derechos.append(-1)
+    estado, _valor, solucion = _lp_max(
+        matriz_lp, derechos, [0] * total_variables
+    )
+    if estado != "optimo" or solucion is None:
+        return None
+    y = tuple(
+        solucion[indice] - solucion[total_y + indice] for indice in range(total_y)
+    )
+    beta = [Fraction(0)] * columnas
+    for columna, posicion in acotadas.items():
+        beta[columna] = solucion[2 * total_y + posicion]
+    denominadores = [valor.denominator for valor in y + tuple(beta) if valor]
+    escala = _mcm(denominadores) if denominadores else 1
+    y_entero = tuple(int(valor * escala) for valor in y)
+    beta_entero = tuple(int(valor * escala) for valor in beta)
+    if not _testigo_cierra(matriz, terminos, cotas, y_entero, beta_entero):
+        return None
+    return y_entero, beta_entero
+
+
+def _testigo_cierra(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    cotas: Sequence[object],
+    y: Sequence[int],
+    beta: Sequence[int],
+) -> bool:
+    """Comprueba un testigo de Farkas con multiplicacion entera, sin LP."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if len(y) != filas or len(beta) != columnas:
+        return False
+    for columna in range(columnas):
+        izquierda = sum(
+            int(y[indice]) * int(matriz[indice][columna])
+            for indice in range(filas)
+        ) + (int(beta[columna]) if columna < len(beta) else 0)
+        if izquierda < 0:
+            return False
+    derecha = sum(int(y[indice]) * int(terminos[indice]) for indice in range(filas))
+    for columna in range(columnas):
+        if columna < len(beta) and cotas[columna] is not None:
+            derecha += int(beta[columna]) * int(cotas[columna])
+    return derecha < 0
+
+
+def _exceso_de_capacidad(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    cotas: Sequence[object],
+) -> object:
+    """Ampliacion total minima de los techos que devuelve factibilidad."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    acotadas = [indice for indice, cota in enumerate(cotas) if cota is not None]
+    if not acotadas:
+        return Fraction(0)
+    total = columnas + 2 * len(acotadas)
+    nuevas_filas: List[List[int]] = []
+    derechos: List[int] = []
+    for indice in range(filas):
+        fila = [int(valor) for valor in matriz[indice]] + [0] * (2 * len(acotadas))
+        nuevas_filas.append(fila)
+        derechos.append(int(terminos[indice]))
+    for posicion, columna in enumerate(acotadas):
+        fila = [0] * total
+        fila[columna] = 1
+        fila[columnas + posicion] = -1
+        fila[columnas + len(acotadas) + posicion] = 1
+        nuevas_filas.append(fila)
+        derechos.append(int(cotas[columna]))
+    objetivo = [0] * total
+    for posicion in range(len(acotadas)):
+        objetivo[columnas + posicion] = -1
+    estado, valor, _solucion = _lp_max(nuevas_filas, derechos, objetivo)
+    if estado != "optimo" or valor is None:
+        return None
+    return -valor
+
+
 def _analisis_cortes_red(
     indices: Dict[str, Dict[str, object]],
     partidas: Sequence[Dict[str, object]],
     grafos: Dict[str, Dict[str, Tuple[str, int]]],
+    empaques: Dict[Tuple[str, str, str], int],
+    capacidades: Dict[Tuple[str, str, str], int],
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -1036,8 +1276,10 @@ def _analisis_cortes_red(
     List[Dict[str, object]],
     List[Dict[str, object]],
     List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
 ]:
-    """Recomputa cortes ciegos, obstrucciones y cotas (anillos 9 y 10)."""
+    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9, 10 y 11)."""
 
     aristas = _aristas_de_red(indices)
     arista_por_etiqueta = {
@@ -1091,6 +1333,8 @@ def _analisis_cortes_red(
     intervalos: List[Dict[str, object]] = []
     no_acotadas: List[Dict[str, object]] = []
     integridad: List[Dict[str, object]] = []
+    capacidad: List[Dict[str, object]] = []
+    testigos: List[Dict[str, object]] = []
     granularidades = _granularidad_de_red(grafos)
 
     for miembros in grupos.values():
@@ -1173,18 +1417,28 @@ def _analisis_cortes_red(
                 terminos.append(derecho)
 
             granularidad = granularidades.get(sku, 1)
-            matriz_lp = (
-                matriz
-                if granularidad == 1
-                else [
-                    [coeficiente * granularidad for coeficiente in fila]
-                    for fila in matriz
+            factores = [
+                empaques.get((etiqueta, sku, unidad), granularidad)
+                for etiqueta in variables
+            ]
+            matriz_lp = [
+                [
+                    coeficiente * factor
+                    for coeficiente, factor in zip(fila, factores)
                 ]
-            )
-            estado, _valor, _solucion = _lp_max(
+                for fila in matriz
+            ]
+            cotas: List[object] = [
+                Fraction(capacidades[(etiqueta, sku, unidad)])
+                if (etiqueta, sku, unidad) in capacidades
+                else None
+                for etiqueta in variables
+            ]
+            sin_cotas: List[object] = [None] * len(variables)
+            estado_libre, _valor, _solucion = _lp_max(
                 matriz_lp, terminos, [0] * len(variables)
             )
-            if estado == "infactible":
+            if estado_libre == "infactible":
                 obstrucciones.append(
                     {
                         "vertices": list(vertices),
@@ -1194,14 +1448,94 @@ def _analisis_cortes_red(
                         "delta_agregado": sum(terminos),
                     }
                 )
+                testigo = _farkas(matriz_lp, terminos, sin_cotas)
+                if testigo is not None:
+                    testigos.append(
+                        {
+                            "vertices": list(vertices),
+                            "sku": sku,
+                            "unidad": unidad,
+                            "bordes": list(variables),
+                            "y": list(testigo[0]),
+                            "motivo": "positividad",
+                        }
+                    )
+                continue
+            if estado_libre != "optimo":
+                continue
+            estado, _valor, _solucion = _lp_max_con_cotas(
+                matriz_lp, terminos, [0] * len(variables), cotas
+            )
+            if estado == "infactible":
+                exceso = _exceso_de_capacidad(matriz_lp, terminos, cotas)
+                exceso_entero = 0
+                if exceso is not None:
+                    exceso_entero = -(-exceso.numerator // exceso.denominator)
+                capacidad_total = sum(
+                    int(cota) for cota in cotas if cota is not None
+                )
+                capacidad.append(
+                    {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "capacidad_total": capacidad_total,
+                        "exceso": exceso_entero,
+                    }
+                )
+                testigo = _farkas(matriz_lp, terminos, cotas)
+                if testigo is not None:
+                    entrada: Dict[str, object] = {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "y": list(testigo[0]),
+                        "motivo": "capacidad",
+                    }
+                    if any(testigo[1]):
+                        entrada["beta"] = list(testigo[1])
+                    testigos.append(entrada)
                 continue
             if estado != "optimo":
                 continue
-            residuos = [
-                (vertice, terminos[posicion] % granularidad)
-                for posicion, vertice in enumerate(vertices)
-                if granularidad > 1 and terminos[posicion] % granularidad != 0
-            ]
+            residuos: List[Tuple[str, int]] = []
+            frobenius: List[Tuple[str, int, Tuple[Tuple[str, int], ...], int]] = []
+            for posicion, vertice in enumerate(vertices):
+                activos = [
+                    (variables[indice], factores[indice], matriz[posicion][indice])
+                    for indice in range(len(variables))
+                    if matriz[posicion][indice] != 0
+                ]
+                generadores = [factor for _etiqueta, factor, _coef in activos]
+                divisor = 0
+                for factor in generadores:
+                    divisor = _gcd(divisor, factor)
+                if divisor > 0 and terminos[posicion] % divisor != 0:
+                    residuos.append((vertice, terminos[posicion] % divisor))
+                    continue
+                if not activos:
+                    continue
+                signos = {
+                    1 if coeficiente > 0 else -1
+                    for _etiqueta, _factor, coeficiente in activos
+                }
+                if len(signos) != 1:
+                    continue
+                objetivo = abs(terminos[posicion])
+                if not _semigrupo_contiene(generadores, objetivo):
+                    frobenius.append(
+                        (
+                            vertice,
+                            objetivo,
+                            tuple(
+                                (etiqueta, factor)
+                                for etiqueta, factor, _coef in sorted(activos)
+                            ),
+                            divisor,
+                        )
+                    )
             if residuos:
                 integridad.append(
                     {
@@ -1214,15 +1548,34 @@ def _analisis_cortes_red(
                         "delta_agregado": sum(terminos),
                     }
                 )
+            for vertice, objetivo, empaques_fila, divisor in frobenius:
+                integridad.append(
+                    {
+                        "vertices": [vertice],
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "granularidad": divisor or 1,
+                        "residuos": [],
+                        "delta_agregado": terminos[vertices.index(vertice)],
+                        "motivo": "frobenius_no_representable",
+                        "objetivo": objetivo,
+                        "empaques": [
+                            [etiqueta, factor]
+                            for etiqueta, factor in empaques_fila
+                        ],
+                    }
+                )
             for posicion, etiqueta in enumerate(variables):
                 estado_j, minimo, maximo = _lp_rango_ext(
-                    matriz_lp, terminos, posicion
+                    matriz_lp, terminos, posicion, cotas
                 )
                 if estado_j != "optimo" or minimo is None:
                     continue
                 if etiqueta in etiquetas_medidas:
                     continue
-                minimo_terminal = minimo * granularidad
+                factor = factores[posicion]
+                minimo_terminal = minimo * factor
                 if maximo is None:
                     no_acotadas.append(
                         {
@@ -1236,7 +1589,7 @@ def _analisis_cortes_red(
                         }
                     )
                     continue
-                maximo_terminal = maximo * granularidad
+                maximo_terminal = maximo * factor
                 if minimo_terminal == maximo_terminal:
                     if minimo_terminal.denominator == 1:
                         deducidos.append(
@@ -1300,6 +1653,23 @@ def _analisis_cortes_red(
             tuple(obstruccion["vertices"]),
             str(obstruccion["sku"]),
             str(obstruccion["unidad"]),
+            str(obstruccion.get("motivo", "")),
+            int(obstruccion.get("objetivo", 0)),
+        )
+    )
+    capacidad.sort(
+        key=lambda obstruccion: (
+            tuple(obstruccion["vertices"]),
+            str(obstruccion["sku"]),
+            str(obstruccion["unidad"]),
+        )
+    )
+    testigos.sort(
+        key=lambda testigo: (
+            tuple(testigo["vertices"]),
+            str(testigo["sku"]),
+            str(testigo["unidad"]),
+            str(testigo["motivo"]),
         )
     )
     return (
@@ -1309,6 +1679,8 @@ def _analisis_cortes_red(
         intervalos,
         no_acotadas,
         integridad,
+        capacidad,
+        testigos,
     )
 
 
@@ -1572,6 +1944,8 @@ def verificar_red(
     intervalos: List[Dict[str, object]] = []
     no_acotadas: List[Dict[str, object]] = []
     integridad: List[Dict[str, object]] = []
+    capacidad: List[Dict[str, object]] = []
+    testigos: List[Dict[str, object]] = []
     tipado_cierra = flujo_tipado is None
     if flujo_tipado is not None:
         if not isinstance(flujo_tipado, dict):
@@ -1584,6 +1958,8 @@ def verificar_red(
             "partidas",
             "por_tipo",
             "conversiones",
+            "empaques",
+            "capacidades",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -1701,14 +2077,103 @@ def verificar_red(
             raise ValueError("las partidas tipadas no son las declaradas")
         if flujo_tipado.get("por_tipo") != por_tipo:
             raise ValueError("las fibras (sku, unidad) no se siguen de las partidas")
+
+        # Anillo 11: empaques heterogeneos y techos por arista. Son metadatos
+        # declarados (no se derivan de las etapas) pero deben ser canonicos,
+        # enteros positivos y nombrar bordes de la red.
+        empaques_declarados = flujo_tipado.get("empaques", [])
+        if not isinstance(empaques_declarados, list):
+            raise ValueError("los empaques del caudal no son una lista")
+        if "empaques" in flujo_tipado and not empaques_declarados:
+            raise ValueError("el caudal tipado publica una tabla de empaques vacia")
+        empaques_map: Dict[Tuple[str, str, str], int] = {}
+        orden_empaques = []
+        for empaque in empaques_declarados:
+            if not isinstance(empaque, dict) or set(empaque) != {
+                "etiqueta",
+                "sku",
+                "unidad",
+                "factor_entero",
+            }:
+                raise ValueError("el empaque de arista no declara solo sus campos")
+            etiqueta = empaque["etiqueta"]
+            sku = empaque["sku"]
+            unidad = empaque["unidad"]
+            for valor, nombre in ((etiqueta, "borde"), (sku, "sku"), (unidad, "unidad")):
+                if not isinstance(valor, str) or not valor.strip():
+                    raise ValueError("el empaque no nombra su %s" % nombre)
+            if etiqueta != etiqueta.strip() or sku != sku.strip() or unidad != unidad.strip():
+                raise ValueError("el empaque no esta canonizado")
+            if unidad != unidad.lower():
+                raise ValueError("la unidad del empaque no esta en minusculas")
+            factor = empaque["factor_entero"]
+            if isinstance(factor, bool) or not isinstance(factor, int) or factor <= 0:
+                raise ValueError("el factor del empaque no es un entero positivo")
+            if etiqueta not in etiquetas_red:
+                raise ValueError("el empaque nombra un borde que la red no tiene")
+            clave = (etiqueta, sku, unidad)
+            if clave in empaques_map:
+                raise ValueError("el caudal tipado declara dos empaques para un borde")
+            empaques_map[clave] = factor
+            orden_empaques.append((etiqueta, sku, unidad, factor))
+        if orden_empaques != sorted(orden_empaques):
+            raise ValueError("los empaques no estan en orden canonico")
+
+        capacidades_declaradas = flujo_tipado.get("capacidades", [])
+        if not isinstance(capacidades_declaradas, list):
+            raise ValueError("las capacidades del caudal no son una lista")
+        if "capacidades" in flujo_tipado and not capacidades_declaradas:
+            raise ValueError("el caudal tipado publica una tabla de capacidades vacia")
+        capacidades_map: Dict[Tuple[str, str, str], int] = {}
+        orden_capacidades = []
+        for capacidad in capacidades_declaradas:
+            if not isinstance(capacidad, dict) or set(capacidad) != {
+                "etiqueta",
+                "sku",
+                "unidad",
+                "capacidad_maxima",
+            }:
+                raise ValueError("la capacidad de arista no declara solo sus campos")
+            etiqueta = capacidad["etiqueta"]
+            sku = capacidad["sku"]
+            unidad = capacidad["unidad"]
+            for valor, nombre in ((etiqueta, "borde"), (sku, "sku"), (unidad, "unidad")):
+                if not isinstance(valor, str) or not valor.strip():
+                    raise ValueError("la capacidad no nombra su %s" % nombre)
+            if etiqueta != etiqueta.strip() or sku != sku.strip() or unidad != unidad.strip():
+                raise ValueError("la capacidad no esta canonizada")
+            if unidad != unidad.lower():
+                raise ValueError("la unidad de la capacidad no esta en minusculas")
+            techo = capacidad["capacidad_maxima"]
+            if isinstance(techo, bool) or not isinstance(techo, int) or techo <= 0:
+                raise ValueError("la capacidad no es un entero positivo")
+            if etiqueta not in etiquetas_red:
+                raise ValueError("la capacidad nombra un borde que la red no tiene")
+            clave = (etiqueta, sku, unidad)
+            if clave in capacidades_map:
+                raise ValueError("el caudal tipado declara dos capacidades para un borde")
+            capacidades_map[clave] = techo
+            orden_capacidades.append((etiqueta, sku, unidad, techo))
+        if orden_capacidades != sorted(orden_capacidades):
+            raise ValueError("las capacidades no estan en orden canonico")
+
         fugas = _fugas_nodales(indices, recomputadas)
         if fugas:
             if datos.get("nodos_con_fuga") != fugas:
                 raise ValueError("las fugas nodales no se siguen de las partidas")
         elif "nodos_con_fuga" in datos:
             raise ValueError("la red declara fugas nodales sin fuga medible")
-        cortes, obstrucciones, deducidos, intervalos, no_acotadas, integridad = (
-            _analisis_cortes_red(indices, recomputadas, grafos)
+        (
+            cortes,
+            obstrucciones,
+            deducidos,
+            intervalos,
+            no_acotadas,
+            integridad,
+            capacidad,
+            testigos,
+        ) = _analisis_cortes_red(
+            indices, recomputadas, grafos, empaques_map, capacidades_map
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
@@ -1717,6 +2182,8 @@ def verificar_red(
             ("intervalos_flujo_ciego", intervalos),
             ("aristas_no_acotadas", no_acotadas),
             ("obstrucciones_integridad", integridad),
+            ("obstrucciones_capacidad", capacidad),
+            ("testigos_farkas", testigos),
         ):
             if recomputado:
                 if datos.get(clave) != recomputado:
@@ -1741,6 +2208,8 @@ def verificar_red(
         or "intervalos_flujo_ciego" in datos
         or "aristas_no_acotadas" in datos
         or "obstrucciones_integridad" in datos
+        or "obstrucciones_capacidad" in datos
+        or "testigos_farkas" in datos
     ):
         raise ValueError("la red publica incidencia o cortes sin caudal tipado")
 
@@ -1754,6 +2223,7 @@ def verificar_red(
         and not cortes
         and not obstrucciones
         and not integridad
+        and not capacidad
     )
     if datos.get("conservado") is not conservado:
         raise ValueError("la invariante de la red no se sigue de sus etapas")
@@ -1775,7 +2245,7 @@ def verificar_red(
         peor = "frontera_rota"
     if fugas and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
-    if (cortes or obstrucciones or integridad) and _posicion("frontera_rota") > _posicion(peor):
+    if (cortes or obstrucciones or integridad or capacidad) and _posicion("frontera_rota") > _posicion(peor):
         peor = "frontera_rota"
     if datos.get("veredicto") != peor:
         raise ValueError("el veredicto de la red no se sigue de sus etapas y su caudal")
@@ -1915,6 +2385,18 @@ def verificar_red(
                 )
             )
         for obstruccion in datos.get("obstrucciones_integridad") or []:
+            if obstruccion.get("motivo"):
+                lineas.append(
+                    "obstruccion de integridad | %s | %s | %s | %s | objetivo %d"
+                    % (
+                        obstruccion["motivo"],
+                        " ".join(obstruccion["vertices"]),
+                        obstruccion["sku"],
+                        obstruccion["unidad"],
+                        obstruccion["objetivo"],
+                    )
+                )
+                continue
             lineas.append(
                 "obstruccion de integridad | %s | %s | %s | granularidad %d"
                 % (
@@ -1922,6 +2404,28 @@ def verificar_red(
                     obstruccion["sku"],
                     obstruccion["unidad"],
                     obstruccion["granularidad"],
+                )
+            )
+        for obstruccion in datos.get("obstrucciones_capacidad") or []:
+            lineas.append(
+                "obstruccion de capacidad | %s | %s | %s | capacidad_total %d | exceso %d"
+                % (
+                    " ".join(obstruccion["vertices"]),
+                    obstruccion["sku"],
+                    obstruccion["unidad"],
+                    obstruccion["capacidad_total"],
+                    obstruccion["exceso"],
+                )
+            )
+        for testigo in datos.get("testigos_farkas") or []:
+            lineas.append(
+                "testigo de farkas | %s | %s | %s | %s | y %s"
+                % (
+                    testigo["motivo"],
+                    " ".join(testigo["vertices"]),
+                    testigo["sku"],
+                    testigo["unidad"],
+                    " ".join(str(valor) for valor in testigo["y"]),
                 )
             )
         if "pivotes_para_cerrar" in incidencia:

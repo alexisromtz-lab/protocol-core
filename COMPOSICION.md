@@ -881,6 +881,58 @@ mano no pasan la puerta de atrás (P-137g). El orden de las etapas no cambia
 ni el digest ni las bandas (P-137i). El verificador autónomo rehace el rango,
 la granularidad y los residuos desde las partidas, sin importar `protocol`.
 
+### Empaque heterogéneo, techo y testigo entero
+
+El anillo 10 medía el rango en la unidad mayor del SKU. El anillo 11 deja que
+**cada arista** declare su propio empaque y su propio techo, y acompaña cada
+infactibilidad con un certificado que se comprueba por multiplicación entera.
+
+**11a — el gcd no basta.** `a → v` puede llevar `12` piezas por paquete y
+`u → v` llevar `10`; el corte ciego pide `12 x₁ + 10 x₂ = 14`. El gcd `2`
+divide a `14`, así que el residuo clásico del anillo 10 no lo ve, y en
+racionales hay solución; pero `14` no está en el semigrupo `{12a + 10b}`,
+cuyo primer elemento es `22`. Se publica `obstrucciones_integridad` con
+`motivo = "frobenius_no_representable"`, `objetivo = 14`, `empaques` y
+`delta_agregado = -14`, y la frontera cae a `frontera_rota` (P-138a). El
+mismo corte con `= 22` se cierra con `x₁ = 1, x₂ = 1` y no produce ninguna
+obstrucción: cero falsos positivos (P-138b). La prueba solo mira filas del
+mismo signo —una fila mixta no es un problema de semigrupo— y comprueba
+primero la divisibilidad por el gcd; solo si divide y aun así no hay
+combinación se publica Frobenius, sin duplicar el residuo.
+
+**11b — el techo por arista.** `capacidad_maxima: int > 0` añade
+`0 ≤ x_e ≤ u_e` en unidades de paquete. El simplex exacto gana una holgura
+por cota y el rango `[10, inf)` se vuelve banda finita `[10, 12]` cuando el
+techo es `12` (P-138h). Un corte que no cabe —`12 x₁ + 10 x₂ = 30` con una
+caja por arista— publica `obstrucciones_capacidad` con `bordes`,
+`capacidad_total` (suma de techos, en paquetes) y `exceso` (el techo entero
+de la ampliación mínima de techos que devuelve factibilidad), y fuerza
+`cierra = False` (P-138c). El `exceso` es un techo exacto, no un piso: un
+óptimo racional de `1/2` se publica como `1`, nunca como `0` (P-138j). El
+techo se aplica también al rango, así que un techo demasiado corto convierte
+la banda en obstrucción en vez de en un intervalo vacío (P-138h).
+
+**11c — el testigo de Farkas es entero.** Cada infactibilidad viaja con
+`testigos_farkas`: un vector `y` libre y `β ≥ 0` solo para las columnas
+acotadas, con `yᵀM + βᵀ ≥ 0` y `yᵀb + βᵀu < 0`. Se obtiene resolviendo la
+factibilidad con el mismo simplex, se escala por el `lcm` de los
+denominadores y se publica en enteros (`y`, `beta`, `motivo`). El verificador
+autónomo lo comprueba **multiplicando enteros**, sin LP y sin importar
+`protocol`: `y = (1,)`, `β = (12, 10)` demuestra que `12 x₁ + 10 x₂ = 30`
+no cabe con techos `1, 1` (P-138d); `y = (-1,)` demuestra la positividad
+imposible de un corte que tendría que aportar `-5` (P-138e). Un testigo, una
+obstrucción o una tabla de empaques/capacidades movida a mano levanta
+`ContratoViolado` (P-138g).
+
+**La forma vieja no se rompe.** `empaques` y `capacidades` viven dentro de
+`flujo_tipado` y solo se emiten si no están vacíos;
+`obstrucciones_capacidad` y `testigos_farkas` solo aparecen cuando existen.
+El recibo tipado del anillo 8 conserva su cuerpo y su digest `d194c70f…`, y
+un recibo del anillo 10 no gana ninguna clave nueva (P-138f). El orden de las
+etapas y de las tablas no cambia el digest (P-138i). El verificador autónomo
+rehace los empaques por arista, el semigrupo, los techos, el exceso y el
+testigo desde las partidas, sin importar `protocol`.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1118,3 +1170,13 @@ la granularidad y los residuos desde las partidas, sin importar `protocol`.
 | una caja de doce piezas se deduce en piezas | P-137h |
 | el orden de las etapas no cambia intervalos ni obstrucciones | P-137i |
 | un piso cero no se publica como intervalo | P-137j |
+| `12x1 + 10x2 = 14` no está en el semigrupo y rompe la frontera | P-138a |
+| `12 + 10 = 22` sí se representa y no produce falso positivo | P-138b |
+| un techo por arista publica capacidad, exceso y frontera rota | P-138c |
+| el testigo de capacidad cierra por multiplicación entera | P-138d |
+| la positividad imposible también trae su testigo entero | P-138e |
+| los recibos anteriores conservan cuerpo y digest | P-138f |
+| toda obstrucción, testigo o tabla manipulada levanta | P-138g |
+| el techo convierte el rayo en banda o delata el corte | P-138h |
+| el orden de etapas y empaques no cambia el digest | P-138i |
+| el exceso de capacidad es un techo exacto, no un piso | P-138j |

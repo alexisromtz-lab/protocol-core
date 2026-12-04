@@ -233,7 +233,7 @@ python3 -B examples/generar_dictamen_b2b.py                      # el paquete B2
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-b2b.json --salida-dir examples/dictamen-red-b2b   # la red multi-etapa con caudal exacto
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/inventario-b2b.csv --salida-dir /tmp/dictamen-csv       # el mismo paquete desde un inventario CSV
 python3 -B examples/generar_dictamen_b2b.py --check              # REPRODUCE (RC 0) · REFUTA (RC 1)
-python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 8 si la entrada es una red
+python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 10 si la entrada es una red
 
 ```
 
@@ -391,7 +391,7 @@ distingue `RC 0` (conserva), `RC 1` (válido y una fibra no cierra) y `RC 2`
 
 ```
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --salida-dir examples/dictamen-red-tipado-b2b   # el caudal por (sku, unidad), ∂₁ y procedencia
-python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 9 comprobaciones también sobre el caudal tipado
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 10 comprobaciones también sobre el caudal tipado
 ```
 
 **La conservación también es nodal.** El anillo 8 evalúa `(∂₁f)_v` en cada
@@ -444,6 +444,18 @@ granularidad —`2x₁ + 2x₂ = 5`— se publica en `obstrucciones_integridad` 
 rompe la frontera; un múltiplo exacto no produce ningún falso positivo. La
 conversión también se aplica al borde medido de un corte: `10 cajas = 120
 piezas` contra `100` es una fuga de `20`.
+
+**Cada arista puede empacar distinto.** El anillo 11 deja que `a → v` lleve
+`12` piezas por paquete y `u → v` lleve `10`. Entonces el gcd ya no decide:
+`12x₁ + 10x₂ = 14` es divisible por `2` y tiene solución racional, pero `14`
+no está en el semigrupo de `12` y `10` (el primero es `22`). El recibo publica
+`frobenius_no_representable` con `objetivo` y `empaques`, y `= 22` se cierra
+con `x₁ = x₂ = 1` sin falso positivo. Un `capacidad_maxima` por arista añade
+`0 ≤ x_e ≤ u_e`: convierte el rayo `[10, inf)` en banda `[10, 12]` y, si el
+corte no cabe, publica `obstrucciones_capacidad` con `capacidad_total` y un
+`exceso` entero. Cada infactibilidad viaja con un testigo de Farkas entero
+(`yᵀM + βᵀ ≥ 0`, `yᵀb + βᵀu < 0`) que el verificador autónomo comprueba por
+multiplicación de enteros, sin LP y sin importar `protocol`.
 
 ### El tercer vértice: quién emitió estos bytes
 
