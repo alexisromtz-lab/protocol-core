@@ -47,6 +47,7 @@ import subprocess as _subprocess
 import sys as _sys
 import tempfile as _tempfile
 import unittest as _unittest
+from fractions import Fraction as _Fraction
 from typing import Dict, List, Sequence, Tuple
 
 _RAIZ = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
@@ -72,15 +73,20 @@ from protocol.composicion import (  # noqa: E402
     EstadoDeFrontera,
     FlujoDeRed,
     FlujoTipado,
+    ObjetivoDeAristas,
     PartidaTipada,
     Recibo,
     RestriccionCompartida,
     Tramo,
     VeredictoDeComposicion,
+    _acoplamientos_no_rectangulares,
+    _brecha_integralidad,
     _casco_entero,
     _certificado_compartido,
     _dimension_racional,
     _farkas_extendido,
+    _margen_entero_minimo,
+    _reparacion_entera,
     _testigo_reticulo_acoplado,
     a_dict,
     a_dict_dag,
@@ -5483,6 +5489,9 @@ class TestRedAnillo13(_unittest.TestCase):
                 (((0, 0, 1), 0), ((1, 1, 0), 1)),
                 ((2, 0),),
                 "",
+                4,
+                _Fraction(1, 2),
+                ((0, 1),),
             ),
         )
         _sys.stderr.write(
@@ -5663,6 +5672,9 @@ class TestRedAnillo13(_unittest.TestCase):
                     "puntos": 2,
                     "relaciones": [[[0, 0, 1], 0], [[1, 1, 0], 1]],
                     "fijas": [["W->V", 0]],
+                    "volumen_caja": 4,
+                    "densidad_reticulo": [1, 2],
+                    "acoplamientos": [["A->V", "U->V"]],
                 }
             ],
         )
@@ -5863,4 +5875,512 @@ class TestRedAnillo13(_unittest.TestCase):
             )
         _sys.stderr.write(
             "MEDICION | P-140j | verificador RC 1, 1, 0 y 2 | sin protocol\n"
+        )
+
+
+class TestRedAnillo14(_unittest.TestCase):
+    """P-141 — densidad entera, brecha de integralidad y reparacion L1.
+
+    QUE MIDE. Que el casco entero publique cuanto de la caja racional ocupa
+    `P_Z` (`rho = |P_Z| / prod(u_e - l_e + 1)`) y que dos aristas libres puedan
+    estar acopladas sin que su proyeccion sea un producto (P-141a/P-141b). Que
+    un objetivo entero declarado sobre los bordes ciegos separe el optimo
+    racional del entero y certifique la brecha con un dual exacto (P-141c). Que
+    un corte sin plan entero publique su reparacion L1 minima y que una
+    capacidad compartida publique el margen entero que le queda antes de
+    vaciarse (P-141d/P-141e). Y que esos campos viajen en el recibo, se
+    recomputen desde las partidas y que el verificador autonomo los refute si
+    se tocan (P-141f a P-141j).
+    """
+
+    _DIGESTO_ANILLO8 = (
+        "d194c70f89d4461d410d7da3eaf75ec373b9d3ae9da3c73a65a0eace5df510ab"
+    )
+    _DIGESTO_ANILLO10 = (
+        "fa3992cbf4e2e6a9a11b500dd8a185733286aec196285d0cfb8232d6bd105279"
+    )
+    _DIGESTO_ANILLO11 = (
+        "f34f53f9ee7305f95ff4795c1f47d48890b4bc9aaeab8d02ca9a2985b83e1c61"
+    )
+    _GENERADOR = _os.path.join(_RAIZ, "examples", "generar_dictamen_b2b.py")
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_tres(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U", "W"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+            ),
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+            ),
+        )
+
+    def _empaques_tres(self, primero: int, segundo: int, tercero: int):
+        return (
+            EmpaqueDeArista("A->V", "SKU-1", "pieza", primero),
+            EmpaqueDeArista("U->V", "SKU-1", "pieza", segundo),
+            EmpaqueDeArista("W->V", "SKU-1", "pieza", tercero),
+        )
+
+    def _techos_tres(self):
+        return tuple(
+            CapacidadDeArista(etiqueta, "SKU-1", "pieza", 1)
+            for etiqueta in ("A->V", "U->V", "W->V")
+        )
+
+    def _cargar(self, ruta: str, nombre: str):
+        especificacion = _importlib_util.spec_from_file_location(nombre, ruta)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _mutar(self, base, ruta, valor):
+        alterado = _json.loads(_json.dumps(base))
+        puntero = alterado
+        for clave in ruta[:-1]:
+            puntero = puntero[clave]
+        puntero[ruta[-1]] = valor
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+
+    def test_p141a_la_caja_racional_acota_el_cardinal_entero(self) -> None:
+        # 2 x1 + 2 x2 + 3 x3 = 2 con techo 1: la relajacion permite una caja de
+        # 4 celdas (2 * 2 * 1) y solo dos son enteras; rho = 1/2.
+        self.assertEqual(
+            _casco_entero([[2, 2, 3]], [2], [0, 0, 0], [1, 1, 1]),
+            (
+                2,
+                1,
+                2,
+                (((0, 0, 1), 0), ((1, 1, 0), 1)),
+                ((2, 0),),
+                "",
+                4,
+                _Fraction(1, 2),
+                ((0, 1),),
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-141a | 2x1+2x2+3x3=2 | caja 4, |P_Z| 2, rho 1/2\n"
+        )
+
+    def test_p141b_el_acoplamiento_no_rectangular_es_un_par_libre(self) -> None:
+        # La diagonal (0,0),(1,1) no es el producto de sus proyecciones; la
+        # caja completa si lo es y no publica acoplamiento.
+        self.assertEqual(
+            _acoplamientos_no_rectangulares(((0, 0), (1, 1))), ((0, 1),)
+        )
+        self.assertEqual(
+            _acoplamientos_no_rectangulares(
+                ((0, 0), (0, 1), (1, 0), (1, 1))
+            ),
+            (),
+        )
+        # Las coordenadas fijas de un casco no cuentan como libres.
+        self.assertEqual(
+            _acoplamientos_no_rectangulares(((0, 0, 7), (1, 1, 7))), ((0, 1),)
+        )
+        _sys.stderr.write(
+            "MEDICION | P-141b | diagonal vs producto | acopla (0,1)\n"
+        )
+
+    def test_p141c_la_brecha_separa_el_optimo_racional_del_entero(self) -> None:
+        # min x1 + x2 + 10 x3 con 2 x1 + 2 x2 + x3 = 3, techo 1: la relajacion
+        # alcanza 3/2 en (1, 1/2, 0); el entero minimo vale 11 en (1, 0, 1) o
+        # (0, 1, 1); la brecha es 19/2.
+        brecha = _brecha_integralidad(
+            [[2, 2, 1]], [3], [0, 0, 0], [1, 1, 1], [1, 1, 10], "minimizar"
+        )
+        self.assertIsNotNone(brecha)
+        assert brecha is not None
+        self.assertEqual(
+            (
+                brecha[0],
+                brecha[1],
+                brecha[2],
+                brecha[3],
+                brecha[7],
+            ),
+            (
+                _Fraction(3, 2),
+                11,
+                _Fraction(19, 2),
+                (0, 1, 1),
+                _Fraction(-3, 2),
+            ),
+        )
+        # El dual certifica -3/2, el optimo del objetivo efectivo (minimizar).
+        self.assertEqual(brecha[4], (_Fraction(-1, 2),))
+        self.assertEqual(brecha[6], (_Fraction(0), _Fraction(0), _Fraction(19, 2)))
+        # El mismo corte maximizando alcanza 11 con enteros: brecha cero.
+        maxima = _brecha_integralidad(
+            [[2, 2, 1]], [3], [0, 0, 0], [1, 1, 1], [1, 1, 10], "maximizar"
+        )
+        self.assertIsNotNone(maxima)
+        assert maxima is not None
+        self.assertEqual((maxima[0], maxima[1], maxima[2]), (11, 11, 0))
+        _sys.stderr.write(
+            "MEDICION | P-141c | 2x1+2x2+x3=3 | 3/2 vs 11, brecha 19/2\n"
+        )
+
+    def test_p141d_la_reparacion_l1_es_el_plan_entero_mas_barato(self) -> None:
+        # 12 x1 + 10 x2 = 24 con x1 <= 1, x2 <= 2: ningun entero la satisface;
+        # (1, 1) deja residuo -2 y es el mas barato de corregir.
+        self.assertEqual(
+            _reparacion_entera([[12, 10]], [24], [0, 0], [1, 2]),
+            (2, (1, 1), (-2,)),
+        )
+        # En la red la fila de incidencia va negada: el mismo punto deja +2.
+        self.assertEqual(
+            _reparacion_entera([[-12, -10]], [-24], [0, 0], [1, 2]),
+            (2, (1, 1), (2,)),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-141d | 12x1+10x2=24 | (1,1) a distancia L1 2\n"
+        )
+
+    def test_p141e_el_margen_entero_vacia_la_capacidad_compartida(self) -> None:
+        # 3 x1 + 2 x2 = 5 con 3 x1 + 3 x2 <= 9 deja (1, 1): c . x = 6. Para
+        # vaciarla hay que bajar la capacidad a 5, un decremento de 4.
+        self.assertEqual(
+            _margen_entero_minimo([[3, 2]], [5], [0, 0], [1, 1], [3, 3], 9),
+            (4, (1, 1)),
+        )
+        # Con capacidad 5 el entero ya no cabe: el margen es cero.
+        self.assertEqual(
+            _margen_entero_minimo([[3, 2]], [5], [0, 0], [1, 1], [3, 3], 5),
+            (0, ()),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-141e | 3x1+2x2=5 y 3x1+3x2<=9 | margen 4\n"
+        )
+
+    def test_p141f_el_recibo_publica_volumen_densidad_y_acoplamiento(self) -> None:
+        red = self._red_tres(
+            2, self._empaques_tres(2, 2, 3), self._techos_tres()
+        )
+        self.assertTrue(red.conservado)
+        self.assertEqual(len(red.cascos_enteros), 1)
+        casco = red.cascos_enteros[0]
+        self.assertEqual(casco.puntos, 2)
+        self.assertEqual(casco.volumen_caja, 4)
+        self.assertEqual(casco.densidad_reticulo, _Fraction(1, 2))
+        self.assertEqual(casco.acoplamientos, (("A->V", "U->V"),))
+        self.assertEqual(casco.fijas, (("W->V", 0),))
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["cascos_enteros"][0]["volumen_caja"], 4
+        )
+        self.assertEqual(
+            datos["cascos_enteros"][0]["densidad_reticulo"], [1, 2]
+        )
+        self.assertEqual(
+            datos["cascos_enteros"][0]["acoplamientos"], [["A->V", "U->V"]]
+        )
+        self.assertNotIn("brechas_integralidad", datos)
+        self.assertNotIn("reparaciones_enteras", datos)
+        self.assertNotIn("margenes_enteros", datos)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-141f | caja 4, rho 1/2, acopla A/U | conserva\n"
+        )
+
+    def test_p141g_el_objetivo_viaja_y_la_brecha_no_rompe_la_conservacion(
+        self,
+    ) -> None:
+        objetivo = ObjetivoDeAristas(
+            "minimizar", (("A->V", 1), ("U->V", 1), ("W->V", 10))
+        )
+        red = self._red_tres(
+            3,
+            self._empaques_tres(2, 2, 1),
+            self._techos_tres(),
+            objetivo=objetivo,
+        )
+        self.assertTrue(red.conservado)
+        self.assertEqual(len(red.brechas_integralidad), 1)
+        brecha = red.brechas_integralidad[0]
+        self.assertEqual(
+            (
+                brecha.optimo_racional,
+                brecha.optimo_entero,
+                brecha.brecha,
+                brecha.testigo_entero,
+            ),
+            (_Fraction(3, 2), 11, _Fraction(19, 2), (0, 1, 1)),
+        )
+        datos = a_dict_red(red)
+        self.assertEqual(
+            datos["flujo_tipado"]["objetivo"],
+            {
+                "sentido": "minimizar",
+                "pesos": [["A->V", 1], ["U->V", 1], ["W->V", 10]],
+            },
+        )
+        self.assertEqual(datos["brechas_integralidad"][0]["brecha"], [19, 2])
+        self.assertEqual(
+            datos["brechas_integralidad"][0]["dual_valor"], [-3, 2]
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-141g | objetivo min 1,1,10 | brecha 19/2, conserva\n"
+        )
+
+    def test_p141h_el_recibo_publica_reparacion_y_margen(self) -> None:
+        reparacion = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+        )
+        self.assertFalse(reparacion.conservado)
+        self.assertEqual(len(reparacion.reparaciones_enteras), 1)
+        entera = reparacion.reparaciones_enteras[0]
+        self.assertEqual(entera.distancia_l1_minima, 2)
+        self.assertEqual(entera.testigo_x, (1, 1))
+        self.assertEqual(tuple(abs(v) for v in entera.residuo_filas), (2,))
+        datos_reparacion = a_dict_red(reparacion)
+        self.assertEqual(
+            datos_reparacion["reparaciones_enteras"][0]["distancia_l1_minima"], 2
+        )
+        self.assertEqual(
+            datos_reparacion["reparaciones_enteras"][0]["testigo_x"], [1, 1]
+        )
+
+        margen = self._red_dos(
+            5,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 3),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            (),
+            (RestriccionCompartida("vol", "SKU-1", "pieza", ("A->V", "U->V"), (3, 3), 9),),
+        )
+        self.assertTrue(margen.conservado)
+        self.assertEqual(
+            [
+                (m.etiqueta, m.margen_entero_minimo, m.testigo)
+                for m in margen.margenes_enteros
+            ],
+            [("vol", 4, (1, 1))],
+        )
+        datos_margen = a_dict_red(margen)
+        self.assertEqual(
+            datos_margen["margenes_enteros"][0]["margen_entero_minimo"], 4
+        )
+        self.assertEqual(desde_dict_red(datos_margen).digest(), margen.digest())
+        _sys.stderr.write(
+            "MEDICION | P-141h | reparacion (1,1) y margen 4 | viajan\n"
+        )
+
+    def test_p141i_las_trece_mutaciones_del_anillo14_se_levantan(self) -> None:
+        casco = a_dict_red(
+            self._red_tres(2, self._empaques_tres(2, 2, 3), self._techos_tres())
+        )
+        brecha = a_dict_red(
+            self._red_tres(
+                3,
+                self._empaques_tres(2, 2, 1),
+                self._techos_tres(),
+                objetivo=ObjetivoDeAristas(
+                    "minimizar", (("A->V", 1), ("U->V", 1), ("W->V", 10))
+                ),
+            )
+        )
+        reparacion = a_dict_red(
+            self._red_dos(
+                24,
+                (
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+                ),
+                (
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+            )
+        )
+        margen = a_dict_red(
+            self._red_dos(
+                5,
+                (
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 3),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                (),
+                (RestriccionCompartida("vol", "SKU-1", "pieza", ("A->V", "U->V"), (3, 3), 9),),
+            )
+        )
+        mutaciones = (
+            (brecha, ("flujo_tipado", "objetivo", "sentido"), "maximizar"),
+            (brecha, ("flujo_tipado", "objetivo", "pesos", 0, 1), 2),
+            (brecha, ("brechas_integralidad", 0, "optimo_entero"), 10),
+            (brecha, ("brechas_integralidad", 0, "brecha"), [0, 1]),
+            (brecha, ("brechas_integralidad", 0, "dual_valor"), [3, 2]),
+            (casco, ("cascos_enteros", 0, "volumen_caja"), 8),
+            (casco, ("cascos_enteros", 0, "densidad_reticulo"), [1, 4]),
+            (casco, ("cascos_enteros", 0, "acoplamientos"), []),
+            (casco, ("cascos_enteros", 0, "puntos"), 1),
+            (reparacion, ("reparaciones_enteras", 0, "distancia_l1_minima"), 4),
+            (reparacion, ("reparaciones_enteras", 0, "testigo_x"), [0, 1]),
+            (margen, ("margenes_enteros", 0, "margen_entero_minimo"), 5),
+            (margen, ("margenes_enteros", 0, "testigo"), [0, 1]),
+        )
+        for base, ruta, valor in mutaciones:
+            self._mutar(base, ruta, valor)
+        for directorio, digesto in (
+            ("dictamen-red-tipado-b2b", self._DIGESTO_ANILLO8),
+            ("dictamen-red-b2b", self._DIGESTO_ANILLO10),
+        ):
+            ruta = _os.path.join(_RAIZ, "examples", directorio, "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                datos = _json.load(flujo)
+            self.assertEqual(datos["digest_red"], digesto)
+        _sys.stderr.write(
+            "MEDICION | P-141i | 13 mutaciones del anillo 14 | levantadas\n"
+        )
+
+    def test_p141j_el_verificador_autonomo_recomputa_el_anillo14(self) -> None:
+        generador = self._cargar(self._GENERADOR, "generador_anillo14")
+        casos = (
+            (
+                self._red_tres(2, self._empaques_tres(2, 2, 3), self._techos_tres()),
+                0,
+            ),
+            (
+                self._red_tres(
+                    3,
+                    self._empaques_tres(2, 2, 1),
+                    self._techos_tres(),
+                    objetivo=ObjetivoDeAristas(
+                        "minimizar", (("A->V", 1), ("U->V", 1), ("W->V", 10))
+                    ),
+                ),
+                0,
+            ),
+            (
+                self._red_dos(
+                    24,
+                    (
+                        EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                        EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+                    ),
+                    (
+                        CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                        CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                    ),
+                ),
+                1,
+            ),
+            (
+                self._red_dos(
+                    5,
+                    (
+                        EmpaqueDeArista("A->V", "SKU-1", "pieza", 3),
+                        EmpaqueDeArista("U->V", "SKU-1", "pieza", 2),
+                    ),
+                    (),
+                    (RestriccionCompartida("vol", "SKU-1", "pieza", ("A->V", "U->V"), (3, 3), 9),),
+                ),
+                0,
+            ),
+        )
+        with _tempfile.TemporaryDirectory() as temporal:
+            for indice, (red, esperado) in enumerate(casos):
+                destino = _os.path.join(temporal, "paquete-%d" % indice)
+                generador.generar(a_dict_red(red), destino)
+                resultado = _subprocess.run(
+                    [
+                        _sys.executable,
+                        "-B",
+                        _os.path.join(destino, "verificar_recibo.py"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(
+                    resultado.returncode,
+                    esperado,
+                    resultado.stdout + resultado.stderr,
+                )
+                self.assertIn("red |", resultado.stdout)
+            with _io.open(
+                _os.path.join(temporal, "paquete-1", "verificar_recibo.py"),
+                encoding="utf-8",
+            ) as flujo:
+                fuente = flujo.read()
+            self.assertNotIn("import protocol", fuente)
+            self.assertNotIn("from protocol", fuente)
+            ruta = _os.path.join(temporal, "paquete-1", "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                texto = flujo.read()
+            self.assertIn('"brecha": [\n', texto)
+            self.assertIn('"dimension_entera"', texto)
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(texto.replace('"optimo_entero": 11', '"optimo_entero": 10', 1))
+            resultado = _subprocess.run(
+                [
+                    _sys.executable,
+                    "-B",
+                    _os.path.join(temporal, "paquete-1", "verificar_recibo.py"),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                resultado.returncode, 2, resultado.stdout + resultado.stderr
+            )
+        _sys.stderr.write(
+            "MEDICION | P-141j | verificador RC 0, 0, 1 y 0 | sin protocol\n"
         )

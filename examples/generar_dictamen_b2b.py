@@ -69,6 +69,7 @@ from protocol.composicion import (  # noqa: E402
     EmpaqueDeArista,
     FlujoDeRed,
     FlujoTipado,
+    ObjetivoDeAristas,
     PartidaTipada,
     Recibo,
     ReciboDag,
@@ -2050,6 +2051,200 @@ def _auto_test_anillo13(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo14(directorio: str) -> int:
+    """Ejercita densidad entera, brecha de integralidad y reparacion L1.
+
+    Sobre el mismo corte ciego: `2 x1 + 2 x2 + 3 x3 = 2` con techo 1 deja dos
+    enteros en una caja de cuatro celdas (`rho = 1/2`) y acopla `x1` con `x2`.
+    `2 x1 + 2 x2 + x3 = 3` con objetivo `min x1 + x2 + 10 x3` tiene optimo
+    racional `3/2` y optimo entero `11`: brecha `19/2`. Y `12 x1 + 10 x2 = 24`
+    con `x1 <= 1`, `x2 <= 2` no tiene entero; el plan mas barato de corregir es
+    `(1, 1)` a distancia L1 `2`. La capacidad compartida `3 x1 + 3 x2 <= 9`
+    sobre `3 x1 + 2 x2 = 5` deja margen entero `4` antes de vaciarse.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        origenes: Sequence[str],
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+    ) -> ReciboRed:
+        v = etapa("v", origenes)
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+            ),
+        )
+
+    techos = tuple(
+        CapacidadDeArista(etiqueta, "SKU-1", "pieza", 1)
+        for etiqueta in ("a->v", "u->v", "w->v")
+    )
+
+    # 1 · 2 x1 + 2 x2 + 3 x3 = 2: caja de 4 celdas, 2 enteros, rho = 1/2 y
+    # acoplamiento entre x1 y x2.
+    empaques_casco = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("w->v", "SKU-1", "pieza", 3),
+    )
+    red_casco = red_de(("a", "u", "w"), 2, empaques_casco, techos)
+    if red_casco.obstrucciones_integridad or not red_casco.conservado:
+        print("AUTOTEST | fallo | la densidad entera rompio la conservacion")
+        return 1
+    if len(red_casco.cascos_enteros) != 1:
+        print("AUTOTEST | fallo | el casco denso no se publico")
+        return 1
+    casco = red_casco.cascos_enteros[0]
+    if (casco.volumen_caja, casco.puntos) != (4, 2):
+        print("AUTOTEST | fallo | el volumen o el cardinal del casco no cerro")
+        return 1
+    if (casco.densidad_reticulo.numerator, casco.densidad_reticulo.denominator) != (1, 2):
+        print("AUTOTEST | fallo | la densidad del reticulo no es 1/2")
+        return 1
+    if casco.acoplamientos != (("a->v", "u->v"),):
+        print("AUTOTEST | fallo | el casco no publico el acoplamiento x1/x2")
+        return 1
+
+    # 2 · 2 x1 + 2 x2 + x3 = 3 minimizando x1 + x2 + 10 x3: la relajacion
+    # alcanza 3/2 y el entero 11; la brecha es 19/2 y la conservacion no cambia.
+    empaques_brecha = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("w->v", "SKU-1", "pieza", 1),
+    )
+    objetivo = ObjetivoDeAristas(
+        "minimizar", (("a->v", 1), ("u->v", 1), ("w->v", 10))
+    )
+    red_brecha = red_de(
+        ("a", "u", "w"), 3, empaques_brecha, techos, (), objetivo
+    )
+    if not red_brecha.conservado:
+        print("AUTOTEST | fallo | la brecha de integralidad rompio la conservacion")
+        return 1
+    if len(red_brecha.brechas_integralidad) != 1:
+        print("AUTOTEST | fallo | la brecha de integralidad no se publico")
+        return 1
+    brecha = red_brecha.brechas_integralidad[0]
+    if (
+        brecha.optimo_racional.numerator,
+        brecha.optimo_racional.denominator,
+        brecha.optimo_entero,
+        brecha.brecha.numerator,
+        brecha.brecha.denominator,
+    ) != (3, 2, 11, 19, 2):
+        print("AUTOTEST | fallo | la brecha racional/entera no es 19/2")
+        return 1
+    if brecha.testigo_entero not in ((1, 0, 1), (0, 1, 1)):
+        print("AUTOTEST | fallo | el testigo entero no alcanza 11")
+        return 1
+
+    # 3 · 12 x1 + 10 x2 = 24 con x1 <= 1, x2 <= 2 no tiene entero: se publica
+    # la reparacion L1 minima (1, 1) con residuo 2.
+    empaques_reparacion = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+    )
+    techos_reparacion = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    red_reparacion = red_de(
+        ("a", "u"), 24, empaques_reparacion, techos_reparacion
+    )
+    if red_reparacion.conservado:
+        print("AUTOTEST | fallo | la mochila infactible conservo")
+        return 1
+    if len(red_reparacion.reparaciones_enteras) != 1:
+        print("AUTOTEST | fallo | la reparacion entera no se publico")
+        return 1
+    reparacion = red_reparacion.reparaciones_enteras[0]
+    if (
+        reparacion.distancia_l1_minima,
+        reparacion.testigo_x,
+        tuple(abs(valor) for valor in reparacion.residuo_filas),
+    ) != (2, (1, 1), (2,)):
+        print("AUTOTEST | fallo | la reparacion L1 no es (1, 1) a distancia 2")
+        return 1
+
+    # 4 · 3 x1 + 2 x2 = 5 con 3 x1 + 3 x2 <= 9 deja (1, 1): el margen entero
+    # antes de vaciar la capacidad es 4.
+    empaques_margen = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 3),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    compartida = RestriccionCompartida(
+        "vol", "SKU-1", "pieza", ("a->v", "u->v"), (3, 3), 9
+    )
+    red_margen = red_de(("a", "u"), 5, empaques_margen, (), (compartida,))
+    if not red_margen.conservado:
+        print("AUTOTEST | fallo | el margen entero rompio la conservacion")
+        return 1
+    if [
+        (m.etiqueta, m.margen_entero_minimo, m.testigo)
+        for m in red_margen.margenes_enteros
+    ] != [("vol", 4, (1, 1))]:
+        print("AUTOTEST | fallo | el margen entero de la capacidad no es 4")
+        return 1
+
+    # 5 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = (
+        (red_casco, 0),
+        (red_brecha, 0),
+        (red_reparacion, 1),
+        (red_margen, 0),
+    )
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo14-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 14 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -2119,7 +2314,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # entero y capacidades compartidas) pasan por el mismo verificador.
         if _auto_test_anillo13(segundo) != 0:
             return 1
-        print("AUTOTEST | 12 comprobaciones | conforme")
+        # 13 · los casos sinteticos del anillo 14 (densidad entera, brecha de
+        # integralidad y reparacion L1) pasan por el mismo verificador.
+        if _auto_test_anillo14(segundo) != 0:
+            return 1
+        print("AUTOTEST | 13 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

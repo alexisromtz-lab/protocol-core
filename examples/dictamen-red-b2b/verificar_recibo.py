@@ -2309,40 +2309,19 @@ def _dimension_racional(
     return columnas - rango
 
 
-def _casco_entero(
+def _banda_entera_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
     inferiores: Sequence[int],
     superiores: Sequence[Optional[int]],
-    limite_puntos: int = 200000,
-) -> Optional[
-    Tuple[
-        int,
-        int,
-        int,
-        Tuple[Tuple[Tuple[int, ...], int], ...],
-        Tuple[Tuple[int, int], ...],
-        str,
-    ]
-]:
-    """Dimension racional y entera de un corte ciego, con sus relaciones.
-
-    Solo enumera cuando todas las variables tienen banda racional finita y el
-    producto de los cardinales no supera `limite_puntos`; fuera de ese limite
-    devuelve `None` y el corte no publica casco. Un casco vacio se devuelve con
-    dimension entera `-1` y motivo `casco_entero_vacio`.
-    """
+) -> Optional[Tuple[Tuple[int, ...], Tuple[int, ...]]]:
+    """Banda entera `[l_e, u_e]` que la relajacion permite a cada variable."""
 
     filas = len(matriz)
     columnas = len(matriz[0]) if filas else 0
     if columnas == 0 or len(terminos) != filas:
         return None
     if len(inferiores) != columnas or len(superiores) != columnas:
-        return None
-    dimension_racional = _dimension_racional(
-        matriz, terminos, inferiores, superiores
-    )
-    if dimension_racional is None:
         return None
     cotas = [
         None if techo is None else Fraction(int(techo)) for techo in superiores
@@ -2359,32 +2338,154 @@ def _casco_entero(
         alto = _piso_fraccion(maximo)
         if superiores[indice] is not None:
             alto = min(alto, int(superiores[indice]))  # type: ignore[arg-type]
-        if bajo > alto:
-            return (
-                dimension_racional,
-                -1,
-                0,
-                (),
-                (),
-                "casco_entero_vacio",
-            )
         lows.append(bajo)
         highs.append(alto)
-    cardinal = 1
+    return tuple(lows), tuple(highs)
+
+
+def _volumen_de_caja(lows: Sequence[int], highs: Sequence[int]) -> int:
+    """Producto `prod (u_e - l_e + 1)`; cero si alguna banda esta vacia."""
+
+    volumen = 1
     for bajo, alto in zip(lows, highs):
-        cardinal *= alto - bajo + 1
-        if cardinal > limite_puntos:
-            return None
-    puntos: List[Tuple[int, ...]] = []
-    for punto in _itertools.product(
-        *(range(bajo, alto + 1) for bajo, alto in zip(lows, highs))
-    ):
+        if bajo > alto:
+            return 0
+        volumen *= alto - bajo + 1
+    return volumen
+
+
+def _puntos_de_caja(
+    lows: Sequence[int],
+    highs: Sequence[int],
+    limite_puntos: int = 200000,
+) -> Optional[List[Tuple[int, ...]]]:
+    """Enumera la caja entera; `None` si su volumen supera el limite."""
+
+    if len(lows) != len(highs):
+        return None
+    if _volumen_de_caja(lows, highs) > limite_puntos:
+        return None
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return []
+    return [
+        tuple(punto)
+        for punto in _itertools.product(
+            *(range(bajo, alto + 1) for bajo, alto in zip(lows, highs))
+        )
+    ]
+
+
+def _puntos_enteros_de_corte(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    lows: Sequence[int],
+    highs: Sequence[int],
+    limite_puntos: int = 200000,
+) -> Optional[List[Tuple[int, ...]]]:
+    """Los puntos de la caja que satisfacen `M x = b`, en orden lexicografico."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if len(terminos) != filas:
+        return None
+    puntos = _puntos_de_caja(lows, highs, limite_puntos)
+    if puntos is None:
+        return None
+    return [
+        punto
+        for punto in puntos
         if all(
-            sum(matriz[i][j] * punto[j] for j in range(columnas))
-            == terminos[i]
+            sum(matriz[i][j] * punto[j] for j in range(columnas)) == terminos[i]
             for i in range(filas)
-        ):
-            puntos.append(tuple(punto))
+        )
+    ]
+
+
+def _acoplamientos_no_rectangulares(
+    puntos: Sequence[Sequence[int]],
+) -> Tuple[Tuple[int, int], ...]:
+    """Pares de coordenadas libres cuya proyeccion no es un producto."""
+
+    if len(puntos) < 2:
+        return ()
+    columnas = len(puntos[0])
+    libres = [
+        indice
+        for indice in range(columnas)
+        if len({punto[indice] for punto in puntos}) > 1
+    ]
+    acoplamientos: List[Tuple[int, int]] = []
+    for posicion, primero in enumerate(libres):
+        for segundo in libres[posicion + 1 :]:
+            valores_primero = {punto[primero] for punto in puntos}
+            valores_segundo = {punto[segundo] for punto in puntos}
+            reales = {(punto[primero], punto[segundo]) for punto in puntos}
+            if len(reales) != len(valores_primero) * len(valores_segundo):
+                acoplamientos.append((primero, segundo))
+    return tuple(acoplamientos)
+
+
+def _casco_entero(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[
+        int,
+        int,
+        int,
+        Tuple[Tuple[Tuple[int, ...], int], ...],
+        Tuple[Tuple[int, int], ...],
+        str,
+        int,
+        Fraction,
+        Tuple[Tuple[int, int], ...],
+    ]
+]:
+    """Dimension racional y entera de un corte ciego, con sus relaciones.
+
+    Devuelve ademas `(volumen_caja, densidad_reticulo, acoplamientos)`: cuantas
+    celdas enteras permite la relajacion, que fraccion ocupa `P_Z` y que pares
+    de aristas libres no forman un producto (anillo 14a).
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    dimension_racional = _dimension_racional(
+        matriz, terminos, inferiores, superiores
+    )
+    if dimension_racional is None:
+        return None
+    banda = _banda_entera_de_corte(matriz, terminos, inferiores, superiores)
+    if banda is None:
+        return None
+    lows, highs = banda
+    volumen = _volumen_de_caja(lows, highs)
+    if volumen == 0:
+        return (
+            dimension_racional,
+            -1,
+            0,
+            (),
+            (),
+            "casco_entero_vacio",
+            0,
+            Fraction(0),
+            (),
+        )
+    if volumen > limite_puntos:
+        return None
+    puntos = _puntos_enteros_de_corte(
+        matriz, terminos, lows, highs, limite_puntos
+    )
+    if puntos is None:  # pragma: no cover - el volumen ya se acoto
+        return None
     if not puntos:
         return (
             dimension_racional,
@@ -2393,6 +2494,9 @@ def _casco_entero(
             (),
             (),
             "casco_entero_vacio",
+            volumen,
+            Fraction(0),
+            (),
         )
     dimension, relaciones = _dimension_afin(puntos)
     fijas = []
@@ -2400,6 +2504,7 @@ def _casco_entero(
         valores = {punto[indice] for punto in puntos}
         if len(valores) == 1:
             fijas.append((indice, valores.pop()))
+    acoplamientos = _acoplamientos_no_rectangulares(puntos)
     return (
         dimension_racional,
         dimension,
@@ -2407,7 +2512,246 @@ def _casco_entero(
         relaciones,
         tuple(fijas),
         "",
+        volumen,
+        Fraction(len(puntos), volumen),
+        acoplamientos,
     )
+
+
+def _lp_dual_de_corte(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    objetivo: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+) -> Optional[
+    Tuple[
+        Tuple[Fraction, ...],
+        Tuple[Fraction, ...],
+        Tuple[Fraction, ...],
+        Fraction,
+    ]
+]:
+    """Multiplicadores exactos del dual de `max c . x`, `M x = b`, `l <= x <= u`."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if len(objetivo) != columnas:
+        return None
+    if len(terminos) != filas:
+        return None
+    acotadas = [
+        indice for indice in range(columnas) if superiores[indice] is not None
+    ]
+    total = 2 * filas + columnas + len(acotadas)
+    filas_dual: List[List[int]] = []
+    for columna in range(columnas):
+        fila = [0] * total
+        for indice in range(filas):
+            fila[indice] = int(matriz[indice][columna])
+            fila[filas + indice] = -int(matriz[indice][columna])
+        fila[2 * filas + columna] = -1
+        filas_dual.append(fila)
+    for posicion, columna in enumerate(acotadas):
+        filas_dual[columna][2 * filas + columnas + posicion] = 1
+    objetivo_dual: List[int] = []
+    for indice in range(filas):
+        objetivo_dual.append(-int(terminos[indice]))
+        objetivo_dual.append(int(terminos[indice]))
+    for columna in range(columnas):
+        objetivo_dual.append(int(inferiores[columna]))
+    for columna in acotadas:
+        objetivo_dual.append(-int(superiores[columna]))  # type: ignore[arg-type]
+    estado, valor, solucion = _lp_max(
+        filas_dual, list(objetivo), objetivo_dual
+    )
+    if estado != "optimo" or valor is None or solucion is None:
+        return None
+    y = tuple(
+        solucion[indice] - solucion[filas + indice] for indice in range(filas)
+    )
+    alpha = tuple(
+        solucion[2 * filas + columnas + posicion]
+        for posicion in range(len(acotadas))
+    )
+    beta = tuple(solucion[2 * filas + columna] for columna in range(columnas))
+    return y, alpha, beta, -valor
+
+
+def _brecha_integralidad(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    sentido: str,
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[
+        Fraction,
+        int,
+        Fraction,
+        Tuple[int, ...],
+        Tuple[Fraction, ...],
+        Tuple[Fraction, ...],
+        Tuple[Fraction, ...],
+        Fraction,
+    ]
+]:
+    """Optimo racional, optimo entero, brecha, testigo y dual (anillo 14b)."""
+
+    columnas = len(matriz[0]) if matriz else 0
+    if len(pesos) != columnas:
+        return None
+    if sentido not in ("minimizar", "maximizar"):
+        return None
+    banda = _banda_entera_de_corte(matriz, terminos, inferiores, superiores)
+    if banda is None:
+        return None
+    lows, highs = banda
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    puntos = _puntos_enteros_de_corte(
+        matriz, terminos, lows, highs, limite_puntos
+    )
+    if not puntos:
+        return None
+    signo = 1 if sentido == "maximizar" else -1
+    objetivo = [signo * int(peso) for peso in pesos]
+    cotas = [
+        None if techo is None else Fraction(int(techo)) for techo in superiores
+    ]
+    estado, valor_racional, _solucion = _lp_max_con_rango(
+        matriz, terminos, objetivo, inferiores, cotas
+    )
+    if estado != "optimo" or valor_racional is None:
+        return None
+    if sentido == "minimizar":
+        valor_racional = -valor_racional
+    mejor: Optional[int] = None
+    testigo: Optional[Tuple[int, ...]] = None
+    for punto in puntos:
+        valor = sum(
+            int(pesos[indice]) * punto[indice] for indice in range(columnas)
+        )
+        if (
+            mejor is None
+            or (signo * valor > signo * mejor)
+            or (valor == mejor and (testigo is None or punto < testigo))
+        ):
+            mejor = valor
+            testigo = punto
+    if mejor is None or testigo is None:  # pragma: no cover - puntos no vacio
+        return None
+    brecha = abs(Fraction(mejor) - valor_racional)
+    dual = _lp_dual_de_corte(
+        matriz, terminos, objetivo, inferiores, superiores
+    )
+    if dual is None:
+        return None
+    return (
+        valor_racional,
+        int(mejor),
+        brecha,
+        testigo,
+        dual[0],
+        dual[1],
+        dual[2],
+        dual[3],
+    )
+
+
+def _reparacion_entera(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    limite_puntos: int = 200000,
+) -> Optional[Tuple[int, Tuple[int, ...], Tuple[int, ...]]]:
+    """Punto entero de la caja que minimiza `sum_i |(M x - b)_i|` (anillo 14c)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    puntos = _puntos_de_caja(lows, highs, limite_puntos)
+    if not puntos:
+        return None
+    mejor_distancia: Optional[int] = None
+    mejor_punto: Optional[Tuple[int, ...]] = None
+    mejor_residuo: Optional[Tuple[int, ...]] = None
+    for punto in puntos:
+        residuo = tuple(
+            sum(matriz[i][j] * punto[j] for j in range(columnas)) - terminos[i]
+            for i in range(filas)
+        )
+        distancia = sum(abs(valor) for valor in residuo)
+        if (
+            mejor_distancia is None
+            or distancia < mejor_distancia
+            or (distancia == mejor_distancia and punto < mejor_punto)  # type: ignore[operator]
+        ):
+            mejor_distancia = distancia
+            mejor_punto = punto
+            mejor_residuo = residuo
+    if mejor_distancia is None or mejor_punto is None or mejor_residuo is None:
+        return None
+    return mejor_distancia, mejor_punto, mejor_residuo
+
+
+def _margen_entero_minimo(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    coeficientes: Sequence[int],
+    capacidad: int,
+    limite_puntos: int = 200000,
+) -> Optional[Tuple[int, Tuple[int, ...]]]:
+    """Menor decremento entero de `capacidad` que vacia `P_Z` (anillo 14c)."""
+
+    columnas = len(matriz[0]) if matriz else 0
+    if len(coeficientes) != columnas:
+        return None
+    banda = _banda_entera_de_corte(matriz, terminos, inferiores, superiores)
+    if banda is None:
+        return None
+    lows, highs = banda
+    puntos = _puntos_enteros_de_corte(
+        matriz, terminos, lows, highs, limite_puntos
+    )
+    if not puntos:
+        return 0, tuple()
+    factibles = [
+        punto
+        for punto in puntos
+        if sum(
+            int(coeficientes[indice]) * punto[indice]
+            for indice in range(columnas)
+        )
+        <= int(capacidad)
+    ]
+    if not factibles:
+        return 0, tuple()
+    valores = [
+        sum(
+            int(coeficientes[indice]) * punto[indice]
+            for indice in range(columnas)
+        )
+        for punto in factibles
+    ]
+    minimo = min(valores)
+    testigo = min(
+        punto for punto, valor in zip(factibles, valores) if valor == minimo
+    )
+    margen = int(capacidad) - minimo + 1
+    return (margen if margen > 0 else 0), tuple(testigo)
 
 
 def _lp_factible_con_compartidas(
@@ -2756,6 +3100,7 @@ def _analisis_cortes_red(
     empaques: Dict[Tuple[str, str, str], int],
     capacidades: Dict[Tuple[str, str, str], Tuple[int, object]],
     compartidas: Sequence[Dict[str, object]] = (),
+    objetivo_declarado: Optional[Dict[str, object]] = None,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -2767,8 +3112,11 @@ def _analisis_cortes_red(
     List[Dict[str, object]],
     List[Dict[str, object]],
     List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
 ]:
-    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 13)."""
+    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 14)."""
 
     aristas = _aristas_de_red(indices)
     arista_por_etiqueta = {
@@ -2826,6 +3174,9 @@ def _analisis_cortes_red(
     testigos: List[Dict[str, object]] = []
     testigos_gomory: List[Dict[str, object]] = []
     cascos: List[Dict[str, object]] = []
+    brechas: List[Dict[str, object]] = []
+    reparaciones: List[Dict[str, object]] = []
+    margenes: List[Dict[str, object]] = []
     granularidades = _granularidad_de_red(grafos)
 
     for miembros in grupos.values():
@@ -3196,6 +3547,21 @@ def _analisis_cortes_red(
                         "mochila_acotada_infactible",
                     )
                 )
+                reparacion = _reparacion_entera(
+                    matriz_lp, terminos, inferiores, superiores
+                )
+                if reparacion is not None and reparacion[0] > 0:
+                    reparaciones.append(
+                        {
+                            "vertices": list(vertices),
+                            "sku": sku,
+                            "unidad": unidad,
+                            "bordes": list(variables),
+                            "distancia_l1_minima": reparacion[0],
+                            "testigo_x": list(reparacion[1]),
+                            "residuo_filas": list(reparacion[2]),
+                        }
+                    )
             if fila_mochila is not None:
                 continue
 
@@ -3362,10 +3728,98 @@ def _analisis_cortes_red(
                             [variables[indice], valor]
                             for indice, valor in casco[4]
                         ],
+                        "volumen_caja": casco[6],
+                        "densidad_reticulo": [
+                            casco[7].numerator,
+                            casco[7].denominator,
+                        ],
+                        "acoplamientos": [
+                            [variables[primero], variables[segundo]]
+                            for primero, segundo in casco[8]
+                        ],
                     }
                     if casco[5]:
                         entrada_casco["motivo"] = casco[5]
                     cascos.append(entrada_casco)
+
+                if objetivo_declarado is not None:
+                    pesos_objetivo = {
+                        str(etiqueta): int(peso)
+                        for etiqueta, peso in objetivo_declarado.get("pesos") or []
+                    }
+                    sentido = objetivo_declarado.get("sentido")
+                    pesos = [pesos_objetivo.get(etiqueta, 0) for etiqueta in variables]
+                    if any(pesos):
+                        brecha = _brecha_integralidad(
+                            matriz_lp,
+                            terminos,
+                            inferiores,
+                            superiores,
+                            pesos,
+                            str(sentido),
+                        )
+                        if brecha is not None and brecha[2] > 0:
+                            brechas.append(
+                                {
+                                    "vertices": list(vertices),
+                                    "sku": sku,
+                                    "unidad": unidad,
+                                    "bordes": list(variables),
+                                    "sentido": str(sentido),
+                                    "optimo_racional": [
+                                        brecha[0].numerator,
+                                        brecha[0].denominator,
+                                    ],
+                                    "optimo_entero": brecha[1],
+                                    "brecha": [
+                                        brecha[2].numerator,
+                                        brecha[2].denominator,
+                                    ],
+                                    "testigo_entero": list(brecha[3]),
+                                    "dual_y": [
+                                        [valor.numerator, valor.denominator]
+                                        for valor in brecha[4]
+                                    ],
+                                    "dual_alpha": [
+                                        [valor.numerator, valor.denominator]
+                                        for valor in brecha[5]
+                                    ],
+                                    "dual_beta": [
+                                        [valor.numerator, valor.denominator]
+                                        for valor in brecha[6]
+                                    ],
+                                    "dual_valor": [
+                                        brecha[7].numerator,
+                                        brecha[7].denominator,
+                                    ],
+                                }
+                            )
+
+                for (
+                    fila_compartida,
+                    capacidad_compartida,
+                    etiqueta_compartida,
+                ) in compartidas_alineadas:
+                    margen = _margen_entero_minimo(
+                        matriz_lp,
+                        terminos,
+                        inferiores,
+                        superiores,
+                        fila_compartida,
+                        capacidad_compartida,
+                    )
+                    if margen is not None and margen[0] > 0:
+                        margenes.append(
+                            {
+                                "vertices": list(vertices),
+                                "sku": sku,
+                                "unidad": unidad,
+                                "bordes": list(variables),
+                                "etiqueta": etiqueta_compartida,
+                                "margen_entero_minimo": margen[0],
+                                "testigo": list(margen[1]),
+                            }
+                        )
 
             rangos_enteros: List[Tuple[int, object]] = [
                 (inferiores[indice], superiores[indice])
@@ -3551,6 +4005,29 @@ def _analisis_cortes_red(
             str(casco["unidad"]),
         )
     )
+    brechas.sort(
+        key=lambda brecha: (
+            tuple(brecha["vertices"]),
+            str(brecha["sku"]),
+            str(brecha["unidad"]),
+            str(brecha["sentido"]),
+        )
+    )
+    reparaciones.sort(
+        key=lambda reparacion: (
+            tuple(reparacion["vertices"]),
+            str(reparacion["sku"]),
+            str(reparacion["unidad"]),
+        )
+    )
+    margenes.sort(
+        key=lambda margen: (
+            tuple(margen["vertices"]),
+            str(margen["sku"]),
+            str(margen["unidad"]),
+            str(margen["etiqueta"]),
+        )
+    )
     return (
         cortes,
         obstrucciones,
@@ -3562,6 +4039,9 @@ def _analisis_cortes_red(
         testigos,
         testigos_gomory,
         cascos,
+        brechas,
+        reparaciones,
+        margenes,
     )
 
 
@@ -3842,6 +4322,7 @@ def verificar_red(
             "empaques",
             "capacidades",
             "restricciones_compartidas",
+            "objetivo",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -4151,6 +4632,51 @@ def verificar_red(
         if orden_compartidas != sorted(orden_compartidas):
             raise ValueError("las restricciones compartidas no estan en orden canonico")
 
+        objetivo_red: Optional[Dict[str, object]] = None
+        if "objetivo" in flujo_tipado:
+            crudo_objetivo = flujo_tipado["objetivo"]
+            if not isinstance(crudo_objetivo, dict):
+                raise ValueError("el objetivo del caudal no es un objeto")
+            if set(crudo_objetivo) != {"sentido", "pesos"}:
+                raise ValueError("el objetivo del caudal no declara solo sus campos")
+            sentido_red = crudo_objetivo["sentido"]
+            if sentido_red not in ("minimizar", "maximizar"):
+                raise ValueError("el sentido del objetivo no es minimizar ni maximizar")
+            crudos_pesos = crudo_objetivo["pesos"]
+            if not isinstance(crudos_pesos, list) or not crudos_pesos:
+                raise ValueError("el objetivo no declara ningun peso")
+            pares_objetivo: List[Tuple[str, int]] = []
+            for crudo_peso in crudos_pesos:
+                if (
+                    not isinstance(crudo_peso, list)
+                    or len(crudo_peso) != 2
+                    or not isinstance(crudo_peso[0], str)
+                ):
+                    raise ValueError("el peso del objetivo no es un par etiqueta/peso")
+                etiqueta_peso = crudo_peso[0]
+                peso = crudo_peso[1]
+                if (
+                    isinstance(peso, bool)
+                    or not isinstance(peso, int)
+                    or not etiqueta_peso.strip()
+                ):
+                    raise ValueError("el peso del objetivo no es un entero")
+                if etiqueta_peso != etiqueta_peso.strip():
+                    raise ValueError("el borde del objetivo no esta canonizado")
+                if etiqueta_peso not in etiquetas_red:
+                    raise ValueError("el objetivo nombra un borde que la red no tiene")
+                pares_objetivo.append((etiqueta_peso, peso))
+            if len({etiqueta for etiqueta, _peso in pares_objetivo}) != len(
+                pares_objetivo
+            ):
+                raise ValueError("el objetivo repite un borde")
+            if pares_objetivo != sorted(pares_objetivo):
+                raise ValueError("los pesos del objetivo no estan en orden canonico")
+            objetivo_red = {
+                "sentido": sentido_red,
+                "pesos": [[etiqueta, peso] for etiqueta, peso in pares_objetivo],
+            }
+
         fugas = _fugas_nodales(indices, recomputadas)
         if fugas:
             if datos.get("nodos_con_fuga") != fugas:
@@ -4168,6 +4694,9 @@ def verificar_red(
             testigos,
             testigos_gomory,
             cascos_enteros,
+            brechas_integralidad,
+            reparaciones_enteras,
+            margenes_enteros,
         ) = _analisis_cortes_red(
             indices,
             recomputadas,
@@ -4175,6 +4704,7 @@ def verificar_red(
             empaques_map,
             capacidades_map,
             compartidas_red,
+            objetivo_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
@@ -4187,6 +4717,9 @@ def verificar_red(
             ("testigos_farkas", testigos),
             ("testigos_gomory", testigos_gomory),
             ("cascos_enteros", cascos_enteros),
+            ("brechas_integralidad", brechas_integralidad),
+            ("reparaciones_enteras", reparaciones_enteras),
+            ("margenes_enteros", margenes_enteros),
         ):
             if recomputado:
                 if datos.get(clave) != recomputado:
@@ -4218,6 +4751,9 @@ def verificar_red(
         or "testigos_farkas" in datos
         or "testigos_gomory" in datos
         or "cascos_enteros" in datos
+        or "brechas_integralidad" in datos
+        or "reparaciones_enteras" in datos
+        or "margenes_enteros" in datos
     ):
         raise ValueError("la red publica incidencia o cortes sin caudal tipado")
 

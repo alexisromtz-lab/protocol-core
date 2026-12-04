@@ -604,7 +604,7 @@ autónomo distingue `RC 0` (válido y conserva), `RC 1` (válido y no conserva) 
 `RC 2` (un digesto, una fila o los metadatos no se siguen de sus fuentes).
 Para una red emite `recibo.json`; para un CSV acepta un inventario
 `origen,destino,sku,cantidad[,cantidad_entregada]` y lo pliega en etapas. En
-esos dos caminos `--self-test` sube a seis comprobaciones y barre cada byte
+esos dos caminos `--self-test` sube a trece comprobaciones y barre cada byte
 significativo del recibo y de la procedencia.
 
 ### La red multi-etapa: una convergencia que alimenta a otra
@@ -1043,6 +1043,58 @@ acoplado, el hull entero y la capacidad compartida desde las partidas: RC 1
 para un recibo no conservador, RC 0 para uno conservador y RC 2 ante una
 mutacion de un byte (P-140j).
 
+### Densidad entera, brecha de integralidad y reparacion L1
+
+El anillo 13 ya nombraba el hull entero. El anillo 14 lo mide: cuánto de la
+caja racional ocupa `P_Z`, cuánto separa el óptimo racional del entero y qué
+plan entero corrige el más barato un corte sin solución.
+
+**14a — la caja racional acota el cardinal entero.** Con los bordes ciegos
+`x` y sus cotas `l ≤ x ≤ u`, la relajación vive en una caja de
+`∏(u_e − l_e + 1)` celdas enteras y `P_Z ⊆ {l, …, u}`. El casco publica
+`volumen_caja`, `densidad_reticulo = |P_Z| / volumen_caja` como `Fraction` y
+`acoplamientos`, los pares de coordenadas libres cuya proyección de `P_Z`
+**no** es su producto. Para `2 x₁ + 2 x₂ + 3 x₃ = 2` con `0 ≤ xᵢ ≤ 1` la caja
+tiene `2·2·1 = 4` celdas y `P_Z = {(1, 0, 0), (0, 1, 0)}`, así que
+`ρ = 1/2`; la diagonal `(0, 0), (1, 1)` en dos variables no es un producto y
+se publica como acoplamiento `(0, 1)` (P-141a/P-141b). El casco de dimensión
+0 o el que excede el límite de enumeración no se emite.
+
+**14b — un objetivo entero puede separar el óptimo racional del entero.**
+`ObjetivoDeAristas(sentido, pesos)` declara `w ∈ ℤⁿ` sobre los bordes ciegos
+—pesos sobre la variable LP del paquete, no sobre unidades terminales— y
+`w · x` con `sentido ∈ {minimizar, maximizar}`. El recibo publica
+`brechas_integralidad` con `optimo_racional = W_Q` (LP), `optimo_entero = W_Z`
+(`P_Z`), `brecha = |W_Z − W_Q|` en `Fraction` y `testigo_entero` (el punto que
+alcanza `W_Z`, desempate lexicográfico). El dual exacto `(dual_y, dual_alpha,
+dual_beta, dual_valor)` certifica `W_Q` sin volver a resolver la LP;
+`dual_valor` es el valor del objetivo **efectivo** (`W_Q` para maximizar,
+`−W_Q` para minimizar, porque el dual se plantea como maximización). Para
+`2 x₁ + 2 x₂ + x₃ = 3`, `0 ≤ xᵢ ≤ 1`, `min x₁ + x₂ + 10 x₃` la relajación
+alcanza `3/2` en `(1, 1/2, 0)`, el entero mínimo vale `11` en `(0, 1, 1)` y
+la brecha es `19/2` (P-141c). Solo se emite cuando `brecha > 0` y el objetivo
+tiene peso no nulo sobre el corte.
+
+**14c — un corte sin plan entero publica su reparación L1 mínima, y una
+capacidad compartida su margen entero.** Si `P_Z` es vacío y la caja es
+finita, `reparaciones_enteras` da `distancia_l1_minima = min_{x ∈ caja}
+‖M x − b‖₁`, el `testigo_x` que la alcanza y `residuo_filas = M x − b`. Para
+`12 x₁ + 10 x₂ = 24` con `x₁ ≤ 1`, `x₂ ≤ 2` ningún entero la satisface; el
+plan más barato es `(1, 1)` con residuo `−2` y distancia `2` (P-141d). Sobre
+un corte factible, `margenes_enteros` publica `margen_entero_minimo`, el menor
+decremento entero de la capacidad compartida que vacía `P_Z`, con su testigo;
+`3 x₁ + 2 x₂ = 5` y `3 x₁ + 3 x₂ ≤ 9` deja `(1, 1)`, y bajar la capacidad a
+`5` exige un decremento de `4` (P-141e). Solo se emiten márgenes positivos.
+
+**La forma vieja no se rompe.** `objetivo`, `volumen_caja`,
+`densidad_reticulo`, `acoplamientos`, `brechas_integralidad`,
+`reparaciones_enteras` y `margenes_enteros` solo se emiten cuando existen. Los
+recibos de los anillos 8, 10 y 11 conservan sus digestos `d194c70f…`,
+`fa3992cb…` y `f34f53f…`. Toda densidad, brecha, dual, reparación o margen
+movido a mano levanta `ContratoViolado` (P-141i), y el verificador autónomo
+rehace los tres bloques desde las partidas: RC 0 para un recibo conservador,
+RC 1 para uno no conservador y RC 2 ante una mutación de un byte (P-141j).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1310,3 +1362,13 @@ mutacion de un byte (P-140j).
 | toda restricción, combinación, `gamma` o casco manipulado levanta | P-140h |
 | los anillos 8, 10 y 11 conservan cuerpo y digest | P-140i |
 | el verificador autónomo da RC 1, 1, 0 y 2 sin importar `protocol` | P-140j |
+| `2x1 + 2x2 + 3x3 = 2` ocupa 2 de 4 celdas: `rho = 1/2` y caja 4 | P-141a |
+| la diagonal `(0,0),(1,1)` no es producto y se publica como acoplamiento | P-141b |
+| `min x1+x2+10x3` con `2x1+2x2+x3=3` separa `3/2` de `11`: brecha `19/2` | P-141c |
+| `12x1 + 10x2 = 24` sin entero repara `(1, 1)` a distancia L1 `2` | P-141d |
+| `3x1+2x2=5` con `3x1+3x2<=9` deja margen entero `4` | P-141e |
+| volumen, densidad y acoplamiento viajan en el casco sin romper conservación | P-141f |
+| el objetivo viaja y la brecha no rompe la conservación | P-141g |
+| reparación y margen viajan en el recibo | P-141h |
+| toda densidad, brecha, dual, reparación o margen manipulado levanta | P-141i |
+| el verificador autónomo da RC 0, 0, 1 y 0 sin importar `protocol` | P-141j |
