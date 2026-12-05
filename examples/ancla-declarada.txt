@@ -67,3 +67,11 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=c7f9ce4cf89269a51ba3eeae888dd9dd9ed2437b
 ruta=examples/predicado-censo.json
+#
+# 2026-12-05, octavo acto: el anillo 29 anade la energia de Dirichlet-Tellegen,
+# el flujo maximo entero y la autonomia de Cheeger; la pagina del censo cambia
+# de digest (f1dd31c1… -> bf94719d…). Se reancla en el commit que publica la
+# pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=39c19513478a052919ca227bc503ef2ecc1518c3
+ruta=examples/predicado-censo.json
