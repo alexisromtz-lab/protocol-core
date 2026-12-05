@@ -73,6 +73,7 @@ from protocol.composicion import (  # noqa: E402
     CaudalDeRama,
     ConversionUnidad,
     EmpaqueDeArista,
+    EnergiaMalla,
     FlujoDeRed,
     FlujoTipado,
     GeometriaMalla,
@@ -99,8 +100,11 @@ from protocol.composicion import (  # noqa: E402
     _defecto_de_frontera,
     _defecto_ternario,
     _descomposicion_mobius_de_corte,
+    _energia_de_malla,
+    _homologia_del_nervio,
     _mobius_de_defectos,
     _radio_capacidad_balance,
+    _rango_cg_minimal,
     a_dict_red,
     componer_dag,
     componer_desde_externos,
@@ -3488,6 +3492,370 @@ def _auto_test_anillo19(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo20(directorio: str) -> int:
+    """Ejercita el rango CG minimal, la energia de malla y los ciclos.
+
+    El 20a certifica el menor rango que iguala la distancia: la pareja del 18a
+    firma el rango 1 de dos filas y la clausura dual el de tres; una particion
+    de dos grupos firma el rango 2. El 20b suma la curvatura de la malla y la
+    ata al borde telescopico. El 20c publica el bosque generador y el ciclo
+    fundamental del nervio. El verificador autonomo recomputa las tres piezas y
+    refuta su manipulacion.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        ponderaciones=(),
+        perturbaciones=(),
+        acopladas=(),
+        capacidad_balance=(),
+        descomposicion_mobius: bool = False,
+        rango_cg_minimal: bool = False,
+    ) -> ReciboRed:
+        v = etapa("v", ("a", "u"))
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                (),
+                None,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                False,
+                tuple(acopladas),
+                False,
+                tuple(capacidad_balance),
+                False,
+                descomposicion_mobius,
+                False,
+                rango_cg_minimal,
+            ),
+        )
+
+    # 1 · el 20a certifica rango 1 por pareja, rango 1 por clausura dual y
+    # rango 2 por particion; el rango 0 se queda sin cortes.
+    rango_cero = _rango_cg_minimal([[2]], [-1], [0], [1], [1], 1, (0,))
+    if (
+        rango_cero is None
+        or rango_cero.rango_cg_minimal != 0
+        or rango_cero.cota_rango_0 != 1
+        or rango_cero.irreducible_a_rango_inferior
+    ):
+        print("AUTOTEST | fallo | el rango 0 no se certifica sin cortes")
+        return 1
+    rango_uno = _rango_cg_minimal(
+        [[-3], [-3]], [-2, -2], [0], [1], [1, 1], 2, (1,)
+    )
+    if (
+        rango_uno is None
+        or rango_uno.rango_cg_minimal != 1
+        or (rango_uno.multiplicadores_filas, rango_uno.divisor_cg) != ((-1, -1), 6)
+        or not rango_uno.igualdad_fuerte
+    ):
+        print("AUTOTEST | fallo | la pareja fuerte no firma el rango 1")
+        return 1
+    rango_dual = _rango_cg_minimal(
+        [[-3, -3], [-3, -3], [-3, -3]],
+        [-2, -2, -2],
+        [0, 0],
+        [1, 1],
+        [1, 1, 1],
+        3,
+        (0, 0),
+    )
+    if (
+        rango_dual is None
+        or rango_dual.rango_cg_minimal != 1
+        or (rango_dual.modulo, rango_dual.rango_cg, rango_dual.base_cg)
+        != (9, (0, 18), 9)
+        or rango_dual.alcanzables_cg != (0, 9, 18)
+    ):
+        print("AUTOTEST | fallo | la clausura dual no firma el rango 1")
+        return 1
+    rango_dos = _rango_cg_minimal(
+        [[-3, -3], [-3, -3], [-3, -3]],
+        [-2, -2, 1],
+        [0, 0],
+        [1, 1],
+        [1, 1, 1],
+        5,
+        (0, 0),
+    )
+    if (
+        rango_dos is None
+        or rango_dos.rango_cg_minimal != 2
+        or (
+            rango_dos.cota_rango_0,
+            rango_dos.mejor_cota_rango_1,
+            rango_dos.cota_rango_2,
+        )
+        != (3, 3, 5)
+        or rango_dos.grupos_rango2 != ((0, 1), (2,))
+    ):
+        print("AUTOTEST | fallo | el rango 2 no sube de 3 a 5")
+        return 1
+    if (
+        _rango_cg_minimal(
+            [[-4, -4], [-4, -4], [-4, -4], [-4, 1]],
+            [-2, -2, 0, 1],
+            [0, 0],
+            [1, 1],
+            [1, 1, 1, 1],
+            5,
+            (0, 0),
+        )
+        is not None
+    ):
+        print("AUTOTEST | fallo | el rango 2 certifico una distancia que no alcanza")
+        return 1
+
+    # 2 · la energia suma la curvatura y telescopa contra el borde.
+    malla = _radio_capacidad_balance(
+        [[2, 3]],
+        [5],
+        [0, 0],
+        [2, 2],
+        0,
+        1,
+        0,
+        1,
+        4,
+        4,
+        detalle_celdas=True,
+        geometria_malla=True,
+        energia_malla=True,
+    )
+    if malla is None or len(malla) != 12 or not isinstance(malla[11], EnergiaMalla):
+        print("AUTOTEST | fallo | la energia de malla no se publica")
+        return 1
+    energia = malla[11]
+    if (
+        energia.curvatura_acumulada,
+        energia.borde_telescopico,
+        energia.identidad_telescopica,
+        energia.excedente_marginal,
+        energia.deficit_marginal,
+        energia.excedente_neto,
+    ) != (1, 1, True, 3, -2, 1):
+        print("AUTOTEST | fallo | la curvatura de malla no telescopa")
+        return 1
+    if energia != _energia_de_malla(malla[9], 4, 4, malla[1], malla[2]):
+        print("AUTOTEST | fallo | la energia no se recomputa desde el detalle")
+        return 1
+
+    # 3 · la bandera de rango viaja en la red, revalida y el verificador
+    # refuta una cota movida a mano.
+    red_rango = red_de(
+        24,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        ponderaciones=(PonderacionDeVertice("v", 3),),
+        rango_cg_minimal=True,
+    )
+    datos_rango = a_dict_red(red_rango)
+    certificado = datos_rango["reparaciones_enteras"][0]["certificado"]
+    if (
+        datos_rango["flujo_tipado"].get("rango_cg_minimal") is not True
+        or certificado.get("metodo") != "rango_cg_minimal"
+        or certificado.get("rango_cg_minimal") != 1
+        or certificado.get("cota_rango_0") != 0
+        or certificado.get("mejor_cota_rango_1") != 6
+    ):
+        print("AUTOTEST | fallo | el rango minimal no viaja en la red")
+        return 1
+    if desde_dict_red(datos_rango).digest() != red_rango.digest():
+        print("AUTOTEST | fallo | la red de rango minimal no revalida")
+        return 1
+    destino_rango = os.path.join(directorio, "autotest-anillo20-rango")
+    generar(datos_rango, destino_rango)
+    codigo, salida = _correr_verificador(destino_rango)
+    if codigo != (0 if red_rango.conservado else 1) or "red |" not in salida:
+        print(
+            "AUTOTEST | fallo | el paquete de rango minimal devolvio RC %d" % codigo
+        )
+        print(salida)
+        return 1
+    ruta_rango = os.path.join(destino_rango, "recibo.json")
+    with open(ruta_rango, encoding="utf-8") as flujo:
+        manipulado_rango = json.load(flujo)
+    manipulado_rango["reparaciones_enteras"][0]["certificado"]["cota_rango_0"] = 99
+    with open(ruta_rango, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_rango, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_rango)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | la cota de rango manipulada no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+
+    # 4 · la energia viaja en la red, revalida y una curvatura movida levanta.
+    conjunta = PerturbacionCapacidadBalance(
+        "v",
+        "a->v",
+        1,
+        1,
+        4,
+        4,
+        detalle_celdas=True,
+        geometria_malla=True,
+        energia_malla=True,
+    )
+    red_energia = red_de(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        capacidad_balance=(conjunta,),
+    )
+    datos_energia = a_dict_red(red_energia)
+    publicada = datos_energia["estabilidades_capacidad_balance"][0].get("energia_malla")
+    if (
+        datos_energia["flujo_tipado"]["perturbaciones_capacidad_balance"][0].get(
+            "energia_malla"
+        )
+        is not True
+        or publicada is None
+        or publicada.get("curvatura_acumulada") != publicada.get("borde_telescopico")
+    ):
+        print("AUTOTEST | fallo | la energia de malla no viaja en la red")
+        return 1
+    if desde_dict_red(datos_energia).digest() != red_energia.digest():
+        print("AUTOTEST | fallo | la red con energia no revalida")
+        return 1
+    destino_energia = os.path.join(directorio, "autotest-anillo20-energia")
+    generar(datos_energia, destino_energia)
+    codigo, salida = _correr_verificador(destino_energia)
+    if codigo != (0 if red_energia.conservado else 1):
+        print("AUTOTEST | fallo | el paquete de energia devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta_energia = os.path.join(destino_energia, "recibo.json")
+    with open(ruta_energia, encoding="utf-8") as flujo:
+        manipulado_energia = json.load(flujo)
+    manipulado_energia["estabilidades_capacidad_balance"][0]["energia_malla"][
+        "curvatura_acumulada"
+    ] = 99
+    with open(ruta_energia, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_energia, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_energia)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | la curvatura manipulada no refuto (RC %d)" % codigo
+        )
+        print(salida)
+        return 1
+
+    # 5 · los ciclos fundamentales del triangulo viajan y el verificador
+    # refuta un ciclo movido a mano.
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    if _homologia_del_nervio([(0, 1), (0, 2), (1, 2)], 3, con_ciclos=True)[-2:] != (
+        ((0, 1), (0, 2)),
+        ((1, 0, 2),),
+    ):
+        print("AUTOTEST | fallo | el ciclo fundamental del triangulo no es exacto")
+        return 1
+    red_ciclos = red_de(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        perturbaciones=(p1, p2, p3),
+        acopladas=(
+            PerturbacionBidireccional(p1, p2),
+            PerturbacionBidireccional(p2, p3),
+            PerturbacionBidireccional(p1, p3),
+        ),
+        descomposicion_mobius=True,
+    )
+    if len(red_ciclos.descomposiciones_mobius) != 1:
+        print("AUTOTEST | fallo | la red no publica la descomposicion de ciclos")
+        return 1
+    descomposicion = red_ciclos.descomposiciones_mobius[0]
+    if (
+        descomposicion.bosque_generador,
+        descomposicion.ciclos_fundamentales,
+        descomposicion.soporte_en_ciclos,
+    ) != (((0, 1), (0, 2)), ((1, 0, 2),), (6, 7)):
+        print("AUTOTEST | fallo | el bosque o el ciclo fundamental no se publican")
+        return 1
+    datos_ciclos = a_dict_red(red_ciclos)
+    if desde_dict_red(datos_ciclos).digest() != red_ciclos.digest():
+        print("AUTOTEST | fallo | la red con ciclos no revalida")
+        return 1
+    destino_ciclos = os.path.join(directorio, "autotest-anillo20-ciclos")
+    generar(datos_ciclos, destino_ciclos)
+    codigo, salida = _correr_verificador(destino_ciclos)
+    if codigo != (0 if red_ciclos.conservado else 1):
+        print("AUTOTEST | fallo | el paquete de ciclos devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta_ciclos = os.path.join(destino_ciclos, "recibo.json")
+    with open(ruta_ciclos, encoding="utf-8") as flujo:
+        manipulado_ciclos = json.load(flujo)
+    manipulado_ciclos["descomposiciones_mobius"][0]["ciclos_fundamentales"] = [
+        [0, 1, 2]
+    ]
+    with open(ruta_ciclos, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_ciclos, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_ciclos)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print("AUTOTEST | fallo | el ciclo manipulado no refuto (RC %d)" % codigo)
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -3581,7 +3949,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # malla y nervio de acoplamiento) pasan por el verificador.
         if _auto_test_anillo19(segundo) != 0:
             return 1
-        print("AUTOTEST | 18 comprobaciones | conforme")
+        # 19 · los casos sinteticos del anillo 20 (rango CG minimal, energia
+        # de malla y ciclos fundamentales) pasan por el verificador.
+        if _auto_test_anillo20(segundo) != 0:
+            return 1
+        print("AUTOTEST | 19 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

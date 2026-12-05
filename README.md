@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 588 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 598 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -233,7 +233,7 @@ python3 -B examples/generar_dictamen_b2b.py                      # el paquete B2
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-b2b.json --salida-dir examples/dictamen-red-b2b   # la red multi-etapa con caudal exacto
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/inventario-b2b.csv --salida-dir /tmp/dictamen-csv       # el mismo paquete desde un inventario CSV
 python3 -B examples/generar_dictamen_b2b.py --check              # REPRODUCE (RC 0) · REFUTA (RC 1)
-python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 18 si la entrada es una red
+python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 19 si la entrada es una red
 
 ```
 
@@ -391,7 +391,7 @@ distingue `RC 0` (conserva), `RC 1` (válido y una fibra no cierra) y `RC 2`
 
 ```
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --salida-dir examples/dictamen-red-tipado-b2b   # el caudal por (sku, unidad), ∂₁ y procedencia
-python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 18 comprobaciones también sobre el caudal tipado
+python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-tipado-b2b.json --self-test   # 19 comprobaciones también sobre el caudal tipado
 ```
 
 **La conservación también es nodal.** El anillo 8 evalúa `(∂₁f)_v` en cada

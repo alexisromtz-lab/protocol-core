@@ -82,6 +82,7 @@ from protocol.composicion import (  # noqa: E402
     DescomposicionMobius,
     DetalleCelda,
     EmpaqueDeArista,
+    EnergiaMalla,
     EstadoDeFrontera,
     EstabilidadBidireccional,
     EstabilidadCapacidadBalance,
@@ -117,16 +118,21 @@ from protocol.composicion import (  # noqa: E402
     _descomposicion_mobius_de_corte,
     _dimension_racional,
     _distancia_a_reticulo,
+    _energia_de_malla,
     _factible_racional,
     _farkas_extendido,
     _geometria_de_malla,
     _homologia_del_nervio,
     _margen_entero_minimo,
+    _mejor_cota_dual_cg,
+    _mejor_cota_fuerte_cg,
+    _mejor_cota_fuerte_rango2,
     _mobius_de_defectos,
     _primer_punto_entero,
     _radio_bidireccional,
     _radio_capacidad_balance,
     _radio_estabilidad,
+    _rango_cg_minimal,
     _reparacion_entera,
     _reparacion_entera_dict,
     _resolver_exacto,
@@ -9014,4 +9020,583 @@ class TestRedAnillo19(_unittest.TestCase):
         )
         _sys.stderr.write(
             "MEDICION | P-191j | ciclo b1=1 rompe el bosque y dos modulos | rechaza\n"
+        )
+
+
+class TestRedAnillo20(_unittest.TestCase):
+    """Falsadores del anillo 20: rango CG minimal, energia de malla y ciclos."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
+        dual_cg: bool = False,
+        capacidad_balance=(),
+        dualidad_fuerte: bool = False,
+        descomposicion_mobius: bool = False,
+        dualidad_fuerte_rango2: bool = False,
+        rango_cg_minimal: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
+                dual_cg,
+                tuple(capacidad_balance),
+                dualidad_fuerte,
+                descomposicion_mobius,
+                dualidad_fuerte_rango2,
+                rango_cg_minimal,
+            ),
+        )
+
+    def test_p201a_el_rango_0_se_certifica_sin_cortes(self) -> None:
+        # La relajacion racional ya cae en un punto entero: su techo es la
+        # distancia entera y ningun corte hace falta.
+        matriz = [[2]]
+        terminos = [-1]
+        lows = [0]
+        highs = [1]
+        pesos = [1]
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            1,
+        )
+        certificado = _rango_cg_minimal(
+            matriz, terminos, lows, highs, pesos, 1, (0,)
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "rango_cg_minimal")
+        self.assertEqual(certificado.rango_cg_minimal, 0)
+        self.assertEqual(certificado.pasos_cg, 0)
+        self.assertEqual(certificado.cota_rango_0, 1)
+        self.assertEqual(certificado.mejor_cota_rango_1, 1)
+        self.assertEqual(certificado.cota_rango_2, 1)
+        self.assertFalse(certificado.irreducible_a_rango_inferior)
+        self.assertEqual(certificado.puntos_explorados, 1)
+        self.assertEqual(certificado.limite_puntos, 0)
+        por_metodo = _certificado_minimalidad(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            pesos,
+            1,
+            (0,),
+            rango_cg_minimal=True,
+        )
+        self.assertIsNotNone(por_metodo)
+        assert por_metodo is not None
+        self.assertEqual(por_metodo.metodo, "rango_cg_minimal")
+        self.assertEqual(por_metodo.rango_cg_minimal, 0)
+        _sys.stderr.write(
+            "MEDICION | P-201a | relajacion entera certifica rango 0 | sin corte\n"
+        )
+
+    def test_p201b_el_rango_1_cierra_con_la_pareja_fuerte(self) -> None:
+        # Dos filas iguales: la proyeccion de la pareja sube a 2 y el rango 0
+        # solo ve 0. El testigo fuerte es el que firma el certificado.
+        matriz = [[-3], [-3]]
+        terminos = [-2, -2]
+        lows = [0]
+        highs = [1]
+        pesos = [1, 1]
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            2,
+        )
+        self.assertEqual(
+            _mejor_cota_dual_cg(matriz, terminos, lows, highs, pesos, 2)[0], 2
+        )
+        self.assertEqual(
+            _mejor_cota_fuerte_cg(matriz, terminos, lows, highs, pesos, 2),
+            (2, (0, 1)),
+        )
+        certificado = _rango_cg_minimal(
+            matriz, terminos, lows, highs, pesos, 2, (1,)
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.rango_cg_minimal, 1)
+        self.assertEqual(certificado.cota_rango_0, 0)
+        self.assertEqual(certificado.mejor_cota_rango_1, 2)
+        self.assertEqual(certificado.cota_rango_2, 2)
+        self.assertTrue(certificado.irreducible_a_rango_inferior)
+        self.assertTrue(certificado.igualdad_fuerte)
+        self.assertEqual(
+            (
+                certificado.multiplicadores_filas,
+                certificado.divisor_cg,
+                certificado.cota_fuerte_cg,
+                certificado.pareja_fuerte,
+            ),
+            ((-1, -1), 6, 2, (0, 1)),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-201b | pareja fuerte firma el rango 1 | exacto\n"
+        )
+
+    def test_p201c_el_rango_1_cierra_con_la_clausura_dual(self) -> None:
+        # Tres filas identicas: ninguna pareja cierra 3, pero la clausura CG
+        # de una fila alcanza 3 con modulo 9. El dual es el testigo.
+        matriz = [[-3, -3], [-3, -3], [-3, -3]]
+        terminos = [-2, -2, -2]
+        lows = [0, 0]
+        highs = [1, 1]
+        pesos = [1, 1, 1]
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            3,
+        )
+        self.assertEqual(
+            _mejor_cota_fuerte_cg(matriz, terminos, lows, highs, pesos, 3),
+            (2, (1, 2)),
+        )
+        dual = _mejor_cota_dual_cg(matriz, terminos, lows, highs, pesos, 3)
+        self.assertIsNotNone(dual)
+        assert dual is not None
+        self.assertEqual(dual[0], 3)
+        certificado = _rango_cg_minimal(
+            matriz, terminos, lows, highs, pesos, 3, (0, 1)
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.rango_cg_minimal, 1)
+        self.assertEqual(certificado.cota_rango_0, 0)
+        self.assertEqual(certificado.mejor_cota_rango_1, 3)
+        self.assertFalse(certificado.igualdad_fuerte)
+        self.assertEqual(
+            (
+                certificado.multiplicadores,
+                certificado.modulo,
+                certificado.divisor_cg,
+                certificado.rango_cg,
+                certificado.base_cg,
+            ),
+            ((-1, -1, -1), 9, 9, (0, 18), 9),
+        )
+        self.assertEqual(certificado.alcanzables_cg, (0, 9, 18))
+        _sys.stderr.write(
+            "MEDICION | P-201c | clausura dual firma el rango 1 | modulo 9\n"
+        )
+
+    def test_p201d_el_rango_2_solo_aparece_si_el_1_no_cierra(self) -> None:
+        # Con b = (-2,-2,1) el rango 0 ve 3 y el rango 1 tambien 3; solo la
+        # particion en dos grupos sube a 5 y certifica el optimo.
+        matriz = [[-3, -3], [-3, -3], [-3, -3]]
+        terminos = [-2, -2, 1]
+        lows = [0, 0]
+        highs = [1, 1]
+        pesos = [1, 1, 1]
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            5,
+        )
+        self.assertEqual(
+            _mejor_cota_fuerte_cg(matriz, terminos, lows, highs, pesos, 5),
+            (3, (1, 2)),
+        )
+        self.assertEqual(
+            _mejor_cota_fuerte_rango2(matriz, terminos, lows, highs, pesos, 5, (0, 0)),
+            (5, ((0, 1), (2,))),
+        )
+        certificado = _rango_cg_minimal(
+            matriz, terminos, lows, highs, pesos, 5, (0, 0)
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.rango_cg_minimal, 2)
+        self.assertEqual(certificado.pasos_cg, 2)
+        self.assertEqual(certificado.cota_rango_0, 3)
+        self.assertEqual(certificado.mejor_cota_rango_1, 3)
+        self.assertEqual(certificado.cota_rango_2, 5)
+        self.assertEqual(certificado.multiplicadores, (1, 1, -1))
+        self.assertEqual(certificado.divisor_cg, 3)
+        self.assertEqual(certificado.cota_cg_rango2, 5)
+        self.assertEqual(certificado.grupos_rango2, ((0, 1), (2,)))
+        self.assertTrue(certificado.igualdad_rango2)
+        _sys.stderr.write(
+            "MEDICION | P-201d | rango 2 sube de 3 a 5 y firma | escala\n"
+        )
+
+    def test_p201e_sin_cota_hasta_rango_2_el_certificado_cede(self) -> None:
+        # Cuatro filas con b = (-2,-2,0,1): ninguna cota de rango <= 2 llega
+        # a 5. El metodo devuelve None y la certificacion cae al barrido.
+        matriz = [[-4, -4], [-4, -4], [-4, -4], [-4, 1]]
+        terminos = [-2, -2, 0, 1]
+        lows = [0, 0]
+        highs = [1, 1]
+        pesos = [1, 1, 1, 1]
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            5,
+        )
+        self.assertIsNone(
+            _rango_cg_minimal(matriz, terminos, lows, highs, pesos, 5, (0, 0))
+        )
+        certificado = _certificado_minimalidad(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            pesos,
+            5,
+            (0, 0),
+            dualidad_fuerte=True,
+            dualidad_fuerte_rango2=True,
+            rango_cg_minimal=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "barrido_lexicografico")
+        sin_bandera = _certificado_minimalidad(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            pesos,
+            5,
+            (0, 0),
+            dualidad_fuerte=True,
+            dualidad_fuerte_rango2=True,
+        )
+        self.assertEqual(sin_bandera.metodo, "barrido_lexicografico")
+        _sys.stderr.write(
+            "MEDICION | P-201e | sin cota de rango 2 cede al barrido | None\n"
+        )
+
+    def test_p201f_las_cotas_flojas_no_certifican_y_los_mal_tipos_se_ven(self) -> None:
+        # Una cota que no iguala la distancia nunca certifica; una caja
+        # infinita o pesos invalidos se rechazan sin excepcion.
+        matriz = [[1], [1], [1], [1]]
+        terminos = [0, 1, 2, 3]
+        pesos = [1, 1, 1, 1]
+        self.assertEqual(
+            _mejor_cota_fuerte_cg(matriz, terminos, [0], [3], pesos, 4),
+            (3, (0, 3)),
+        )
+        self.assertIsNone(
+            _rango_cg_minimal([], [], [], [], [], 0, ())
+        )
+        self.assertIsNone(
+            _rango_cg_minimal(matriz, terminos, [0], [None], pesos, 4, (1,))
+        )
+        self.assertIsNone(
+            _rango_cg_minimal(matriz, terminos, [0], [3], [1, 1, 1], 4, (1,))
+        )
+        self.assertIsNone(
+            _rango_cg_minimal(matriz, terminos, [0], [3], [1, 1, 1, 0], 4, (1,))
+        )
+        self.assertIsNone(
+            _rango_cg_minimal(matriz, terminos, [0], [3], pesos, 4, (1, 0))
+        )
+        self.assertIsNone(
+            _mejor_cota_dual_cg(matriz, terminos, [0], [3], pesos, 0)
+        )
+        self.assertIsNone(
+            _mejor_cota_fuerte_cg(matriz, terminos, [0], [3], [1, 1], 4)
+        )
+        _sys.stderr.write(
+            "MEDICION | P-201f | cota floja no firma y el mal tipo cede | guarda\n"
+        )
+
+    def test_p201g_la_bandera_de_rango_viaja_y_el_certificado_se_recomputa(
+        self,
+    ) -> None:
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+            rango_cg_minimal=True,
+        )
+        self.assertEqual(len(red.reparaciones_enteras), 1)
+        reparacion = red.reparaciones_enteras[0]
+        self.assertEqual(reparacion.distancia_l1_minima, 6)
+        self.assertIsNotNone(reparacion.certificado)
+        assert reparacion.certificado is not None
+        self.assertEqual(reparacion.certificado.metodo, "rango_cg_minimal")
+        self.assertEqual(reparacion.certificado.rango_cg_minimal, 1)
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["rango_cg_minimal"], True)
+        publicada = datos["reparaciones_enteras"][0]["certificado"]
+        self.assertEqual(publicada["metodo"], "rango_cg_minimal")
+        self.assertEqual(publicada["rango_cg_minimal"], 1)
+        self.assertEqual(publicada["pasos_cg"], 1)
+        self.assertEqual(publicada["cota_rango_0"], 0)
+        self.assertEqual(publicada["mejor_cota_rango_1"], 6)
+        self.assertEqual(publicada["cota_rango_2"], 6)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["reparaciones_enteras"][0]["certificado"]["cota_rango_0"] = 99
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["flujo_tipado"]["rango_cg_minimal"] = 1
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        sin = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+        )
+        datos_sin = a_dict_red(sin)
+        self.assertNotIn("rango_cg_minimal", datos_sin["flujo_tipado"])
+        self.assertNotEqual(
+            datos_sin["reparaciones_enteras"][0]["certificado"]["metodo"],
+            "rango_cg_minimal",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-201g | bandera fiel, recomputada y mal tipada | guarda\n"
+        )
+
+    def test_p201h_la_energia_de_la_malla_telescopa_en_la_frontera(self) -> None:
+        malla = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+            geometria_malla=True,
+            energia_malla=True,
+        )
+        self.assertIsNotNone(malla)
+        assert malla is not None
+        self.assertEqual(len(malla), 12)
+        self.assertIsInstance(malla[11], EnergiaMalla)
+        energia = malla[11]
+        self.assertEqual(
+            (
+                energia.curvatura_acumulada,
+                energia.borde_telescopico,
+                energia.identidad_telescopica,
+                energia.excedente_marginal,
+                energia.deficit_marginal,
+                energia.excedente_neto,
+            ),
+            (1, 1, True, 3, -2, 1),
+        )
+        self.assertEqual(
+            energia.excedente_neto,
+            energia.excedente_marginal + energia.deficit_marginal,
+        )
+        self.assertEqual(
+            energia, _energia_de_malla(malla[9], 4, 4, malla[1], malla[2])
+        )
+        vacia = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            geometria_malla=True,
+            energia_malla=True,
+        )
+        self.assertIsNotNone(vacia)
+        assert vacia is not None
+        self.assertEqual(vacia[9], ())
+        self.assertEqual(vacia[11], malla[11])
+        _sys.stderr.write(
+            "MEDICION | P-201h | curvatura 1 telescopa y la vacia se anula | exacto\n"
+        )
+
+    def test_p201i_la_energia_exige_geometria_y_viaja_recomputada(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            PerturbacionCapacidadBalance(
+                "V", "A->V", 1, 1, 4, 4, energia_malla=True
+            )
+        conjunta = PerturbacionCapacidadBalance(
+            "V",
+            "A->V",
+            1,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+            geometria_malla=True,
+            energia_malla=True,
+        )
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunta,),
+        )
+        estabilidad = red.estabilidades_capacidad_balance[0]
+        self.assertIsInstance(estabilidad.energia, EnergiaMalla)
+        assert estabilidad.energia is not None
+        self.assertTrue(estabilidad.energia.identidad_telescopica)
+        datos = a_dict_red(red)
+        crudo = datos["flujo_tipado"]["perturbaciones_capacidad_balance"][0]
+        self.assertIs(crudo["energia_malla"], True)
+        publicada = datos["estabilidades_capacidad_balance"][0]["energia_malla"]
+        self.assertEqual(
+            set(publicada),
+            {
+                "curvatura_acumulada",
+                "borde_telescopico",
+                "identidad_telescopica",
+                "excedente_marginal",
+                "deficit_marginal",
+                "excedente_neto",
+                "celdas_envolvente_pareto",
+                "excedente_pareto_vs_caja",
+            },
+        )
+        self.assertEqual(
+            publicada["curvatura_acumulada"], publicada["borde_telescopico"]
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["estabilidades_capacidad_balance"][0]["energia_malla"][
+            "curvatura_acumulada"
+        ] = 99
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["flujo_tipado"]["perturbaciones_capacidad_balance"][0][
+            "energia_malla"
+        ] = "si"
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-201i | energia fiel, exigida y recomputada | guarda\n"
+        )
+
+    def test_p201j_el_bosque_y_el_ciclo_fundamental_se_publican(self) -> None:
+        self.assertEqual(
+            _homologia_del_nervio([(0, 1), (1, 2)], 3, con_ciclos=True),
+            (
+                3,
+                ((0, 1), (1, 2)),
+                1,
+                0,
+                True,
+                True,
+                ((0, 1), (1, 2)),
+                (),
+            ),
+        )
+        self.assertEqual(
+            _homologia_del_nervio([(0, 1), (0, 2), (1, 2)], 3, con_ciclos=True),
+            (
+                3,
+                ((0, 1), (0, 2), (1, 2)),
+                1,
+                1,
+                False,
+                False,
+                ((0, 1), (0, 2)),
+                ((1, 0, 2),),
+            ),
+        )
+        with self.assertRaises(ContratoViolado):
+            _homologia_del_nervio([(0, 3)], 3, con_ciclos=True)
+        p1 = PerturbacionDeclarada("V", 1)
+        p2 = PerturbacionDeclarada("V", 2)
+        p3 = PerturbacionDeclarada("V", 3)
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(p1, p2, p3),
+            perturbaciones_acopladas=(
+                PerturbacionBidireccional(p1, p2),
+                PerturbacionBidireccional(p2, p3),
+                PerturbacionBidireccional(p1, p3),
+            ),
+            descomposicion_mobius=True,
+        )
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertEqual(descomposicion.clase_topologica, "un_ciclo")
+        self.assertEqual(descomposicion.betti_1, 1)
+        self.assertEqual(descomposicion.bosque_generador, ((0, 1), (0, 2)))
+        self.assertEqual(descomposicion.ciclos_fundamentales, ((1, 0, 2),))
+        self.assertEqual(descomposicion.soporte_en_ciclos, (6, 7))
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        self.assertEqual(publicada["bosque_generador"], [[0, 1], [0, 2]])
+        self.assertEqual(publicada["ciclos_fundamentales"], [[1, 0, 2]])
+        self.assertEqual(publicada["soporte_en_ciclos"], [6, 7])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["descomposiciones_mobius"][0]["ciclos_fundamentales"] = [[0, 1, 2]]
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-201j | bosque y ciclo fundamental publicados | exacto\n"
         )

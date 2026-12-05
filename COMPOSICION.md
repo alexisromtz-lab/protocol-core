@@ -1463,6 +1463,86 @@ cuerpo serializado y el digest de los anillos 5 a 18 son idénticos byte a byte
 refuta cualquier bandera, geometría o Betti movido a mano (P-191c, P-191g,
 P-191j).
 
+### Rango CG minimal, energía telescópica y ciclos fundamentales
+
+El anillo 20 cierra el arco de Chvátal–Gomory: el 20a pregunta **cuánto rango
+hace falta** en vez de usar todo el disponible, el 20b convierte la malla en
+un objeto con energía y teorema telescópico, y el 20c publica una base explícita
+de ciclos del nervio en lugar de solo su primer número de Betti.
+
+**20a — rango CG minimal.** Los anillos 17 a 19 miden cotas de rango 0, 1 y 2
+por separado; el 20a las ordena. Con
+`FlujoTipado.rango_cg_minimal = True`, `_rango_cg_minimal` evalúa tres cotas
+inferiores crecientes y certifica la primera que **iguala** la distancia
+entera:
+`cota_rango_0 = ceil(d_Q)` (el techo de la distancia L1 racional),
+`mejor_cota_rango_1 = max(clausura CG de una fila 17a, proyección de una pareja
+18a)` y `cota_rango_2 = max(rango 1, dos grupos agregados 19a)`. El certificado
+`metodo = "rango_cg_minimal"` publica `rango_cg_minimal`, `pasos_cg = rango`,
+las tres cotas, `cota_dual = distancia` y
+`irreducible_a_rango_inferior = rango > 0`. El testigo se toma del ayudante que
+cierra: la pareja fuerte prefiere sobre la clausura dual en rango 1 y la
+partición de dos grupos en rango 2. Si ninguna cota de rango `≤ 2` alcanza la
+distancia —o se agota `LIMITE_RANGO2 = 20000`— devuelve `None` y el certificado
+**cede** al barrido lexicográfico sin publicar una cota floja.
+Para `M = [[-3],[-3]]`, `b = [-2,-2]`, caja `[0,1]` y pesos unitarios, la
+relajación racional da `0`, la pareja `(0,1)` cierra `2` con
+`multiplicadores_filas = (-1,-1)` y `divisor_cg = 6` (P-201b). Para
+`[[-3,-3]]` repetida tres veces con `b = [-2,-2,-2]`, la pareja solo ve `2`,
+pero la clausura dual alcanza `3` con `modulo = 9`,
+`rango_cg = (0,18)`, `base_cg = 9` y `alcanzables_cg = (0,9,18)` (P-201c).
+Con `b = [-2,-2,1]` las cotas de rango 0 y 1 se quedan en `3`; solo la
+partición `((0,1),(2,))` con multiplicadores `(1,1,-1)` y `divisor_cg = 3` sube
+a `5` y certifica (P-201d). Una caja `[[-4,-4],[-4,-4],[-4,-4],[-4,1]]` con
+`b = [-2,-2,0,1]` exige `5` que ningún rango `≤ 2` alcanza, y el método cede
+(P-201e). Una cota que no iguala la distancia nunca firma (P-201f). La bandera
+viaja en el flujo, se revalida y un valor no booleano o una cota movida a mano
+levantan `ContratoViolado` (P-201g).
+
+**20b — energía de malla y teorema telescópico.** La geometría del 19b publica
+la curvatura mixta por bloque; el 20b la **suma** y la ata a la frontera. Con
+`PerturbacionCapacidadBalance(..., energia_malla = True)` —que exige
+`geometria_malla = True` y, por tanto, `detalle_celdas = True`— la malla añade
+`EnergiaMalla` con `curvatura_acumulada = Σκ(t,s)`, `borde_telescopico` (la
+misma suma reescrita como incidencia orientada `+ − − +` de los vértices),
+`identidad_telescopica = (curvatura_acumulada == borde_telescopico)`,
+`excedente_marginal` (suma de curvaturas positivas), `deficit_marginal` (suma de
+las negativas), `excedente_neto = curvatura_acumulada`, la
+`celdas_envolvente_pareto` y el `excedente_pareto_vs_caja` (costo entero de las
+celdas de Pareto fuera de la caja segura; `-1` en un eje significa que la caja
+no existe). En un rectángulo lleno la incidencia solo deja las cuatro esquinas,
+así que la identidad se reduce a
+`C(0,0) + C(T,S) − C(T,0) − C(0,S) = Σκ`; con celdas ausentes describe la
+frontera de la unión de bloques completos. Para `2x₁ + 3x₂ = 5`, caja `[0,2]²`
+y malla `4 × 4`, la curvatura acumulada es `1`, el borde telescópico también
+`1`, `excedente_marginal = 3`, `deficit_marginal = −2` y
+`excedente_neto = 1` (P-201h). Sin `detalle_celdas` el detalle serializado sigue
+siendo `()` pero la energía se calcula igual; con la bandera y sin geometría el
+contrato se rompe (P-201i). La energía viaja, se recomputa y una curvatura
+movida a mano levanta `ContratoViolado` (P-201i).
+
+**20c — bosque generador y ciclos fundamentales.** El 19c publicó `b₁`; el 20c
+publica **qué** ciclos lo generan. `_bosque_y_ciclos_del_nervio` construye un
+bosque generador determinista (aristas en orden canónico, unión–búsqueda) y, por
+cada arista que no entra al bosque, el ciclo fundamental único que cierra con el
+camino del bosque. `DescomposicionMobius` añade `bosque_generador`,
+`ciclos_fundamentales` (cada ciclo como secuencia de vértices orientada) y
+`soporte_en_ciclos` (las máscaras de módulos que algún ciclo toca), de modo que
+`|ciclos_fundamentales| = b₁` y su unión con el bosque reconstruye el nervio.
+Para el triángulo `(0,1),(0,2),(1,2)` el bosque es `((0,1),(0,2))` y el único
+ciclo fundamental `((1,0,2),)` con `soporte_en_ciclos = (6,7)` (P-201j); para el
+árbol `(0,1),(1,2)` el bosque es todo el nervio y no hay ciclos. Una arista
+fuera de rango o un lazo levantan `ContratoViolado`, y una lista de ciclos
+movida a mano rompe el digest (P-201j).
+
+**La forma vieja no se rompe.** `rango_cg_minimal` y `energia_malla` son
+opt-in y solo se emiten cuando el flujo los declara. Sin anillo 20 el cuerpo
+serializado y el digest de los anillos 5 a 19 son idénticos byte a byte
+(P-201g, P-201i). `_homologia_del_nervio` conserva su tupla de seis elementos
+por defecto; solo la descomposición de Möbius pide `con_ciclos = True`. El
+verificador autónomo recompone el rango, la energía y los ciclos y refuta
+cualquier bandera, curvatura o ciclo movido a mano (P-201g, P-201i, P-201j).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1789,3 +1869,13 @@ P-191j).
 | el nervio de un árbol mide `b₁ = 0`, el del ciclo `b₁ = 1`, y las aristas ajenas se rechazan | P-191h |
 | un bosque anula los dividendos de clique de orden tres | P-191i |
 | el ciclo rompe el bosque y dos módulos no publican Möbius | P-191j |
+| la relajación entera certifica rango 0 sin cortes | P-201a |
+| la pareja fuerte firma el rango 1 con `divisor_cg = 6` | P-201b |
+| la clausura dual firma el rango 1 con `módulo 9` | P-201c |
+| solo la partición de rango 2 sube de `3` a `5` y firma | P-201d |
+| sin cota hasta rango 2 el certificado cede al barrido | P-201e |
+| una cota floja no firma y los malos tipos ceden | P-201f |
+| la bandera de rango viaja, se recomputa y la cota movida levanta | P-201g |
+| la curvatura `1` telescopa contra el borde y la malla vacía se anula | P-201h |
+| la energía exige geometría, viaja y se recomputa | P-201i |
+| el bosque y el ciclo fundamental se publican y el ciclo movido rompe | P-201j |

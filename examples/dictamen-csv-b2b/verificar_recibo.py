@@ -3290,6 +3290,478 @@ def _cota_fuerte_rango2(
     return None
 
 
+def _mejor_cota_dual_cg(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    limite_duales: int = LIMITE_DUALES,
+    limite_cg: int = LIMITE_CG,
+) -> Optional[
+    Tuple[int, Tuple[int, ...], int, int, int, int, int, Tuple[int, int], Tuple[int, ...]]
+]:
+    """Mejor cota escalar CG, cierre o no la distancia (anillo 20a)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if len(pesos) != filas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if limite_duales < 1 or limite_cg < 1:
+        return None
+    objetivo_buscado = int(distancia)
+    if objetivo_buscado <= 0:
+        return None
+    tamano = 1
+    for peso in pesos:
+        tamano *= 2 * int(peso) + 1
+        if tamano > limite_duales:
+            break
+    if tamano <= limite_duales:
+        candidatos = (
+            lam
+            for lam in _itertools.product(
+                *(range(-int(peso), int(peso) + 1) for peso in pesos)
+            )
+            if any(valor != 0 for valor in lam)
+        )
+    else:
+        candidatos = (
+            lam
+            for indice in range(filas)
+            for paso in range(1, int(pesos[indice]) + 1)
+            for lam in (
+                tuple(
+                    paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+                tuple(
+                    -paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+            )
+        )
+    mejor: Optional[
+        Tuple[
+            int,
+            Tuple[int, ...],
+            int,
+            int,
+            int,
+            int,
+            int,
+            Tuple[int, int],
+            Tuple[int, ...],
+        ]
+    ] = None
+    explorados = 0
+    for lam in candidatos:
+        if any(
+            isinstance(valor, bool) or not isinstance(valor, int) for valor in lam
+        ):
+            continue
+        explorados += 1
+        coeficientes = tuple(
+            sum(int(lam[i]) * int(matriz[i][j]) for i in range(filas))
+            for j in range(columnas)
+        )
+        conjunto = _alcanzables_cg(coeficientes, lows, highs, limite_cg)
+        if conjunto is None:
+            continue
+        bajo, alto, valores = conjunto
+        if not valores:
+            continue
+        objetivo = sum(int(lam[i]) * int(terminos[i]) for i in range(filas))
+        base = min(valores, key=lambda valor: (abs(objetivo - valor), valor))
+        cota = abs(objetivo - base)
+        if cota > objetivo_buscado:
+            raise ValueError("la cota CG excede la distancia minima")
+        modulo = 0
+        for coeficiente in coeficientes:
+            modulo = _gcd(modulo, abs(coeficiente))
+        candidato = (
+            cota,
+            tuple(int(valor) for valor in lam),
+            bajo,
+            alto,
+            modulo,
+            explorados,
+            base,
+            (valores[0], valores[-1]),
+            valores,
+        )
+        if mejor is None or (
+            cota,
+            tuple(-valor for valor in lam),
+        ) > (mejor[0], tuple(-valor for valor in mejor[1])):
+            mejor = candidato
+    return mejor
+
+
+def _mejor_cota_fuerte_cg(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    limite_fuerte: int = LIMITE_FUERTE,
+) -> Optional[Tuple[int, Tuple[int, int]]]:
+    """Mejor cota fuerte de una pareja de filas, cierre o no (anillo 20a)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if filas < 2:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if len(pesos) != filas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    objetivo = int(distancia)
+    if objetivo <= 0 or limite_fuerte < 1:
+        return None
+    mejor: Optional[Tuple[int, Tuple[int, int]]] = None
+    for primera in range(filas):
+        for segunda in range(primera + 1, filas):
+            pares = _proyeccion_pareja(
+                matriz,
+                lows,
+                highs,
+                primera,
+                segunda,
+                limite_fuerte=limite_fuerte,
+            )
+            if pares is None:
+                continue
+            coste = min(
+                int(pesos[primera]) * abs(valor_p - int(terminos[primera]))
+                + int(pesos[segunda]) * abs(valor_q - int(terminos[segunda]))
+                for valor_p, valor_q in pares
+            )
+            if coste > objetivo:
+                raise ValueError("la cota fuerte CG excede la distancia minima")
+            if mejor is None or (coste, primera, segunda) > (
+                mejor[0],
+                mejor[1][0],
+                mejor[1][1],
+            ):
+                mejor = (coste, (primera, segunda))
+    return mejor
+
+
+def _mejor_cota_fuerte_rango2(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    testigo: Sequence[int],
+    limite_rango2: int = LIMITE_RANGO2,
+) -> Optional[Tuple[int, Tuple[Tuple[int, ...], Tuple[int, ...]]]]:
+    """Mejor cota de rango 2 sobre una particion de filas (anillo 20a)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if filas < 3:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if len(pesos) != filas or len(testigo) != columnas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    objetivo = int(distancia)
+    if objetivo <= 0 or limite_rango2 < 1:
+        return None
+    residuo = tuple(
+        sum(int(matriz[i][j]) * int(testigo[j]) for j in range(columnas))
+        - int(terminos[i])
+        for i in range(filas)
+    )
+    multiplicadores = [
+        int(pesos[i]) if residuo[i] > 0 else (-int(pesos[i]) if residuo[i] < 0 else 0)
+        for i in range(filas)
+    ]
+    activas = tuple(i for i in range(filas) if multiplicadores[i] != 0)
+    if len(activas) < 3:
+        return None
+    if (1 << (len(activas) - 1)) - 1 > limite_rango2:
+        return None
+    mejor: Optional[Tuple[int, Tuple[Tuple[int, ...], Tuple[int, ...]]]] = None
+    for mascara in range(1, (1 << len(activas)) - 1, 2):
+        grupo_a = tuple(
+            activas[pos] for pos in range(len(activas)) if mascara & (1 << pos)
+        )
+        grupo_b = tuple(
+            activas[pos] for pos in range(len(activas)) if not mascara & (1 << pos)
+        )
+        if not grupo_a or not grupo_b:
+            continue
+        vector_p = [
+            sum(multiplicadores[i] * int(matriz[i][j]) for i in grupo_a)
+            for j in range(columnas)
+        ]
+        vector_q = [
+            sum(multiplicadores[i] * int(matriz[i][j]) for i in grupo_b)
+            for j in range(columnas)
+        ]
+        pares = _proyeccion_dos_vectores(
+            vector_p,
+            vector_q,
+            lows,
+            highs,
+            limite_fuerte=limite_rango2,
+        )
+        if pares is None:
+            continue
+        agregado_p = sum(multiplicadores[i] * int(terminos[i]) for i in grupo_a)
+        agregado_q = sum(multiplicadores[i] * int(terminos[i]) for i in grupo_b)
+        coste = min(
+            abs(valor_p - agregado_p) + abs(valor_q - agregado_q)
+            for valor_p, valor_q in pares
+        )
+        if coste > objetivo:
+            raise ValueError("la cota de rango 2 excede la distancia minima")
+        if mejor is None or (coste, grupo_a, grupo_b) > (
+            mejor[0],
+            mejor[1][0],
+            mejor[1][1],
+        ):
+            mejor = (coste, (grupo_a, grupo_b))
+    return mejor
+
+
+def _rango_cg_minimal(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    testigo: Sequence[int],
+    limite_duales: int = LIMITE_DUALES,
+    limite_fuerte: int = LIMITE_FUERTE,
+    limite_rango2: int = LIMITE_RANGO2,
+) -> Optional[Dict[str, object]]:
+    """Certifica el menor rango CG que alcanza la distancia (anillo 20a)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(pesos) != filas or len(testigo) != columnas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    objetivo = int(distancia)
+    if objetivo <= 0:
+        return None
+
+    racional = _costo_racional_l1(matriz, terminos, lows, highs)
+    cota_rango_0 = (
+        0
+        if racional is None
+        else (racional.numerator + racional.denominator - 1)
+        // racional.denominator
+    )
+    if cota_rango_0 > objetivo:
+        raise ValueError("la cota de rango 0 excede la distancia minima")
+
+    dual = _mejor_cota_dual_cg(
+        matriz,
+        terminos,
+        inferiores,
+        superiores,
+        pesos,
+        objetivo,
+        limite_duales=limite_duales,
+    )
+    fuerte = _mejor_cota_fuerte_cg(
+        matriz,
+        terminos,
+        inferiores,
+        superiores,
+        pesos,
+        objetivo,
+        limite_fuerte=limite_fuerte,
+    )
+    mejor_rango_1 = max(
+        0 if dual is None else dual[0],
+        0 if fuerte is None else fuerte[0],
+    )
+    if mejor_rango_1 > objetivo:
+        raise ValueError("la cota de rango 1 excede la distancia minima")
+
+    rango2 = _mejor_cota_fuerte_rango2(
+        matriz,
+        terminos,
+        inferiores,
+        superiores,
+        pesos,
+        objetivo,
+        testigo,
+        limite_rango2=limite_rango2,
+    )
+    cota_rango_2 = max(
+        mejor_rango_1,
+        0 if rango2 is None else rango2[0],
+    )
+    if cota_rango_2 > objetivo:
+        raise ValueError("la cota de rango 2 excede la distancia minima")
+
+    if cota_rango_0 == objetivo:
+        rango = 0
+    elif mejor_rango_1 == objetivo:
+        rango = 1
+    elif cota_rango_2 == objetivo:
+        rango = 2
+    else:
+        return None
+
+    cuerpo: Dict[str, object] = {
+        "metodo": "rango_cg_minimal",
+        "filas": filas,
+        "columnas": columnas,
+        "distancia": objetivo,
+        "cota_dual": objetivo,
+        "pasos_cg": rango,
+        "rango_cg_minimal": rango,
+        "cota_rango_0": cota_rango_0,
+        "mejor_cota_rango_1": mejor_rango_1,
+        "cota_rango_2": cota_rango_2,
+        "irreducible_a_rango_inferior": rango > 0,
+    }
+    if rango == 0:
+        cuerpo["puntos_explorados"] = 1
+        cuerpo["limite_puntos"] = 0
+    elif rango == 1 and fuerte is not None and fuerte[0] == objetivo:
+        witness = _cota_fuerte_cg(
+            matriz,
+            terminos,
+            inferiores,
+            superiores,
+            pesos,
+            objetivo,
+            testigo,
+            limite_fuerte=limite_fuerte,
+        )
+        if witness is None:  # pragma: no cover - la cota ya se midio
+            return None
+        valor, multiplicadores, divisor, pareja, exploradas = witness
+        cuerpo.update(
+            {
+                "multiplicadores": list(multiplicadores),
+                "multiplicadores_filas": list(multiplicadores),
+                "divisor_cg": divisor,
+                "cota_fuerte_cg": valor,
+                "pareja_fuerte": list(pareja),
+                "igualdad_fuerte": True,
+                "puntos_explorados": exploradas,
+                "limite_puntos": limite_fuerte,
+            }
+        )
+    elif rango == 1 and dual is not None and dual[0] == objetivo:
+        (
+            valor,
+            multiplicadores,
+            bajo,
+            alto,
+            modulo,
+            explorados,
+            base,
+            rango_cg,
+            valores,
+        ) = dual
+        cuerpo.update(
+            {
+                "multiplicadores": list(multiplicadores),
+                "modulo": modulo,
+                "divisor_cg": modulo,
+                "rango_dual": list(rango_cg),
+                "base_cg": base,
+                "rango_cg": list(rango_cg),
+                "puntos_explorados": explorados,
+                "limite_puntos": limite_duales,
+            }
+        )
+        if len(valores) <= LIMITE_ALCANZABLES_CG:
+            cuerpo["alcanzables_cg"] = list(valores)
+    else:
+        witness = _cota_fuerte_rango2(
+            matriz,
+            terminos,
+            inferiores,
+            superiores,
+            pesos,
+            objetivo,
+            testigo,
+            limite_rango2=limite_rango2,
+        )
+        if witness is None:  # pragma: no cover - la cota ya se midio
+            return None
+        valor, multiplicadores, divisor, grupos, exploradas = witness
+        cuerpo.update(
+            {
+                "multiplicadores": list(multiplicadores),
+                "divisor_cg": divisor,
+                "cota_cg_rango2": valor,
+                "grupos_rango2": [list(grupo) for grupo in grupos],
+                "igualdad_rango2": True,
+                "puntos_explorados": exploradas,
+                "limite_puntos": limite_rango2,
+            }
+        )
+    return cuerpo
+
+
 def _certificado_minimalidad(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -3306,6 +3778,7 @@ def _certificado_minimalidad(
     limite_fuerte: int = LIMITE_FUERTE,
     dualidad_fuerte_rango2: bool = False,
     limite_rango2: int = LIMITE_RANGO2,
+    rango_cg_minimal: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Certifica que ningun punto de la caja mejora la reparacion (15a/16a/17a/18a).
 
@@ -3331,6 +3804,21 @@ def _certificado_minimalidad(
     highs = tuple(int(alto) for alto in superiores)
     if any(alto is None for alto in highs):
         return None
+    if rango_cg_minimal:
+        minimal = _rango_cg_minimal(
+            matriz,
+            terminos,
+            inferiores,
+            superiores,
+            pesos,
+            int(distancia),
+            testigo,
+            limite_duales=limite_duales,
+            limite_fuerte=limite_fuerte,
+            limite_rango2=limite_rango2,
+        )
+        if minimal is not None:
+            return minimal
     if dualidad_fuerte_rango2:
         fuerte_rango2 = _cota_fuerte_rango2(
             matriz,
@@ -3922,6 +4410,94 @@ def _geometria_de_malla(
     }
 
 
+def _energia_de_malla(
+    detalles: Sequence[Dict[str, object]],
+    limite_balance: int,
+    limite_capacidad: int,
+    caja_capacidad: int,
+    caja_balance: int,
+) -> Dict[str, object]:
+    """Curvatura acumulada y teorema telescopico de la malla (20b)."""
+
+    costos: Dict[Tuple[int, int], int] = {}
+    pares: Dict[Tuple[int, int], Tuple[int, Fraction]] = {}
+    for detalle in detalles:
+        costo_entero = detalle.get("costo_entero")
+        if costo_entero is None:
+            continue
+        celda = (int(detalle["capacidad"]), int(detalle["balance"]))
+        costos[celda] = int(costo_entero)
+        crudo_racional = detalle.get("costo_racional")
+        if crudo_racional is not None:
+            pares[celda] = (
+                int(costo_entero),
+                Fraction(int(crudo_racional[0]), int(crudo_racional[1])),
+            )
+
+    curvaturas: List[int] = []
+    incidencia: Dict[Tuple[int, int], int] = {}
+    for capacidad in range(limite_capacidad):
+        for balance in range(limite_balance):
+            esquinas = (
+                (capacidad, balance),
+                (capacidad + 1, balance),
+                (capacidad, balance + 1),
+                (capacidad + 1, balance + 1),
+            )
+            if any(esquina not in costos for esquina in esquinas):
+                continue
+            arriba, derecha, abajo, diagonal = (
+                costos[esquina] for esquina in esquinas
+            )
+            curvaturas.append(arriba + diagonal - derecha - abajo)
+            for esquina, coeficiente in zip(esquinas, (1, -1, -1, 1)):
+                incidencia[esquina] = incidencia.get(esquina, 0) + coeficiente
+    curvatura_acumulada = sum(curvaturas)
+    borde_telescopico = sum(
+        coeficiente * costos[esquina]
+        for esquina, coeficiente in incidencia.items()
+    )
+    excedente_marginal = sum(valor for valor in curvaturas if valor > 0)
+    deficit_marginal = sum(valor for valor in curvaturas if valor < 0)
+
+    def domina(
+        primero: Tuple[int, Fraction], segundo: Tuple[int, Fraction]
+    ) -> bool:
+        return (
+            primero[0] <= segundo[0]
+            and primero[1] <= segundo[1]
+            and (primero[0] < segundo[0] or primero[1] < segundo[1])
+        )
+
+    frontera = {
+        par
+        for par in pares.values()
+        if not any(
+            domina(otro, par) for otro in pares.values() if otro != par
+        )
+    }
+    celdas_envolvente = tuple(
+        sorted(celda for celda, par in pares.items() if par in frontera)
+    )
+    excedente_pareto = sum(
+        costos[celda]
+        for celda in celdas_envolvente
+        if not (celda[0] <= caja_capacidad and celda[1] <= caja_balance)
+    )
+    return {
+        "curvatura_acumulada": curvatura_acumulada,
+        "borde_telescopico": borde_telescopico,
+        "identidad_telescopica": curvatura_acumulada == borde_telescopico,
+        "excedente_marginal": excedente_marginal,
+        "deficit_marginal": deficit_marginal,
+        "excedente_neto": curvatura_acumulada,
+        "celdas_envolvente_pareto": [
+            list(celda) for celda in celdas_envolvente
+        ],
+        "excedente_pareto_vs_caja": excedente_pareto,
+    }
+
+
 def _radio_capacidad_balance(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -3936,6 +4512,7 @@ def _radio_capacidad_balance(
     limite_puntos: int = 200000,
     detalle_celdas: bool = False,
     geometria_malla: bool = False,
+    energia_malla: bool = False,
 ) -> Optional[Tuple[object, ...]]:
     """Malla exacta de capacidad y balance (anillo 17b/18b/19b)."""
 
@@ -3968,6 +4545,8 @@ def _radio_capacidad_balance(
     if any(bajo > alto for bajo, alto in zip(lows, highs)):
         return None
     if _volumen_de_caja(lows, highs) > limite_puntos:
+        return None
+    if energia_malla and not geometria_malla:
         return None
 
     def terminos_en(balance: int) -> List[int]:
@@ -4093,6 +4672,16 @@ def _radio_capacidad_balance(
             cuerpo = cuerpo + ((),)
         cuerpo = cuerpo + (
             _geometria_de_malla(detalle, limite_balance, limite_capacidad),
+        )
+    if energia_malla:
+        cuerpo = cuerpo + (
+            _energia_de_malla(
+                detalle,
+                limite_balance,
+                limite_capacidad,
+                radio_capacidad_seguro if seguro else -1,
+                radio_balance_seguro if seguro else -1,
+            ),
         )
     return cuerpo
 
@@ -4805,10 +5394,67 @@ def _criterio_de_acoplamiento(
     return clase, soporte, ()
 
 
-def _homologia_del_nervio(
+def _bosque_y_ciclos_del_nervio(
     aristas: Sequence[Tuple[int, int]], k: int
-) -> Tuple[int, Tuple[Tuple[int, int], ...], int, int, bool, bool]:
-    """Primer numero de Betti del nervio de acoplamiento (anillo 19c)."""
+) -> Tuple[Tuple[Tuple[int, int], ...], Tuple[Tuple[int, ...], ...]]:
+    """Bosque generador y ciclos fundamentales del nervio (anillo 20c)."""
+
+    if k < 1:
+        raise ValueError("el nervio no tiene modulos")
+    padre = list(range(k))
+    rango = [0] * k
+
+    def raiz(nodo: int) -> int:
+        while padre[nodo] != nodo:
+            padre[nodo] = padre[padre[nodo]]
+            nodo = padre[nodo]
+        return nodo
+
+    bosque: List[Tuple[int, int]] = []
+    cuerdas: List[Tuple[int, int]] = []
+    for primero, segundo in sorted(set(aristas)):
+        izquierda, derecha = raiz(primero), raiz(segundo)
+        if izquierda == derecha:
+            cuerdas.append((primero, segundo))
+            continue
+        if rango[izquierda] < rango[derecha]:
+            izquierda, derecha = derecha, izquierda
+        padre[derecha] = izquierda
+        if rango[izquierda] == rango[derecha]:
+            rango[izquierda] += 1
+        bosque.append((primero, segundo))
+    adyacencia: Dict[int, List[int]] = {nodo: [] for nodo in range(k)}
+    for primero, segundo in bosque:
+        adyacencia[primero].append(segundo)
+        adyacencia[segundo].append(primero)
+    for nodo in adyacencia:
+        adyacencia[nodo].sort()
+    ciclos: List[Tuple[int, ...]] = []
+    for primero, segundo in cuerdas:
+        previo: Dict[int, Optional[int]] = {primero: None}
+        cola = [primero]
+        while cola:
+            actual = cola.pop(0)
+            if actual == segundo:
+                break
+            for vecino in adyacencia[actual]:
+                if vecino not in previo:
+                    previo[vecino] = actual
+                    cola.append(vecino)
+        camino: List[int] = []
+        actual: Optional[int] = segundo
+        while actual is not None:
+            camino.append(actual)
+            actual = previo[actual]
+        camino.reverse()
+        ciclos.append(tuple(camino))
+    return tuple(bosque), tuple(ciclos)
+
+
+def _homologia_del_nervio(
+    aristas: Sequence[Tuple[int, int]], k: int, con_ciclos: bool = False
+) -> Tuple[object, ...]:
+    """Primer numero de Betti del nervio de acoplamiento (anillo 19c/20c)."""
 
     if k < 1:
         raise ValueError("el nervio no tiene modulos")
@@ -4842,6 +5488,18 @@ def _homologia_del_nervio(
                     pila.append(vecino)
     betti_1 = len(unicas) - k + componentes
     es_bosque = betti_1 == 0
+    if con_ciclos:
+        bosque, ciclos = _bosque_y_ciclos_del_nervio(tuple(sorted(unicas)), k)
+        return (
+            k,
+            tuple(sorted(unicas)),
+            componentes,
+            betti_1,
+            es_bosque,
+            es_bosque,
+            bosque,
+            ciclos,
+        )
     return (
         k,
         tuple(sorted(unicas)),
@@ -4952,9 +5610,25 @@ def _descomposicion_mobius_de_corte(
         betti_1,
         es_bosque,
         _anulamiento_esperado,
-    ) = _homologia_del_nervio(aristas, k)
+        bosque_generador,
+        ciclos_fundamentales,
+    ) = _homologia_del_nervio(aristas, k, con_ciclos=True)
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
+    )
+    mascaras_de_ciclo = []
+    for ciclo in ciclos_fundamentales:
+        mascara = 0
+        for indice in ciclo:
+            mascara |= 1 << indice
+        mascaras_de_ciclo.append(mascara)
+    soporte_en_ciclos = tuple(
+        sorted(
+            mascara
+            for mascara, valor in dividendos.items()
+            if valor != 0
+            and any(mascara & ~de_ciclo == 0 for de_ciclo in mascaras_de_ciclo)
+        )
     )
     return {
         "vertices": list(vertices),
@@ -4986,6 +5660,11 @@ def _descomposicion_mobius_de_corte(
         "betti_1": betti_1,
         "es_bosque": es_bosque,
         "anulamiento_orden_superior": anulamiento_orden_superior,
+        "bosque_generador": [list(par) for par in bosque_generador],
+        "ciclos_fundamentales": [
+            list(ciclo) for ciclo in ciclos_fundamentales
+        ],
+        "soporte_en_ciclos": list(soporte_en_ciclos),
     }
 
 
@@ -5006,6 +5685,7 @@ def _analisis_cortes_red(
     dualidad_fuerte: bool = False,
     descomposicion_mobius: bool = False,
     dualidad_fuerte_rango2: bool = False,
+    rango_cg_minimal: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -5505,6 +6185,7 @@ def _analisis_cortes_red(
                             dual_cg=dual_cg,
                             dualidad_fuerte=dualidad_fuerte,
                             dualidad_fuerte_rango2=dualidad_fuerte_rango2,
+                            rango_cg_minimal=rango_cg_minimal,
                         )
                         if certificado is not None:
                             entrada_reparacion["certificado"] = certificado
@@ -5644,6 +6325,7 @@ def _analisis_cortes_red(
                     limite_capacidad=int(conjunta["limite_capacidad"]),
                     detalle_celdas=bool(conjunta.get("detalle_celdas", False)),
                     geometria_malla=bool(conjunta.get("geometria_malla", False)),
+                    energia_malla=bool(conjunta.get("energia_malla", False)),
                 )
                 if radio_conjunto is None:
                     continue
@@ -5663,6 +6345,9 @@ def _analisis_cortes_red(
                 )
                 geometria_malla = (
                     radio_conjunto[10] if len(radio_conjunto) > 10 else None
+                )
+                energia_malla = (
+                    radio_conjunto[11] if len(radio_conjunto) > 11 else None
                 )
                 entrada_malla: Dict[str, object] = {
                     "vertices": list(vertices),
@@ -5691,6 +6376,8 @@ def _analisis_cortes_red(
                     entrada_malla["detalle_celdas"] = list(detalle_malla)
                 if geometria_malla is not None:
                     entrada_malla["geometria_malla"] = geometria_malla
+                if energia_malla is not None:
+                    entrada_malla["energia_malla"] = energia_malla
                 estabilidades_capacidad.append(entrada_malla)
 
             # 18c: descomposicion de Mobius del defecto de las perturbaciones
@@ -6557,6 +7244,7 @@ def verificar_red(
             "dualidad_fuerte",
             "descomposicion_mobius",
             "dualidad_fuerte_rango2",
+            "rango_cg_minimal",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -7071,6 +7759,12 @@ def verificar_red(
                 "la dualidad fuerte de rango 2 del caudal no es un booleano"
             )
 
+        rango_cg_minimal_red = flujo_tipado.get("rango_cg_minimal", False)
+        if not isinstance(rango_cg_minimal_red, bool):
+            raise ValueError(
+                "el rango CG minimal del caudal no es un booleano"
+            )
+
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
             crudas_cb = flujo_tipado["perturbaciones_capacidad_balance"]
@@ -7089,6 +7783,7 @@ def verificar_red(
                     "limite_capacidad",
                     "detalle_celdas",
                     "geometria_malla",
+                    "energia_malla",
                 }
                 if not isinstance(crudo, dict):
                     raise ValueError(
@@ -7117,11 +7812,23 @@ def verificar_red(
                     raise ValueError(
                         "la bandera de geometria de la malla no es un booleano"
                     )
+                if "energia_malla" in crudo and not isinstance(
+                    crudo["energia_malla"], bool
+                ):
+                    raise ValueError(
+                        "la bandera de energia de la malla no es un booleano"
+                    )
                 if crudo.get("geometria_malla", False) and not crudo.get(
                     "detalle_celdas", False
                 ):
                     raise ValueError(
                         "la geometria de malla exige el detalle de celdas"
+                    )
+                if crudo.get("energia_malla", False) and not crudo.get(
+                    "geometria_malla", False
+                ):
+                    raise ValueError(
+                        "la energia de malla exige la geometria de malla"
                     )
                 vertice_cb = crudo["vertice"]
                 borde_cb = crudo["borde"]
@@ -7195,6 +7902,8 @@ def verificar_red(
                     entrada_cb["detalle_celdas"] = True
                 if crudo.get("geometria_malla", False):
                     entrada_cb["geometria_malla"] = True
+                if crudo.get("energia_malla", False):
+                    entrada_cb["energia_malla"] = True
                 capacidad_balance_red.append(entrada_cb)
             if len(set(claves_cb)) != len(claves_cb):
                 raise ValueError(
@@ -7246,6 +7955,7 @@ def verificar_red(
             dualidad_fuerte_red,
             descomposicion_mobius_red,
             dualidad_fuerte_rango2_red,
+            rango_cg_minimal_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
