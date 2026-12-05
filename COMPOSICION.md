@@ -1616,6 +1616,55 @@ tuplas de 6 y 8 elementos; solo `con_gram = True` devuelve los 12. El
 verificador autónomo recompone las tres piezas y refuta cualquier bandera,
 salto, régimen o matriz movida a mano (P-211e, P-211h, P-211j).
 
+### Espectro exacto del Gram de ciclos
+
+El anillo 22 lee la matriz de Gram del 21c como un objeto **aritmético**
+completo. La matriz `G = B_C B_C^T` es simétrica, entera y definida positiva
+porque sus filas son una base de ciclos; el anillo 22 publica sus invariantes
+sin calcular una sola raíz y sin tocar `float`. Tres banderas opt-in lo
+activan, todas exigen `gram_ciclos = True`: `espectro_gram`, `congruencia_gram`
+y `smith_gram`.
+
+**22a — polinomio característico exacto.** Con `espectro_gram = True`,
+`DescomposicionMobius.espectro_gram` publica `polinomio_caracteristico`, los
+coeficientes enteros de `det(xI − G)` de mayor a menor grado y mónicos, junto
+con `traza`, `determinante`, `rango` y `norma_frobenius`. El polinomio se
+obtiene por las identidades de Newton sobre `tr(G^k)`, con divisiones exactas
+comprobadas; después se verifica Cayley–Hamilton `p(G) = 0` con aritmética
+entera. La identidad `det = (−1)^n p_n` y `traza = −p_1` cierran la lectura.
+Para el triángulo `G = ((3,),)` el polinomio es `x − 3`; para K4,
+`G = ((3,1,1),(1,3,1),(1,1,3))`, es `x³ − 9x² + 24x − 20`, con traza `9`,
+determinante `20` y norma de Frobenius `33` (P-221a).
+
+**22b — congruencia e inercia.** Con `congruencia_gram = True` se publican
+`menores_principales` (los determinantes de las submatrices principales
+`1..n`), `pivotes_congruencia` (los cocientes `m_k / m_{k−1}`, que son la
+diagonal `D` de `G = L D L^T`) e `inercia_positiva/negativa/cero` de Sylvester.
+Los pivotes multiplican exactamente el determinante y la inercia debe ser
+`(n, 0, 0)`: un pivote nulo o negativo refuta la lectura del Gram como forma
+definida positiva. K4 da menores `(3, 8, 20)` y pivotes `(3, 8/3, 5/2)`, cuyo
+producto es `20` (P-221b).
+
+**22c — invariantes de Smith y torsión par.** Con `smith_gram = True` se
+publican `invariantes_smith` `d_1 | d_2 | ... | d_n` calculados como cocientes
+de los divisores determinantes `Δ_k` (el mcd de los menores de orden `k`),
+`rango_gram_f2 = #{d_i impar}`, `deficit_f2_gram = n − rango_gram_f2` y
+`valuacion_2_gram = Σ v₂(d_i)`. Aquí está el contenido que el 21c no podía
+ver: `rank_{F₂}(B B^T)` puede ser **menor** que el rango entero. Para K4 los
+invariantes son `(1, 2, 10)`, el rango sobre `F₂` es `1` y el déficit es `2`:
+dos unidades del retículo de ciclos son torsión par, y `v₂(20) = 2` lo
+confirma. El triángulo da `(3,)` con déficit `0`; dos triángulos que comparten
+arista dan `(1, 8)` con déficit `1`; y dos triángulos disjuntos dan `(3, 3)` con
+rango `F₂` `2` y déficit `0` (P-221c).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y solo se emiten
+cuando el caudal las declara junto con `gram_ciclos`; sin ellas
+`DescomposicionMobius.espectro_gram` es `None` y el cuerpo serializado y el
+digest de los anillos 5 a 21 son idénticos byte a byte (P-221j). El verificador
+autónomo recompone el polinomio, la congruencia y los invariantes de Smith, y
+refuta cualquier bandera, polinomio, pivote, invariante o déficit movido a mano
+(P-221f, P-221h, P-221i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1962,3 +2011,13 @@ salto, régimen o matriz movida a mano (P-211e, P-211h, P-211j).
 | el régimen exige energía, viaja y se recomputa | P-211h |
 | el Gram de ciclos mide solapamiento y rango sobre `F₂` | P-211i |
 | el Gram viaja, exige Möbius y una matriz movida rompe | P-211j |
+| el polinomio característico exacto cierra por Newton y Cayley–Hamilton | P-221a |
+| la congruencia da pivotes e inercia definida positiva | P-221b |
+| Smith mide la torsión par: K4 tiene déficit `F₂` dos | P-221c |
+| cada bandera del anillo 22 publica solo su lectura | P-221d |
+| el espectro refuta un Gram no simétrico, nulo o sin rango | P-221e |
+| el espectro viaja en la red y revalida su digest | P-221f |
+| las banderas exigen Gram y un booleano | P-221g |
+| cada campo del espectro refuta su mutación | P-221h |
+| el verificador autónomo recomputa el espectro | P-221i |
+| sin banderas el anillo 21 no cambia | P-221j |

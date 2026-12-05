@@ -102,7 +102,9 @@ from protocol.composicion import (  # noqa: E402
     _defecto_ternario,
     _descomposicion_mobius_de_corte,
     _energia_de_malla,
+    _espectro_de_gram,
     _homologia_del_nervio,
+    _smith_normal_form,
     _mobius_de_defectos,
     _radio_capacidad_balance,
     _rango_cg_minimal,
@@ -114,6 +116,7 @@ from protocol.composicion import (  # noqa: E402
     desde_dict_red,
     procedencia_de_externos,
 )
+from protocol.types import ContratoViolado  # noqa: E402
 from protocol.ubicacion import leer_manifiesto  # noqa: E402
 
 
@@ -3873,6 +3876,9 @@ def _red_de_prueba(
     rango_cg_minimal: bool = False,
     descomposicion_brecha_cg: bool = False,
     gram_ciclos: bool = False,
+    espectro_gram: bool = False,
+    congruencia_gram: bool = False,
+    smith_gram: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3924,6 +3930,9 @@ def _red_de_prueba(
             rango_cg_minimal,
             descomposicion_brecha_cg,
             gram_ciclos,
+            espectro_gram,
+            congruencia_gram,
+            smith_gram,
         ),
     )
 
@@ -4199,6 +4208,133 @@ def _auto_test_anillo21(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo22(directorio: str) -> int:
+    """Ejercita el espectro exacto del Gram: polinomio, congruencia y Smith.
+
+    Sobre el Gram de K4, `((3,1,1),(1,3,1),(1,1,3))`, el polinomio es
+    `x^3 - 9x^2 + 24x - 20`, los pivotes son `3, 8/3, 5/2` y los invariantes de
+    Smith `(1, 2, 10)`: el rango entero es 3 pero sobre F_2 solo 1, de modo que
+    dos unidades del reticulo de ciclos son torsion par. El verificador
+    autonomo recomputa las tres piezas y refuta su manipulacion.
+    """
+
+    matriz = ((3, 1, 1), (1, 3, 1), (1, 1, 3))
+    espectro = _espectro_de_gram(
+        matriz,
+        3,
+        con_espectro=True,
+        con_congruencia=True,
+        con_smith=True,
+    )
+    if (
+        espectro is None
+        or espectro.polinomio_caracteristico != (1, -9, 24, -20)
+        or espectro.traza != 9
+        or espectro.determinante != 20
+        or espectro.rango != 3
+        or espectro.norma_frobenius != 33
+        or espectro.menores_principales != (3, 8, 20)
+        or tuple(str(pivote) for pivote in espectro.pivotes_congruencia)
+        != ("3", "8/3", "5/2")
+        or espectro.invariantes_smith != (1, 2, 10)
+        or espectro.rango_f2 != 1
+        or espectro.deficit_f2 != 2
+        or espectro.valuacion_2 != 2
+    ):
+        print("AUTOTEST | fallo | el espectro de K4 no es exacto")
+        return 1
+    if _smith_normal_form(((3, 1), (1, 3))) != (1, 8):
+        print("AUTOTEST | fallo | Smith del Gram compartido no da (1, 8)")
+        return 1
+    if _smith_normal_form(((3,),)) != (3,):
+        print("AUTOTEST | fallo | Smith del triangulo no da (3)")
+        return 1
+    try:
+        FlujoTipado(
+            partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+            descomposicion_mobius=True,
+            espectro_gram=True,
+        )
+    except ContratoViolado:
+        pass
+    else:
+        print("AUTOTEST | fallo | el espectro acepto no tener Gram de ciclos")
+        return 1
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    red_espectro = _red_de_prueba(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=(
+            PerturbacionBidireccional(p1, p2),
+            PerturbacionBidireccional(p1, p3),
+            PerturbacionBidireccional(p1, p4),
+            PerturbacionBidireccional(p2, p3),
+            PerturbacionBidireccional(p2, p4),
+            PerturbacionBidireccional(p3, p4),
+        ),
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        espectro_gram=True,
+        congruencia_gram=True,
+        smith_gram=True,
+    )
+    datos_espectro = a_dict_red(red_espectro)
+    descomposicion = datos_espectro["descomposiciones_mobius"][0]
+    if (
+        datos_espectro["flujo_tipado"].get("espectro_gram") is not True
+        or datos_espectro["flujo_tipado"].get("congruencia_gram") is not True
+        or datos_espectro["flujo_tipado"].get("smith_gram") is not True
+        or descomposicion.get("polinomio_caracteristico_gram")
+        != [1, -9, 24, -20]
+        or descomposicion.get("determinante_gram") != 20
+        or descomposicion.get("invariantes_smith_gram") != [1, 2, 10]
+        or descomposicion.get("deficit_f2_gram") != 2
+    ):
+        print("AUTOTEST | fallo | el espectro del Gram no viaja en la red")
+        return 1
+    if desde_dict_red(datos_espectro).digest() != red_espectro.digest():
+        print("AUTOTEST | fallo | la red con espectro no revalida")
+        return 1
+    destino_espectro = os.path.join(directorio, "autotest-anillo22-espectro")
+    generar(datos_espectro, destino_espectro)
+    codigo, salida = _correr_verificador(destino_espectro)
+    if codigo != (0 if red_espectro.conservado else 1):
+        print("AUTOTEST | fallo | el paquete de espectro devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta_espectro = os.path.join(destino_espectro, "recibo.json")
+    with open(ruta_espectro, encoding="utf-8") as flujo:
+        manipulado_espectro = json.load(flujo)
+    manipulado_espectro["descomposiciones_mobius"][0][
+        "invariantes_smith_gram"
+    ] = [1, 2, 11]
+    with open(ruta_espectro, "w", encoding="utf-8") as flujo:
+        json.dump(
+            manipulado_espectro, flujo, ensure_ascii=False, sort_keys=True
+        )
+    codigo, salida = _correr_verificador(destino_espectro)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | los invariantes manipulados no refutaron (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -4300,7 +4436,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # malla y Gram de ciclos) pasan por el verificador.
         if _auto_test_anillo21(segundo) != 0:
             return 1
-        print("AUTOTEST | 20 comprobaciones | conforme")
+        # 21 · los casos sinteticos del anillo 22 (polinomio caracteristico,
+        # congruencia y Smith del Gram) pasan por el verificador.
+        if _auto_test_anillo22(segundo) != 0:
+            return 1
+        print("AUTOTEST | 21 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

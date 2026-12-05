@@ -5763,6 +5763,343 @@ def _anulamiento_de_cliques(
     return True
 
 
+def _determinante_entero(matriz: Sequence[Sequence[int]]) -> int:
+    """Determinante exacto por eliminacion de Gauss sobre `Fraction`."""
+
+    n = len(matriz)
+    if n == 0:
+        return 1
+    if any(len(fila) != n for fila in matriz):
+        raise ValueError("la matriz del determinante no es cuadrada")
+    trabajo = [[Fraction(valor) for valor in fila] for fila in matriz]
+    determinante = Fraction(1)
+    for columna in range(n):
+        pivote = None
+        for fila in range(columna, n):
+            if trabajo[fila][columna] != 0:
+                pivote = fila
+                break
+        if pivote is None:
+            return 0
+        if pivote != columna:
+            trabajo[columna], trabajo[pivote] = (
+                trabajo[pivote],
+                trabajo[columna],
+            )
+            determinante = -determinante
+        pivote_valor = trabajo[columna][columna]
+        determinante *= pivote_valor
+        for fila in range(columna + 1, n):
+            if trabajo[fila][columna] != 0:
+                factor = trabajo[fila][columna] / pivote_valor
+                for columna_actual in range(columna, n):
+                    trabajo[fila][columna_actual] -= (
+                        factor * trabajo[columna][columna_actual]
+                    )
+    if determinante.denominator != 1:
+        raise ValueError("el determinante entero no cerro")
+    return int(determinante)
+
+
+def _producto_de_matrices(
+    izquierda: Sequence[Sequence[int]], derecha: Sequence[Sequence[int]]
+) -> List[List[int]]:
+    """Producto entero de dos matrices rectangulares."""
+
+    filas = len(izquierda)
+    columnas = len(derecha[0]) if derecha else 0
+    comun = len(derecha)
+    return [
+        [
+            sum(izquierda[i][t] * derecha[t][j] for t in range(comun))
+            for j in range(columnas)
+        ]
+        for i in range(filas)
+    ]
+
+
+def _polinomio_caracteristico(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[int, ...]:
+    """Coeficientes enteros de `det(xI - A)` por las identidades de Newton."""
+
+    n = len(matriz)
+    if n == 0:
+        return (1,)
+    if any(len(fila) != n for fila in matriz):
+        raise ValueError("la matriz del polinomio no es cuadrada")
+    coeficientes: List[Fraction] = [Fraction(0)] * (n + 1)
+    coeficientes[0] = Fraction(1)
+    trazas: List[int] = []
+    potencia: List[List[int]] = [
+        [1 if i == j else 0 for j in range(n)] for i in range(n)
+    ]
+    for grado in range(1, n + 1):
+        if grado == 1:
+            potencia = [[int(valor) for valor in fila] for fila in matriz]
+        else:
+            potencia = _producto_de_matrices(potencia, matriz)
+        trazas.append(sum(potencia[i][i] for i in range(n)))
+        suma = sum(
+            coeficientes[grado - i] * trazas[i - 1]
+            for i in range(1, grado + 1)
+        )
+        coeficientes[grado] = -suma / Fraction(grado)
+        if coeficientes[grado].denominator != 1:
+            raise ValueError("el polinomio caracteristico no es entero")
+    return tuple(int(valor) for valor in coeficientes)
+
+
+def _menores_principales(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[int, ...]:
+    """Determinantes de las submatrices principales `1..n`."""
+
+    n = len(matriz)
+    return tuple(
+        _determinante_entero([fila[:k] for fila in matriz[:k]])
+        for k in range(1, n + 1)
+    )
+
+
+def _congruencia_de_gram(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[Tuple[int, ...], Tuple[Fraction, ...], int, int, int]:
+    """Menores, pivotes `D` de `G = L D L^T` e inercia de Sylvester."""
+
+    n = len(matriz)
+    menores = _menores_principales(matriz)
+    pivotes: List[Fraction] = []
+    anterior = 1
+    for menor in menores:
+        if menor == 0:
+            raise ValueError("el Gram de ciclos tiene un menor principal nulo")
+        pivotes.append(Fraction(menor, anterior))
+        anterior = menor
+    positivos = sum(1 for pivote in pivotes if pivote > 0)
+    negativos = sum(1 for pivote in pivotes if pivote < 0)
+    ceros = n - positivos - negativos
+    return menores, tuple(pivotes), positivos, negativos, ceros
+
+
+def _rango_modulo(
+    matriz: Sequence[Sequence[int]], primo: int = 2
+) -> int:
+    """Rango de una matriz entera sobre el cuerpo `F_p`."""
+
+    if not matriz:
+        return 0
+    columnas = len(matriz[0])
+    if any(len(fila) != columnas for fila in matriz):
+        raise ValueError("la matriz del rango modular no es rectangular")
+    trabajo = [[valor % primo for valor in fila] for fila in matriz]
+    fila_pivote = 0
+    for columna in range(columnas):
+        elegida = None
+        for fila in range(fila_pivote, len(trabajo)):
+            if trabajo[fila][columna] != 0:
+                elegida = fila
+                break
+        if elegida is None:
+            continue
+        trabajo[fila_pivote], trabajo[elegida] = (
+            trabajo[elegida],
+            trabajo[fila_pivote],
+        )
+        inverso = pow(trabajo[fila_pivote][columna], -1, primo)
+        for columna_actual in range(columna, columnas):
+            trabajo[fila_pivote][columna_actual] = (
+                trabajo[fila_pivote][columna_actual] * inverso
+            ) % primo
+        for fila in range(len(trabajo)):
+            if fila == fila_pivote:
+                continue
+            factor = trabajo[fila][columna]
+            if factor:
+                for columna_actual in range(columna, columnas):
+                    trabajo[fila][columna_actual] = (
+                        trabajo[fila][columna_actual]
+                        - factor * trabajo[fila_pivote][columna_actual]
+                    ) % primo
+        fila_pivote += 1
+        if fila_pivote == len(trabajo):
+            break
+    return fila_pivote
+
+
+def _smith_normal_form(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[int, ...]:
+    """Invariantes de Smith `d_1 | ... | d_r` por divisores determinantes."""
+
+    n = len(matriz)
+    if n == 0:
+        return ()
+    if any(len(fila) != n for fila in matriz):
+        raise ValueError("la matriz de Smith no es cuadrada")
+    divisores: List[int] = [1]
+    alcanzado = n
+    for orden in range(1, n + 1):
+        maximo = 0
+        for filas in _itertools.combinations(range(n), orden):
+            for columnas in _itertools.combinations(range(n), orden):
+                submatriz = [
+                    [matriz[i][j] for j in columnas] for i in filas
+                ]
+                maximo = _gcd(maximo, abs(_determinante_entero(submatriz)))
+                if maximo == 1:
+                    break
+            if maximo == 1:
+                break
+        divisores.append(maximo)
+        if maximo == 0:
+            alcanzado = orden - 1
+            break
+    invariantes: List[int] = []
+    for orden in range(1, alcanzado + 1):
+        anterior = divisores[orden - 1]
+        actual = divisores[orden]
+        if anterior == 0 or actual % anterior != 0:
+            raise ValueError("los divisores determinantes no encadenan")
+        invariantes.append(actual // anterior)
+    return tuple(invariantes)
+
+
+def _cayley_hamilton(
+    matriz: Sequence[Sequence[int]], coeficientes: Sequence[int]
+) -> bool:
+    """Comprueba `sum_k c_k A^{n-k} = 0` con aritmetica entera."""
+
+    n = len(matriz)
+    potencias: List[List[List[int]]] = [
+        [[1 if i == j else 0 for j in range(n)] for i in range(n)]
+    ]
+    for _ in range(n):
+        potencias.append(_producto_de_matrices(potencias[-1], matriz))
+    total = [[0] * n for _ in range(n)]
+    for grado, coeficiente in enumerate(coeficientes):
+        potencia = potencias[n - grado]
+        for i in range(n):
+            for j in range(n):
+                total[i][j] += coeficiente * potencia[i][j]
+    return all(valor == 0 for fila in total for valor in fila)
+
+
+def _valuacion_2(valor: int) -> int:
+    """Exponente de 2 en la factorizacion de un entero no nulo."""
+
+    valor = abs(valor)
+    if valor == 0:
+        raise ValueError("la valuacion 2 de cero no esta definida")
+    exponente = 0
+    while valor % 2 == 0:
+        valor //= 2
+        exponente += 1
+    return exponente
+
+
+def _espectro_de_gram(
+    matriz: Sequence[Sequence[int]],
+    betti_1: int,
+    con_espectro: bool = False,
+    con_congruencia: bool = False,
+    con_smith: bool = False,
+) -> Optional[Dict[str, object]]:
+    """Espectro exacto del Gram de ciclos (anillo 22)."""
+
+    if not con_espectro and not con_congruencia and not con_smith:
+        return None
+    n = len(matriz)
+    if n == 0:
+        return None
+    if any(len(fila) != n for fila in matriz):
+        raise ValueError("el Gram de ciclos no es cuadrado")
+    if n != betti_1:
+        raise ValueError("el Gram de ciclos no tiene el rango del nervio")
+    for i in range(n):
+        for j in range(n):
+            valor = matriz[i][j]
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                raise ValueError("el Gram de ciclos no es entero")
+            if i == j and valor <= 0:
+                raise ValueError("un ciclo no tiene aristas")
+            if i != j and valor != matriz[j][i]:
+                raise ValueError("el Gram de ciclos no es simetrico")
+    determinante = _determinante_entero(matriz)
+    if determinante <= 0:
+        raise ValueError("el Gram de ciclos no es definido positivo")
+    rango, columnas_pivote = _bareiss(matriz)
+    if rango != n or len(columnas_pivote) != n:
+        raise ValueError("el Gram de ciclos no tiene rango completo")
+    traza = sum(matriz[i][i] for i in range(n))
+    norma = sum(valor * valor for fila in matriz for valor in fila)
+    polinomio: Tuple[int, ...] = ()
+    if con_espectro:
+        polinomio = _polinomio_caracteristico(matriz)
+        if (
+            len(polinomio) != n + 1
+            or polinomio[0] != 1
+            or polinomio[1] != -traza
+            or polinomio[-1] != ((-1) ** n) * determinante
+        ):
+            raise ValueError("el polinomio caracteristico no cierra")
+        if not _cayley_hamilton(matriz, polinomio):
+            raise ValueError("el polinomio caracteristico no anula la matriz")
+    menores: Tuple[int, ...] = ()
+    pivotes: Tuple[Fraction, ...] = ()
+    positivos = negativos = ceros = 0
+    if con_congruencia:
+        menores, pivotes, positivos, negativos, ceros = (
+            _congruencia_de_gram(matriz)
+        )
+        if menores[-1] != determinante:
+            raise ValueError("el ultimo menor principal no es el determinante")
+        producto = Fraction(1)
+        for pivote in pivotes:
+            producto *= pivote
+        if producto != Fraction(determinante):
+            raise ValueError("los pivotes no multiplican el determinante")
+        if (positivos, negativos, ceros) != (n, 0, 0):
+            raise ValueError("la inercia del Gram no es definida positiva")
+    invariantes: Tuple[int, ...] = ()
+    rango_f2 = deficit = valuacion = 0
+    if con_smith:
+        invariantes = _smith_normal_form(matriz)
+        if len(invariantes) != n or any(valor <= 0 for valor in invariantes):
+            raise ValueError("los invariantes de Smith no son de rango completo")
+        for anterior, actual in zip(invariantes, invariantes[1:]):
+            if actual % anterior != 0:
+                raise ValueError("los invariantes de Smith no encadenan")
+        producto = 1
+        for valor in invariantes:
+            producto *= valor
+        if producto != determinante:
+            raise ValueError("los invariantes de Smith no multiplican el det")
+        rango_f2 = sum(1 for valor in invariantes if valor % 2 == 1)
+        if rango_f2 != _rango_modulo(matriz, 2):
+            raise ValueError("el rango F_2 no coincide con los invariantes")
+        deficit = n - rango_f2
+        valuacion = sum(_valuacion_2(valor) for valor in invariantes)
+        if valuacion != _valuacion_2(determinante):
+            raise ValueError("la valuacion 2 no coincide con el determinante")
+    return {
+        "polinomio_caracteristico": polinomio,
+        "traza": traza if con_espectro else 0,
+        "determinante": determinante,
+        "rango": n,
+        "norma_frobenius": norma if con_espectro else 0,
+        "menores_principales": menores,
+        "pivotes_congruencia": pivotes,
+        "inercia_positiva": positivos,
+        "inercia_negativa": negativos,
+        "inercia_cero": ceros,
+        "invariantes_smith": invariantes,
+        "rango_f2": rango_f2,
+        "deficit_f2": deficit,
+        "valuacion_2": valuacion,
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -5776,6 +6113,9 @@ def _descomposicion_mobius_de_corte(
     acopladas: Sequence[Tuple[Tuple[str, int], Tuple[str, int]]],
     limite_puntos: int = 200000,
     con_gram: bool = False,
+    con_espectro: bool = False,
+    con_congruencia: bool = False,
+    con_smith: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -5849,6 +6189,15 @@ def _descomposicion_mobius_de_corte(
         rango_ciclos_f2 = 0
         ciclos_disjuntos_en_aristas = False
         solapamiento_maximo_aristas = 0
+    espectro_gram = None
+    if con_gram and (con_espectro or con_congruencia or con_smith):
+        espectro_gram = _espectro_de_gram(
+            matriz_gram_ciclos,
+            betti_1,
+            con_espectro=con_espectro,
+            con_congruencia=con_congruencia,
+            con_smith=con_smith,
+        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -5866,7 +6215,7 @@ def _descomposicion_mobius_de_corte(
             and any(mascara & ~de_ciclo == 0 for de_ciclo in mascaras_de_ciclo)
         )
     )
-    return {
+    cuerpo: Dict[str, object] = {
         "vertices": list(vertices),
         "sku": sku,
         "unidad": unidad,
@@ -5914,6 +6263,35 @@ def _descomposicion_mobius_de_corte(
             else {}
         ),
     }
+    espectro = espectro_gram
+    if espectro is not None:
+        if con_espectro:
+            cuerpo["polinomio_caracteristico_gram"] = list(
+                espectro["polinomio_caracteristico"]  # type: ignore[arg-type]
+            )
+            cuerpo["traza_gram"] = espectro["traza"]
+            cuerpo["determinante_gram"] = espectro["determinante"]
+            cuerpo["rango_gram"] = espectro["rango"]
+            cuerpo["norma_frobenius_gram"] = espectro["norma_frobenius"]
+        if con_congruencia:
+            cuerpo["menores_principales_gram"] = list(
+                espectro["menores_principales"]  # type: ignore[arg-type]
+            )
+            cuerpo["pivotes_congruencia_gram"] = [
+                [pivote.numerator, pivote.denominator]
+                for pivote in espectro["pivotes_congruencia"]  # type: ignore[union-attr]
+            ]
+            cuerpo["inercia_positiva_gram"] = espectro["inercia_positiva"]
+            cuerpo["inercia_negativa_gram"] = espectro["inercia_negativa"]
+            cuerpo["inercia_cero_gram"] = espectro["inercia_cero"]
+        if con_smith:
+            cuerpo["invariantes_smith_gram"] = list(
+                espectro["invariantes_smith"]  # type: ignore[arg-type]
+            )
+            cuerpo["rango_gram_f2"] = espectro["rango_f2"]
+            cuerpo["deficit_f2_gram"] = espectro["deficit_f2"]
+            cuerpo["valuacion_2_gram"] = espectro["valuacion_2"]
+    return cuerpo
 
 
 def _analisis_cortes_red(
@@ -5936,6 +6314,9 @@ def _analisis_cortes_red(
     rango_cg_minimal: bool = False,
     descomposicion_brecha_cg: bool = False,
     gram_ciclos: bool = False,
+    espectro_gram: bool = False,
+    congruencia_gram: bool = False,
+    smith_gram: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -6682,6 +7063,9 @@ def _analisis_cortes_red(
                         modulos,
                         acopladas,
                         con_gram=gram_ciclos,
+                        con_espectro=espectro_gram,
+                        con_congruencia=congruencia_gram,
+                        con_smith=smith_gram,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -7505,6 +7889,9 @@ def verificar_red(
             "rango_cg_minimal",
             "descomposicion_brecha_cg",
             "gram_ciclos",
+            "espectro_gram",
+            "congruencia_gram",
+            "smith_gram",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -8044,6 +8431,23 @@ def verificar_red(
             raise ValueError(
                 "el gram de ciclos exige la descomposicion de Mobius"
             )
+        espectro_gram_red = flujo_tipado.get("espectro_gram", False)
+        if not isinstance(espectro_gram_red, bool):
+            raise ValueError("el espectro del gram del caudal no es un booleano")
+        if espectro_gram_red and not gram_ciclos_red:
+            raise ValueError("el espectro del gram exige el gram de ciclos")
+        congruencia_gram_red = flujo_tipado.get("congruencia_gram", False)
+        if not isinstance(congruencia_gram_red, bool):
+            raise ValueError("la congruencia del gram no es un booleano")
+        if congruencia_gram_red and not gram_ciclos_red:
+            raise ValueError("la congruencia del gram exige el gram de ciclos")
+        smith_gram_red = flujo_tipado.get("smith_gram", False)
+        if not isinstance(smith_gram_red, bool):
+            raise ValueError("los invariantes de Smith no son un booleano")
+        if smith_gram_red and not gram_ciclos_red:
+            raise ValueError(
+                "los invariantes de Smith exigen el gram de ciclos"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -8253,6 +8657,9 @@ def verificar_red(
             rango_cg_minimal_red,
             descomposicion_brecha_cg_red,
             gram_ciclos_red,
+            espectro_gram_red,
+            congruencia_gram_red,
+            smith_gram_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

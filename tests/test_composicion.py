@@ -81,6 +81,7 @@ from protocol.composicion import (  # noqa: E402
     ConversionUnidad,
     DescomposicionMobius,
     DetalleCelda,
+    EspectroGram,
     EmpaqueDeArista,
     EnergiaMalla,
     EstadoDeFrontera,
@@ -113,6 +114,7 @@ from protocol.composicion import (  # noqa: E402
     _cota_dual_entera,
     _cota_fuerte_cg,
     _cota_fuerte_rango2,
+    _congruencia_de_gram,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
@@ -120,6 +122,7 @@ from protocol.composicion import (  # noqa: E402
     _dimension_racional,
     _distancia_a_reticulo,
     _energia_de_malla,
+    _espectro_de_gram,
     _factible_racional,
     _farkas_extendido,
     _geometria_de_malla,
@@ -129,17 +132,21 @@ from protocol.composicion import (  # noqa: E402
     _mejor_cota_fuerte_cg,
     _mejor_cota_fuerte_rango2,
     _mobius_de_defectos,
+    _polinomio_caracteristico,
     _primer_punto_entero,
     _radio_bidireccional,
     _radio_capacidad_balance,
     _radio_estabilidad,
     _rango_cg_minimal,
+    _rango_modulo,
     _regimen_de_malla,
     _reparacion_entera,
     _reparacion_entera_dict,
     _resolver_exacto,
+    _smith_normal_form,
     _soporte_de_mobius,
     _testigo_reticulo_acoplado,
+    _valuacion_2,
     a_dict,
     a_dict_dag,
     a_dict_red,
@@ -10139,4 +10146,357 @@ class TestRedAnillo21(_unittest.TestCase):
             plantilla.verificar_red(mutado, self._procedencia(red))
         _sys.stderr.write(
             "MEDICION | P-211j | Gram fiel, exigido y recomputado | guarda\n"
+        )
+
+
+class TestRedAnillo22(_unittest.TestCase):
+    """Falsadores del anillo 22: espectro exacto del Gram de ciclos."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int,
+        descomposicion_mobius: bool = True,
+        gram_ciclos: bool = True,
+        espectro_gram: bool = False,
+        congruencia_gram: bool = False,
+        smith_gram: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                dual_entero=False,
+                perturbaciones_acopladas=acopladas,
+                dual_cg=False,
+                perturbaciones_capacidad_balance=(),
+                dualidad_fuerte=False,
+                descomposicion_mobius=descomposicion_mobius,
+                dualidad_fuerte_rango2=False,
+                rango_cg_minimal=False,
+                descomposicion_brecha_cg=False,
+                gram_ciclos=gram_ciclos,
+                espectro_gram=espectro_gram,
+                congruencia_gram=congruencia_gram,
+                smith_gram=smith_gram,
+            ),
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo22", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p221a_el_polinomio_caracteristico_es_exacto(self) -> None:
+        # Los cuatro Gram que ya publica el anillo 21 tienen polinomio monico
+        # con coeficientes enteros: ninguna raiz se calcula, solo el polinomio.
+        self.assertEqual(_polinomio_caracteristico(((3,),)), (1, -3))
+        self.assertEqual(
+            _polinomio_caracteristico(((3, 1), (1, 3))), (1, -6, 8)
+        )
+        self.assertEqual(
+            _polinomio_caracteristico(
+                ((3, 1, 1), (1, 3, 1), (1, 1, 3))
+            ),
+            (1, -9, 24, -20),
+        )
+        self.assertEqual(
+            _polinomio_caracteristico(((3, 0), (0, 3))), (1, -6, 9)
+        )
+        espectro = _espectro_de_gram(
+            ((3, 1, 1), (1, 3, 1), (1, 1, 3)), 3, con_espectro=True
+        )
+        self.assertIsNotNone(espectro)
+        assert espectro is not None
+        self.assertEqual(espectro.polinomio_caracteristico, (1, -9, 24, -20))
+        self.assertEqual(espectro.traza, 9)
+        self.assertEqual(espectro.determinante, 20)
+        self.assertEqual(espectro.rango, 3)
+        self.assertEqual(espectro.norma_frobenius, 33)
+        _sys.stderr.write(
+            "MEDICION | P-221a | polinomio caracteristico exacto | entero\n"
+        )
+
+    def test_p221b_la_congruencia_da_pivotes_e_inercia(self) -> None:
+        # G = L D L^T sobre los menores principales: los pivotes multiplican
+        # el determinante y la inercia de Sylvester es definida positiva.
+        menores, pivotes, positivos, negativos, ceros = _congruencia_de_gram(
+            ((3, 1, 1), (1, 3, 1), (1, 1, 3))
+        )
+        self.assertEqual(menores, (3, 8, 20))
+        self.assertEqual(
+            pivotes, (_Fraction(3), _Fraction(8, 3), _Fraction(5, 2))
+        )
+        self.assertEqual((positivos, negativos, ceros), (3, 0, 0))
+        producto = _Fraction(1)
+        for pivote in pivotes:
+            producto *= pivote
+        self.assertEqual(producto, _Fraction(20))
+        menores, pivotes, positivos, negativos, ceros = _congruencia_de_gram(
+            ((3, 1), (1, 3))
+        )
+        self.assertEqual(menores, (3, 8))
+        self.assertEqual(pivotes, (_Fraction(3), _Fraction(8, 3)))
+        self.assertEqual((positivos, negativos, ceros), (2, 0, 0))
+        _sys.stderr.write(
+            "MEDICION | P-221b | pivotes e inercia definida positiva | 3/8/20\n"
+        )
+
+    def test_p221c_smith_mide_la_torsion_par(self) -> None:
+        # K4: invariantes (1, 2, 10). El rango entero es 3 pero sobre F_2 el
+        # Gram solo tiene rango 1: el deficit 2 es torsion par, y v_2(20) = 2.
+        self.assertEqual(
+            _smith_normal_form(((3, 1, 1), (1, 3, 1), (1, 1, 3))),
+            (1, 2, 10),
+        )
+        self.assertEqual(
+            _smith_normal_form(((3, 1), (1, 3))), (1, 8)
+        )
+        self.assertEqual(_smith_normal_form(((3,),)), (3,))
+        self.assertEqual(
+            _smith_normal_form(((3, 0), (0, 3))), (3, 3)
+        )
+        self.assertEqual(
+            _rango_modulo(((3, 1, 1), (1, 3, 1), (1, 1, 3)), 2), 1
+        )
+        self.assertEqual(_valuacion_2(20), 2)
+        espectro = _espectro_de_gram(
+            ((3, 1, 1), (1, 3, 1), (1, 1, 3)), 3, con_smith=True
+        )
+        self.assertIsNotNone(espectro)
+        assert espectro is not None
+        self.assertEqual(espectro.invariantes_smith, (1, 2, 10))
+        self.assertEqual(espectro.rango_f2, 1)
+        self.assertEqual(espectro.deficit_f2, 2)
+        self.assertEqual(espectro.valuacion_2, 2)
+        _sys.stderr.write(
+            "MEDICION | P-221c | torsion par detectada por Smith | deficit 2\n"
+        )
+
+    def test_p221d_cada_bandera_publica_solo_su_lectura(self) -> None:
+        matriz = ((3, 1, 1), (1, 3, 1), (1, 1, 3))
+        self.assertIsNone(_espectro_de_gram(matriz, 3))
+        solo_espectro = _espectro_de_gram(matriz, 3, con_espectro=True)
+        assert solo_espectro is not None
+        self.assertEqual(solo_espectro.polinomio_caracteristico, (1, -9, 24, -20))
+        self.assertEqual(solo_espectro.traza, 9)
+        self.assertEqual(solo_espectro.menores_principales, ())
+        self.assertEqual(solo_espectro.invariantes_smith, ())
+        solo_congruencia = _espectro_de_gram(matriz, 3, con_congruencia=True)
+        assert solo_congruencia is not None
+        self.assertEqual(solo_congruencia.polinomio_caracteristico, ())
+        self.assertEqual(solo_congruencia.traza, 0)
+        self.assertEqual(solo_congruencia.menores_principales, (3, 8, 20))
+        self.assertEqual(len(solo_congruencia.pivotes_congruencia), 3)
+        self.assertEqual(solo_congruencia.invariantes_smith, ())
+        solo_smith = _espectro_de_gram(matriz, 3, con_smith=True)
+        assert solo_smith is not None
+        self.assertEqual(solo_smith.polinomio_caracteristico, ())
+        self.assertEqual(solo_smith.menores_principales, ())
+        self.assertEqual(solo_smith.invariantes_smith, (1, 2, 10))
+        self.assertEqual(solo_smith.rango_f2, 1)
+        self.assertEqual(solo_smith.deficit_f2, 2)
+        _sys.stderr.write(
+            "MEDICION | P-221d | banderas aisladas no inventan campos | parcial\n"
+        )
+
+    def test_p221e_el_espectro_refuta_gram_invalido(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            _espectro_de_gram(((3, 1), (2, 3)), 2, con_espectro=True)
+        with self.assertRaises(ContratoViolado):
+            _espectro_de_gram(((0,),), 1, con_espectro=True)
+        with self.assertRaises(ContratoViolado):
+            _espectro_de_gram(((2, 2), (2, 2)), 2, con_smith=True)
+        with self.assertRaises(ContratoViolado):
+            _espectro_de_gram(((3,),), 2, con_espectro=True)
+        _sys.stderr.write(
+            "MEDICION | P-221e | Gram no simetrico, nulo o sin rango | refuta\n"
+        )
+
+    def test_p221f_el_espectro_viaja_en_la_red(self) -> None:
+        red = self._red(
+            4,
+            espectro_gram=True,
+            congruencia_gram=True,
+            smith_gram=True,
+        )
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsInstance(descomposicion.espectro_gram, EspectroGram)
+        espectro = descomposicion.espectro_gram
+        assert espectro is not None
+        self.assertEqual(espectro.polinomio_caracteristico, (1, -9, 24, -20))
+        self.assertEqual(espectro.determinante, 20)
+        self.assertEqual(espectro.menores_principales, (3, 8, 20))
+        self.assertEqual(espectro.invariantes_smith, (1, 2, 10))
+        self.assertEqual(espectro.deficit_f2, 2)
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["espectro_gram"], True)
+        self.assertIs(datos["flujo_tipado"]["congruencia_gram"], True)
+        self.assertIs(datos["flujo_tipado"]["smith_gram"], True)
+        publicada = datos["descomposiciones_mobius"][0]
+        self.assertEqual(
+            publicada["polinomio_caracteristico_gram"], [1, -9, 24, -20]
+        )
+        self.assertEqual(publicada["determinante_gram"], 20)
+        self.assertEqual(publicada["menores_principales_gram"], [3, 8, 20])
+        self.assertEqual(
+            publicada["pivotes_congruencia_gram"],
+            [[3, 1], [8, 3], [5, 2]],
+        )
+        self.assertEqual(publicada["invariantes_smith_gram"], [1, 2, 10])
+        self.assertEqual(publicada["rango_gram_f2"], 1)
+        self.assertEqual(publicada["deficit_f2_gram"], 2)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-221f | espectro viaja y revalida | K4\n"
+        )
+
+    def test_p221g_las_banderas_exigen_gram_y_descomposicion(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        for bandera in ("espectro_gram", "congruencia_gram", "smith_gram"):
+            with self.assertRaises(ContratoViolado):
+                FlujoTipado(partidas=(partida,), **{bandera: True})
+            with self.assertRaises(ContratoViolado):
+                FlujoTipado(
+                    partidas=(partida,),
+                    descomposicion_mobius=True,
+                    gram_ciclos=True,
+                    **{bandera: "si"},
+                )
+        FlujoTipado(
+            partidas=(partida,),
+            descomposicion_mobius=True,
+            gram_ciclos=True,
+            espectro_gram=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-221g | banderas exigen gram y tipo booleano | guarda\n"
+        )
+
+    def test_p221h_la_red_refuta_cada_campo_manipulado(self) -> None:
+        datos = a_dict_red(
+            self._red(
+                4,
+                espectro_gram=True,
+                congruencia_gram=True,
+                smith_gram=True,
+            )
+        )
+        mutaciones = (
+            ("polinomio_caracteristico_gram", [1, -9, 24, -21]),
+            ("determinante_gram", 21),
+            ("menores_principales_gram", [3, 8, 21]),
+            ("pivotes_congruencia_gram", [[3, 1], [8, 3], [7, 2]]),
+            ("invariantes_smith_gram", [1, 2, 11]),
+            ("rango_gram_f2", 2),
+            ("deficit_f2_gram", 1),
+            ("valuacion_2_gram", 3),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-221h | cada campo del espectro refuta su mutacion | 8\n"
+        )
+
+    def test_p221i_el_verificador_recomputa_el_espectro(self) -> None:
+        red = self._red(
+            4,
+            espectro_gram=True,
+            congruencia_gram=True,
+            smith_gram=True,
+        )
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("polinomio_caracteristico_gram", [1, -9, 24, -21]),
+            ("invariantes_smith_gram", [1, 2, 11]),
+            ("deficit_f2_gram", 1),
+        ):
+            mutado = _json.loads(_json.dumps(datos))
+            mutado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(mutado, self._procedencia(red))
+        sin_gram = _json.loads(_json.dumps(datos))
+        sin_gram["flujo_tipado"]["gram_ciclos"] = False
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(sin_gram, self._procedencia(red))
+        no_booleano = _json.loads(_json.dumps(datos))
+        no_booleano["flujo_tipado"]["espectro_gram"] = "si"
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(no_booleano, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-221i | verificador autonomo recomputa | refuta\n"
+        )
+
+    def test_p221j_sin_banderas_el_anillo_21_no_cambia(self) -> None:
+        red = self._red(4, gram_ciclos=True)
+        self.assertIsNone(red.descomposiciones_mobius[0].espectro_gram)
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        for campo in (
+            "polinomio_caracteristico_gram",
+            "traza_gram",
+            "determinante_gram",
+            "menores_principales_gram",
+            "pivotes_congruencia_gram",
+            "invariantes_smith_gram",
+            "rango_gram_f2",
+            "deficit_f2_gram",
+            "valuacion_2_gram",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(publicada["matriz_gram_ciclos"][0], [3, 1, 1])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-221j | anillo 22 apagado conserva el 21 | intacto\n"
         )
