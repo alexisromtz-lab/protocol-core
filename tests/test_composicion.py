@@ -138,6 +138,9 @@ from protocol.composicion import (  # noqa: E402
     _congruencia_de_gram,
     _formula_explicita_ihara,
     _gauss_bonnet_2d,
+    _geodesicas_primas_ihara,
+    _ecuacion_funcional_ihara,
+    _hodge_simplicial_2d,
     _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
@@ -12855,4 +12858,500 @@ class TestRedAnillo27(_unittest.TestCase):
         self.assertTrue(completa["gauss_es_superficie_triangular_cerrada"])
         _sys.stderr.write(
             "MEDICION | P-271j | anillo 27 apagado conserva el 26 | intacto\n"
+        )
+
+
+class TestRedAnillo28(_unittest.TestCase):
+    """Falsadores del anillo 28: primas, ecuacion funcional y Hodge."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        hodge_helmholtz: bool = False,
+        proyector_hodge_foster: bool = False,
+        cotas_potencia_gram: bool = False,
+        laplaciano_foster_global: bool = False,
+        cirugia_kirchhoff: bool = False,
+        dualidad_matrix_tree: bool = False,
+        zeta_espectral_laplaciano: bool = False,
+        zeta_ihara_bass: bool = False,
+        curvatura_ricci_forman: bool = False,
+        operador_hashimoto: bool = False,
+        formula_explicita_ihara: bool = False,
+        gauss_bonnet_2d: bool = False,
+        geodesicas_primas_ihara: bool = False,
+        ecuacion_funcional_ihara: bool = False,
+        hodge_simplicial_2d: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=hodge_helmholtz,
+                proyector_hodge_foster=proyector_hodge_foster,
+                cotas_potencia_gram=cotas_potencia_gram,
+                laplaciano_foster_global=laplaciano_foster_global,
+                cirugia_kirchhoff=cirugia_kirchhoff,
+                dualidad_matrix_tree=dualidad_matrix_tree,
+                zeta_espectral_laplaciano=zeta_espectral_laplaciano,
+                zeta_ihara_bass=zeta_ihara_bass,
+                curvatura_ricci_forman=curvatura_ricci_forman,
+                operador_hashimoto=operador_hashimoto,
+                formula_explicita_ihara=formula_explicita_ihara,
+                gauss_bonnet_2d=gauss_bonnet_2d,
+                geodesicas_primas_ihara=geodesicas_primas_ihara,
+                ecuacion_funcional_ihara=ecuacion_funcional_ihara,
+                hodge_simplicial_2d=hodge_simplicial_2d,
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+            curvatura_ricci_forman=True,
+            operador_hashimoto=True,
+            formula_explicita_ihara=True,
+            gauss_bonnet_2d=True,
+            geodesicas_primas_ihara=True,
+            ecuacion_funcional_ihara=True,
+            hodge_simplicial_2d=True,
+        )
+
+    def _bass(self, aristas, n: int):
+        return _zeta_ihara_bass(
+            aristas, n, _componentes_del_nervio(aristas, n)
+        ).coeficientes
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo28", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p281a_las_geodesicas_primas_de_k4(self) -> None:
+        # Sobre K4 la inversion de Mobius de tr(B^k) da 8 primas de longitud
+        # 3, 6 de longitud 4 y 12 de longitud 6; la mitad sin orientar y el
+        # producto de Euler coincide con det(I - uB) hasta u^6.
+        primas = self._completa().descomposiciones_mobius[0].geodesicas_primas_ihara
+        assert primas is not None
+        self.assertEqual(primas.momentos, (0, 0, 24, 24, 0, 96))
+        self.assertEqual(primas.primas, (0, 0, 8, 6, 0, 12))
+        self.assertEqual(primas.primas_sin_orientar, (0, 0, 4, 3, 0, 6))
+        self.assertEqual(primas.producto_euler, (1, 0, 0, -8, -6, 0, 16))
+        self.assertEqual(primas.orden, 6)
+        self.assertTrue(primas.transformada_cierra)
+        self.assertTrue(primas.primas_pares)
+        self.assertTrue(primas.euler_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-281a | primas de K4 | 0, 0, 8, 6, 0, 12\n"
+        )
+
+    def test_p281b_las_geodesicas_primas_de_k3_c4_y_arbol(self) -> None:
+        k3 = ((0, 1), (1, 2), (2, 0))
+        c4 = ((0, 1), (1, 2), (2, 3), (3, 0))
+        p3 = ((0, 1), (1, 2))
+        primas_k3 = _geodesicas_primas_ihara(
+            k3, 3, self._bass(k3, 3)
+        )
+        self.assertEqual(primas_k3.primas, (0, 0, 2, 0, 0, 0))
+        self.assertEqual(primas_k3.primas_sin_orientar, (0, 0, 1, 0, 0, 0))
+        self.assertTrue(primas_k3.euler_cierra)
+        primas_c4 = _geodesicas_primas_ihara(
+            c4, 4, self._bass(c4, 4)
+        )
+        self.assertEqual(primas_c4.primas, (0, 0, 0, 2, 0, 0))
+        self.assertEqual(primas_c4.primas_sin_orientar, (0, 0, 0, 1, 0, 0))
+        primas_p3 = _geodesicas_primas_ihara(
+            p3, 3, self._bass(p3, 3)
+        )
+        self.assertEqual(primas_p3.primas, (0, 0, 0, 0, 0, 0))
+        self.assertEqual(primas_p3.producto_euler, (1, 0, 0, 0, 0, 0, 0))
+        self.assertTrue(primas_p3.euler_cierra)
+        for primas in (primas_k3, primas_c4, primas_p3):
+            self.assertTrue(
+                all(valor % 2 == 0 for valor in primas.primas)
+            )
+        _sys.stderr.write(
+            "MEDICION | P-281b | primas de K3, C4 y arbol | 2, 2 y 0\n"
+        )
+
+    def test_p281c_la_ecuacion_funcional_de_k4(self) -> None:
+        funcional = (
+            self._completa().descomposiciones_mobius[0].ecuacion_funcional_ihara
+        )
+        assert funcional is not None
+        self.assertEqual(
+            funcional.q0, (1, 0, 2, -8, -3, -16, 8, 0, 16)
+        )
+        self.assertEqual(funcional.exponente, 2)
+        self.assertEqual(funcional.grado, 8)
+        self.assertTrue(funcional.es_regular)
+        self.assertEqual(funcional.grado_regular, 3)
+        self.assertEqual(funcional.defecto_regularidad, 0)
+        self.assertEqual(funcional.defecto_funcional, 0)
+        self.assertTrue(funcional.bass_cierra)
+        self.assertTrue(funcional.funcional_cierra)
+        self.assertTrue(funcional.simetria_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-281c | funcional de K4 | palindromo q=3\n"
+        )
+
+    def test_p281d_la_ecuacion_funcional_de_k3_c4_y_arbol(self) -> None:
+        k3 = ((0, 1), (1, 2), (2, 0))
+        c4 = ((0, 1), (1, 2), (2, 3), (3, 0))
+        p3 = ((0, 1), (1, 2))
+        funcional_k3 = _ecuacion_funcional_ihara(k3, 3)
+        self.assertEqual(funcional_k3.q0, (1, 0, 0, -2, 0, 0, 1))
+        self.assertEqual(funcional_k3.exponente, 0)
+        self.assertEqual(funcional_k3.grado_regular, 2)
+        self.assertTrue(funcional_k3.simetria_cierra)
+        funcional_c4 = _ecuacion_funcional_ihara(c4, 4)
+        self.assertEqual(
+            funcional_c4.q0, (1, 0, 0, 0, -2, 0, 0, 0, 1)
+        )
+        self.assertEqual(funcional_c4.exponente, 0)
+        self.assertEqual(funcional_c4.grado_regular, 2)
+        self.assertTrue(funcional_c4.simetria_cierra)
+        funcional_p3 = _ecuacion_funcional_ihara(p3, 3)
+        self.assertEqual(funcional_p3.q0, (1, 0, -1))
+        self.assertEqual(funcional_p3.exponente, -1)
+        self.assertFalse(funcional_p3.es_regular)
+        self.assertEqual(funcional_p3.defecto_regularidad, 1)
+        self.assertTrue(funcional_p3.bass_cierra)
+        self.assertFalse(funcional_p3.simetria_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-281d | funcional de K3, C4 y P3 | 0, 0 y -1\n"
+        )
+
+    def test_p281e_el_hodge_simplicial_de_k4(self) -> None:
+        hodge = self._completa().descomposiciones_mobius[0].hodge_simplicial_2d
+        assert hodge is not None
+        self.assertEqual(hodge.betti, (1, 0, 1))
+        self.assertEqual(hodge.chi, 2)
+        self.assertEqual(hodge.triangulos, ((0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)))
+        self.assertEqual(hodge.energia_total, _Fraction(6))
+        self.assertEqual(hodge.energia_gradiente, _Fraction(5))
+        self.assertEqual(hodge.energia_rizo, _Fraction(1))
+        self.assertEqual(hodge.energia_armonica, _Fraction(0))
+        self.assertEqual(hodge.armonico, (_Fraction(0),) * 6)
+        self.assertTrue(hodge.borde_anula)
+        self.assertTrue(hodge.euler_poincare)
+        self.assertTrue(hodge.gradiente_exacto)
+        self.assertTrue(hodge.rizo_exacto)
+        self.assertTrue(hodge.armonico_en_nucleo)
+        self.assertTrue(hodge.ortogonalidades_cierran)
+        self.assertTrue(hodge.pitagoras_cierra)
+        self.assertTrue(hodge.descomposicion_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-281e | Hodge de K4 | 6 = 5 + 1 + 0\n"
+        )
+
+    def test_p281f_el_hodge_simplicial_de_c4_y_arbol(self) -> None:
+        c4 = ((0, 1), (1, 2), (2, 3), (3, 0))
+        p3 = ((0, 1), (1, 2))
+        hodge_c4 = _hodge_simplicial_2d(c4, 4)
+        self.assertEqual(hodge_c4.betti, (1, 1, 0))
+        self.assertEqual(hodge_c4.chi, 0)
+        self.assertEqual(hodge_c4.energia_total, _Fraction(4))
+        self.assertEqual(hodge_c4.energia_gradiente, _Fraction(3))
+        self.assertEqual(hodge_c4.energia_rizo, _Fraction(0))
+        self.assertEqual(hodge_c4.energia_armonica, _Fraction(1))
+        self.assertEqual(
+            hodge_c4.armonico,
+            (
+                _Fraction(1, 2),
+                _Fraction(-1, 2),
+                _Fraction(1, 2),
+                _Fraction(1, 2),
+            ),
+        )
+        hodge_p3 = _hodge_simplicial_2d(p3, 3)
+        self.assertEqual(hodge_p3.betti, (1, 0, 0))
+        self.assertEqual(hodge_p3.chi, 1)
+        self.assertEqual(hodge_p3.energia_total, _Fraction(2))
+        self.assertEqual(hodge_p3.energia_gradiente, _Fraction(2))
+        self.assertEqual(hodge_p3.energia_armonica, _Fraction(0))
+        for hodge in (hodge_c4, hodge_p3):
+            self.assertTrue(hodge.descomposicion_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-281f | Hodge de C4 y P3 | 4 = 3 + 1 y 2 = 2\n"
+        )
+
+    def test_p281g_las_banderas_28_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+            "cotas_potencia_gram": True,
+            "laplaciano_foster_global": True,
+            "cirugia_kirchhoff": True,
+            "dualidad_matrix_tree": True,
+            "zeta_espectral_laplaciano": True,
+            "zeta_ihara_bass": True,
+            "curvatura_ricci_forman": True,
+            "operador_hashimoto": True,
+            "formula_explicita_ihara": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(**base, geodesicas_primas_ihara=True)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                gauss_bonnet_2d=True,
+                ecuacion_funcional_ihara=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                gauss_bonnet_2d=True,
+                geodesicas_primas_ihara=True,
+                hodge_simplicial_2d=True,
+            )
+        FlujoTipado(
+            **base,
+            gauss_bonnet_2d=True,
+            geodesicas_primas_ihara=True,
+            ecuacion_funcional_ihara=True,
+            hodge_simplicial_2d=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-281g | banderas 28 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p281h_la_red_refuta_cada_campo_del_anillo_28(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("geodesicas_momentos", [0, 0, 24, 24, 0, 95]),
+            ("geodesicas_primas", [0, 0, 8, 6, 0, 11]),
+            ("geodesicas_sin_orientar", [0, 0, 4, 3, 0, 5]),
+            ("geodesicas_producto_euler", [1, 0, 0, -8, -6, 0, 15]),
+            ("geodesicas_determinante", [1, 0, 0, -8, -6, 0, 16]),
+            ("geodesicas_orden", 5),
+            ("geodesicas_transformada_cierra", False),
+            ("geodesicas_primas_pares", False),
+            ("geodesicas_euler_cierra", False),
+            ("funcional_q0", [1, 0, 2, -8, -3, -16, 8, 0, 15]),
+            ("funcional_coeficientes", [1, 0, 2, -8, -3, -16, 8, 0]),
+            ("funcional_exponente", 1),
+            ("funcional_grado", 7),
+            ("funcional_es_regular", False),
+            ("funcional_grado_regular", 2),
+            ("funcional_defecto_regularidad", 1),
+            ("funcional_defecto", 1),
+            ("funcional_bass_cierra", False),
+            ("funcional_cierra", False),
+            ("funcional_simetria_cierra", False),
+            ("hodge_simplicial_aristas", [[0, 1]]),
+            ("hodge_simplicial_triangulos", [[0, 1, 2]]),
+            ("hodge_simplicial_incidencia", [[0]]),
+            ("hodge_simplicial_borde_2", [[0]]),
+            ("hodge_simplicial_laplaciano_1", [[0]]),
+            ("hodge_simplicial_laplaciano_2", [[0]]),
+            ("hodge_simplicial_betti", [1, 0, 0]),
+            ("hodge_simplicial_chi", 1),
+            ("hodge_simplicial_gradiente", [[0, 1]]),
+            ("hodge_simplicial_rizo", [[0, 1]]),
+            ("hodge_simplicial_armonico", [[0, 1]]),
+            ("hodge_simplicial_energia_total", [5, 1]),
+            ("hodge_simplicial_energia_gradiente", [6, 1]),
+            ("hodge_simplicial_energia_rizo", [0, 1]),
+            ("hodge_simplicial_energia_armonica", [1, 1]),
+            ("hodge_simplicial_borde_anula", False),
+            ("hodge_simplicial_euler_poincare", False),
+            ("hodge_simplicial_gradiente_exacto", False),
+            ("hodge_simplicial_rizo_exacto", False),
+            ("hodge_simplicial_armonico_en_nucleo", False),
+            ("hodge_simplicial_ortogonalidades", False),
+            ("hodge_simplicial_pitagoras", False),
+            ("hodge_simplicial_cierra", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), self._completa().digest())
+        _sys.stderr.write(
+            "MEDICION | P-281h | cada campo del anillo 28 refuta | 42\n"
+        )
+
+    def test_p281i_el_verificador_recomputa_el_anillo_28(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("geodesicas_primas", [0, 0, 8, 6, 0, 11]),
+            ("geodesicas_producto_euler", [1, 0, 0, -8, -6, 0, 15]),
+            ("funcional_q0", [1, 0, 2, -8, -3, -16, 8, 0, 15]),
+            ("funcional_simetria_cierra", False),
+            ("hodge_simplicial_betti", [1, 0, 0]),
+            ("hodge_simplicial_energia_total", [5, 1]),
+            ("hodge_simplicial_cierra", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["descomposiciones_mobius"][0]["geodesicas_primas"][2] = 7
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(alterado, self._procedencia(red))
+        sin_dependencia = _json.loads(_json.dumps(datos))
+        sin_dependencia["flujo_tipado"]["geodesicas_primas_ihara"] = False
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(sin_dependencia, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-281i | verificador autonomo recomputa el 28 | refuta\n"
+        )
+
+    def test_p281j_sin_banderas_el_anillo_27_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.geodesicas_primas_ihara)
+        self.assertIsNone(descomposicion.ecuacion_funcional_ihara)
+        self.assertIsNone(descomposicion.hodge_simplicial_2d)
+        publicada = a_dict_red(red)["descomposiciones_mobius"][0]
+        for campo in (
+            "geodesicas_momentos",
+            "geodesicas_primas",
+            "geodesicas_sin_orientar",
+            "geodesicas_producto_euler",
+            "geodesicas_determinante",
+            "geodesicas_orden",
+            "geodesicas_transformada_cierra",
+            "geodesicas_primas_pares",
+            "geodesicas_euler_cierra",
+            "funcional_q0",
+            "funcional_coeficientes",
+            "funcional_exponente",
+            "funcional_grado",
+            "funcional_es_regular",
+            "funcional_grado_regular",
+            "funcional_defecto_regularidad",
+            "funcional_defecto",
+            "funcional_bass_cierra",
+            "funcional_cierra",
+            "funcional_simetria_cierra",
+            "hodge_simplicial_aristas",
+            "hodge_simplicial_triangulos",
+            "hodge_simplicial_incidencia",
+            "hodge_simplicial_borde_2",
+            "hodge_simplicial_laplaciano_1",
+            "hodge_simplicial_laplaciano_2",
+            "hodge_simplicial_betti",
+            "hodge_simplicial_chi",
+            "hodge_simplicial_gradiente",
+            "hodge_simplicial_rizo",
+            "hodge_simplicial_armonico",
+            "hodge_simplicial_energia_total",
+            "hodge_simplicial_energia_gradiente",
+            "hodge_simplicial_energia_rizo",
+            "hodge_simplicial_energia_armonica",
+            "hodge_simplicial_borde_anula",
+            "hodge_simplicial_euler_poincare",
+            "hodge_simplicial_gradiente_exacto",
+            "hodge_simplicial_rizo_exacto",
+            "hodge_simplicial_armonico_en_nucleo",
+            "hodge_simplicial_ortogonalidades",
+            "hodge_simplicial_pitagoras",
+            "hodge_simplicial_cierra",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(
+            red.digest(),
+            "8849a80a715b63aa82dde7d9d7277902088a2e556c457006232e68219914adae",
+        )
+        self.assertEqual(desde_dict_red(a_dict_red(red)).digest(), red.digest())
+        completa27 = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+            curvatura_ricci_forman=True,
+            operador_hashimoto=True,
+            formula_explicita_ihara=True,
+            gauss_bonnet_2d=True,
+        )
+        self.assertEqual(
+            completa27.digest(),
+            "7695fb794156a7ef25e8ce16b99941603fc713374c637287589bbc141e148c8d",
+        )
+        completa = a_dict_red(self._completa())["descomposiciones_mobius"][0]
+        self.assertEqual(completa["geodesicas_primas"], [0, 0, 8, 6, 0, 12])
+        self.assertEqual(completa["funcional_grado"], 8)
+        self.assertEqual(completa["hodge_simplicial_chi"], 2)
+        _sys.stderr.write(
+            "MEDICION | P-281j | anillo 28 apagado conserva el 27 | intacto\n"
         )

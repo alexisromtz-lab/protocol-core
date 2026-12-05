@@ -3900,6 +3900,9 @@ def _red_de_prueba(
     operador_hashimoto: bool = False,
     formula_explicita_ihara: bool = False,
     gauss_bonnet_2d: bool = False,
+    geodesicas_primas_ihara: bool = False,
+    ecuacion_funcional_ihara: bool = False,
+    hodge_simplicial_2d: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3969,6 +3972,9 @@ def _red_de_prueba(
             operador_hashimoto,
             formula_explicita_ihara,
             gauss_bonnet_2d,
+            geodesicas_primas_ihara,
+            ecuacion_funcional_ihara,
+            hodge_simplicial_2d,
         ),
     )
 
@@ -5400,6 +5406,234 @@ def _auto_test_anillo27(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo28(directorio: str) -> int:
+    """Ejercita primos, ecuacion funcional y Hodge simplicial (28).
+
+    Sobre K4 las geodesicas primas valen `(0, 0, 8, 6, 0, 12)` y su mitad
+    `(0, 0, 4, 3, 0, 6)`; el producto de Euler coincide con `det(I - uB)`.
+    El polinomio de Bass `(1, 0, 2, -8, -3, -16, 8, 0, 16)` es palindromo de
+    grado `8` con `q = 3`, y el Hodge simplicial da `beta = (1, 0, 1)`,
+    `chi = 2` y energias `6 = 5 + 1 + 0`. Sobre K3 las primas valen
+    `(0, 0, 2, 0, 0, 0)`, `beta = (1, 0, 0)` y `3 = 8/3 + 1/3 + 0`.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+    )
+    banderas = dict(
+        base,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        **banderas,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("geodesicas_primas_ihara") is not True
+        or datos["flujo_tipado"].get("ecuacion_funcional_ihara") is not True
+        or datos["flujo_tipado"].get("hodge_simplicial_2d") is not True
+        or descomposicion.get("geodesicas_primas")
+        != [0, 0, 8, 6, 0, 12]
+        or descomposicion.get("geodesicas_sin_orientar")
+        != [0, 0, 4, 3, 0, 6]
+        or descomposicion.get("geodesicas_momentos")
+        != [0, 0, 24, 24, 0, 96]
+        or descomposicion.get("geodesicas_producto_euler")
+        != [1, 0, 0, -8, -6, 0, 16]
+        or descomposicion.get("geodesicas_determinante")
+        != [1, 0, 0, -8, -6, 0, 16, 24, -3, -16, -24, 0, 16]
+        or descomposicion.get("geodesicas_transformada_cierra") is not True
+        or descomposicion.get("geodesicas_primas_pares") is not True
+        or descomposicion.get("geodesicas_euler_cierra") is not True
+        or descomposicion.get("funcional_q0")
+        != [1, 0, 2, -8, -3, -16, 8, 0, 16]
+        or descomposicion.get("funcional_exponente") != 2
+        or descomposicion.get("funcional_grado") != 8
+        or descomposicion.get("funcional_es_regular") is not True
+        or descomposicion.get("funcional_grado_regular") != 3
+        or descomposicion.get("funcional_defecto_regularidad") != 0
+        or descomposicion.get("funcional_defecto") != 0
+        or descomposicion.get("funcional_bass_cierra") is not True
+        or descomposicion.get("funcional_cierra") is not True
+        or descomposicion.get("funcional_simetria_cierra") is not True
+        or descomposicion.get("hodge_simplicial_betti") != [1, 0, 1]
+        or descomposicion.get("hodge_simplicial_chi") != 2
+        or descomposicion.get("hodge_simplicial_energia_total") != [6, 1]
+        or descomposicion.get("hodge_simplicial_energia_gradiente")
+        != [5, 1]
+        or descomposicion.get("hodge_simplicial_energia_rizo") != [1, 1]
+        or descomposicion.get("hodge_simplicial_energia_armonica")
+        != [0, 1]
+        or descomposicion.get("hodge_simplicial_borde_anula") is not True
+        or descomposicion.get("hodge_simplicial_euler_poincare")
+        is not True
+        or descomposicion.get("hodge_simplicial_gradiente_exacto")
+        is not True
+        or descomposicion.get("hodge_simplicial_rizo_exacto") is not True
+        or descomposicion.get("hodge_simplicial_armonico_en_nucleo")
+        is not True
+        or descomposicion.get("hodge_simplicial_ortogonalidades")
+        is not True
+        or descomposicion.get("hodge_simplicial_pitagoras") is not True
+        or descomposicion.get("hodge_simplicial_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 28 no es exacto en K4")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 28 no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        **banderas,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("geodesicas_primas") != [0, 0, 2, 0, 0, 0]
+        or triangulo_datos.get("geodesicas_sin_orientar")
+        != [0, 0, 1, 0, 0, 0]
+        or triangulo_datos.get("geodesicas_euler_cierra") is not True
+        or triangulo_datos.get("funcional_q0") != [1, 0, 0, -2, 0, 0, 1]
+        or triangulo_datos.get("funcional_exponente") != 0
+        or triangulo_datos.get("funcional_es_regular") is not True
+        or triangulo_datos.get("funcional_grado_regular") != 2
+        or triangulo_datos.get("funcional_defecto") != 0
+        or triangulo_datos.get("funcional_simetria_cierra") is not True
+        or triangulo_datos.get("hodge_simplicial_betti") != [1, 0, 0]
+        or triangulo_datos.get("hodge_simplicial_chi") != 1
+        or triangulo_datos.get("hodge_simplicial_energia_total") != [3, 1]
+        or triangulo_datos.get("hodge_simplicial_energia_gradiente")
+        != [8, 3]
+        or triangulo_datos.get("hodge_simplicial_energia_rizo") != [1, 3]
+        or triangulo_datos.get("hodge_simplicial_energia_armonica")
+        != [0, 1]
+        or triangulo_datos.get("hodge_simplicial_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 28 no es exacto en K3")
+        return 1
+    hasta_formula = dict(base)
+    hasta_formula.pop("gauss_bonnet_2d")
+    for base_requisitos, argumentos, mensaje in (
+        (
+            hasta_formula,
+            dict(geodesicas_primas_ihara=True),
+            "las geodesicas primas aceptaron no tener Gauss-Bonnet",
+        ),
+        (
+            base,
+            dict(ecuacion_funcional_ihara=True),
+            "la ecuacion funcional acepto no tener las geodesicas primas",
+        ),
+        (
+            dict(base, geodesicas_primas_ihara=True),
+            dict(hodge_simplicial_2d=True),
+            "el Hodge simplicial acepto no tener la ecuacion funcional",
+        ),
+    ):
+        try:
+            FlujoTipado(
+                partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+                **base_requisitos,
+                **argumentos,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print("AUTOTEST | fallo | %s" % mensaje)
+            return 1
+    sin_anillo = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        **base,
+    )
+    publicada = a_dict_red(sin_anillo)["descomposiciones_mobius"][0]
+    if (
+        "geodesicas_primas" in publicada
+        or "funcional_q0" in publicada
+        or "hodge_simplicial_betti" in publicada
+        or publicada.get("gauss_total") != 12
+    ):
+        print("AUTOTEST | fallo | el anillo 28 cambio el anillo 27 apagado")
+        return 1
+    destino = os.path.join(directorio, "autotest-anillo28-primas")
+    generar(datos, destino)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != (0 if red.conservado else 1):
+        print("AUTOTEST | fallo | el paquete del anillo 28 devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta = os.path.join(destino, "recibo.json")
+    with open(ruta, encoding="utf-8") as flujo:
+        manipulado = json.load(flujo)
+    manipulado["descomposiciones_mobius"][0]["geodesicas_primas"][2] = 7
+    with open(ruta, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | las primas manipuladas no refutaron (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -5526,7 +5760,12 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # verificador.
         if _auto_test_anillo27(segundo) != 0:
             return 1
-        print("AUTOTEST | 26 comprobaciones | conforme")
+        # 27 · los casos sinteticos del anillo 28 (geodesicas primas,
+        # ecuacion funcional de Ihara y Hodge simplicial 2D) pasan por el
+        # verificador.
+        if _auto_test_anillo28(segundo) != 0:
+            return 1
+        print("AUTOTEST | 27 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

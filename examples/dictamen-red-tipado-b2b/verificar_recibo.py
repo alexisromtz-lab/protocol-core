@@ -8026,6 +8026,434 @@ def _gauss_bonnet_2d_dict(
     }
 
 
+def _mobius_entero(n: int) -> int:
+    if n < 1:
+        raise ValueError("la funcion de Mobius exige un entero positivo")
+    if n == 1:
+        return 1
+    resto = n
+    factores = 0
+    candidato = 2
+    while candidato * candidato <= resto:
+        if resto % candidato == 0:
+            resto //= candidato
+            factores += 1
+            if resto % candidato == 0:
+                return 0
+        candidato += 1
+    if resto > 1:
+        factores += 1
+    return -1 if factores % 2 else 1
+
+
+def _determinante_hashimoto_polinomio(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Tuple[int, ...]:
+    _, matriz, _, _ = _adyacencia_de_arcos(aristas, num_vertices)
+    n = len(matriz)
+    matriz_poli = [
+        [
+            _poli_limpiar(((1 if i == j else 0), -matriz[i][j]))
+            for j in range(n)
+        ]
+        for i in range(n)
+    ]
+    return _poli_limpiar(_determinante_polinomio(matriz_poli))
+
+
+def _geodesicas_primas_ihara_dict(
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    coeficientes_bass: Sequence[int],
+) -> Dict[str, object]:
+    _, matriz, _, _ = _adyacencia_de_arcos(aristas, num_vertices)
+    n = len(matriz)
+    base = [list(fila) for fila in matriz]
+    potencia: List[List[int]] = [
+        [1 if i == j else 0 for j in range(n)] for i in range(n)
+    ]
+    momentos: List[int] = []
+    for _exponente in range(6):
+        potencia = _producto_de_matrices(potencia, base)
+        momentos.append(sum(potencia[i][i] for i in range(n)))
+    primas: List[int] = []
+    transformada_cierra = True
+    for k in range(1, 7):
+        suma = sum(
+            _mobius_entero(k // divisor) * momentos[divisor - 1]
+            for divisor in range(1, k + 1)
+            if k % divisor == 0
+        )
+        if suma % k != 0:
+            transformada_cierra = False
+            primas.append(0)
+        else:
+            primas.append(suma // k)
+    primas_pares = all(valor % 2 == 0 for valor in primas)
+    producto: Tuple[int, ...] = (1,)
+    for k in range(1, 7):
+        exponente = primas[k - 1]
+        if exponente < 0:
+            raise ValueError("una geodesica prima negativa no cierra")
+        factor = tuple(
+            1 if indice == 0 else (-1 if indice == k else 0)
+            for indice in range(k + 1)
+        )
+        producto = _poli_mul(producto, _poli_potencia(factor, exponente))
+    producto = _poli_limpiar(producto)
+    producto_euler = [
+        (producto[indice] if indice < len(producto) else 0)
+        for indice in range(7)
+    ]
+    determinante = _poli_limpiar(
+        tuple(int(valor) for valor in coeficientes_bass)
+    )
+    truncado = [
+        (determinante[indice] if indice < len(determinante) else 0)
+        for indice in range(7)
+    ]
+    euler_cierra = producto_euler == truncado
+    if not (transformada_cierra and primas_pares and euler_cierra):
+        raise ValueError("las geodesicas primas de Ihara no cierran")
+    return {
+        "geodesicas_momentos": momentos,
+        "geodesicas_primas": primas,
+        "geodesicas_sin_orientar": [valor // 2 for valor in primas],
+        "geodesicas_producto_euler": producto_euler,
+        "geodesicas_determinante": list(determinante),
+        "geodesicas_orden": 6,
+        "geodesicas_transformada_cierra": transformada_cierra,
+        "geodesicas_primas_pares": primas_pares,
+        "geodesicas_euler_cierra": euler_cierra,
+    }
+
+
+def _ecuacion_funcional_ihara_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    q0 = _poli_limpiar(
+        _determinante_polinomio(
+            _matriz_bass_polinomio(aristas_orden, num_vertices)
+        )
+    )
+    determinante = _determinante_hashimoto_polinomio(
+        aristas_orden, num_vertices
+    )
+    exponente = len(aristas_orden) - num_vertices
+    if exponente >= 0:
+        izquierda = _poli_limpiar(
+            _poli_mul(_poli_potencia((1, 0, -1), exponente), q0)
+        )
+        bass_cierra = izquierda == determinante
+    else:
+        izquierda = _poli_limpiar(
+            _poli_mul(_poli_potencia((1, 0, -1), -exponente), determinante)
+        )
+        bass_cierra = izquierda == q0
+    es_regular = num_vertices > 0 and len(set(grados)) <= 1
+    grado_regular = grados[0] if es_regular else 0
+    coeficientes = [
+        (q0[indice] if indice < len(q0) else 0)
+        for indice in range(2 * num_vertices + 1)
+    ]
+    defecto_funcional = 0
+    if es_regular:
+        for k in range(num_vertices + 1):
+            izquierda_k = coeficientes[2 * num_vertices - k]
+            derecha_k = (
+                (grado_regular - 1) ** (num_vertices - k)
+                * coeficientes[k]
+            )
+            defecto_funcional += abs(izquierda_k - derecha_k)
+    funcional_cierra = defecto_funcional == 0
+    if es_regular:
+        defecto_regularidad = 0
+    else:
+        defecto_regularidad = max(grados) - min(grados) if grados else 0
+    simetria_cierra = funcional_cierra and es_regular
+    if not (bass_cierra and funcional_cierra):
+        raise ValueError("la ecuacion funcional de Ihara no cierra")
+    return {
+        "funcional_q0": list(q0),
+        "funcional_coeficientes": coeficientes,
+        "funcional_exponente": exponente,
+        "funcional_grado": len(q0) - 1 if q0 else 0,
+        "funcional_es_regular": es_regular,
+        "funcional_grado_regular": grado_regular,
+        "funcional_defecto_regularidad": defecto_regularidad,
+        "funcional_defecto": defecto_funcional,
+        "funcional_bass_cierra": bass_cierra,
+        "funcional_cierra": funcional_cierra,
+        "funcional_simetria_cierra": simetria_cierra,
+    }
+
+
+def _triangulos_del_grafo(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Tuple[Tuple[int, int, int], ...]:
+    adyacencia = [set() for _ in range(num_vertices)]
+    for primero, segundo in aristas:
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    triangulos: List[Tuple[int, int, int]] = []
+    for primero in range(num_vertices):
+        for segundo in range(primero + 1, num_vertices):
+            if segundo not in adyacencia[primero]:
+                continue
+            for tercero in range(segundo + 1, num_vertices):
+                if (
+                    tercero in adyacencia[primero]
+                    and tercero in adyacencia[segundo]
+                ):
+                    triangulos.append((primero, segundo, tercero))
+    return tuple(triangulos)
+
+
+def _matriz_incidencia_1(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> List[List[int]]:
+    incidencia = [[0] * len(aristas) for _ in range(num_vertices)]
+    for indice, (primero, segundo) in enumerate(aristas):
+        incidencia[primero][indice] = -1
+        incidencia[segundo][indice] = 1
+    return incidencia
+
+
+def _matriz_borde_2(
+    aristas: Sequence[Tuple[int, int]],
+    triangulos: Sequence[Tuple[int, int, int]],
+) -> List[List[int]]:
+    posicion = {
+        (min(primero, segundo), max(primero, segundo)): indice
+        for indice, (primero, segundo) in enumerate(aristas)
+    }
+    borde = [[0] * len(triangulos) for _ in range(len(aristas))]
+    for columna, (primero, segundo, tercero) in enumerate(triangulos):
+        borde[posicion[(primero, segundo)]][columna] += 1
+        borde[posicion[(primero, tercero)]][columna] -= 1
+        borde[posicion[(segundo, tercero)]][columna] += 1
+    return borde
+
+
+def _traspuesta(matriz: Sequence[Sequence[int]]) -> List[List[int]]:
+    if not matriz:
+        return []
+    return [list(fila) for fila in zip(*matriz)]
+
+
+def _columnas_independientes_hodge(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[int, ...]:
+    filas = len(matriz)
+    if filas == 0:
+        return ()
+    elegidas: List[int] = []
+    for columna in range(len(matriz[0])):
+        prueba = elegidas + [columna]
+        submatriz = [[matriz[i][j] for j in prueba] for i in range(filas)]
+        if _rango_bareiss(submatriz) == len(prueba):
+            elegidas.append(columna)
+    return tuple(elegidas)
+
+
+def _proyeccion_exacta(
+    matriz: Sequence[Sequence[int]], vector: Sequence[Fraction]
+) -> Tuple[Tuple[Fraction, ...], Tuple[Fraction, ...]]:
+    filas = len(matriz)
+    indices = _columnas_independientes_hodge(matriz)
+    if not indices:
+        return tuple(Fraction(0) for _ in range(filas)), ()
+    base = [[matriz[i][j] for j in indices] for i in range(filas)]
+    gram = [
+        [
+            sum(base[k][i] * base[k][j] for k in range(filas))
+            for j in range(len(indices))
+        ]
+        for i in range(len(indices))
+    ]
+    terminos = [
+        sum(base[k][i] * vector[k] for k in range(filas))
+        for i in range(len(indices))
+    ]
+    solucion = _resolver_exacto(
+        [[Fraction(valor) for valor in fila] for fila in gram],
+        [Fraction(valor) for valor in terminos],
+    )
+    if solucion is None:
+        raise ValueError("la proyeccion de Hodge no tiene solucion exacta")
+    proyeccion = tuple(
+        Fraction(
+            sum(base[i][t] * solucion[t] for t in range(len(indices)))
+        )
+        for i in range(filas)
+    )
+    return proyeccion, tuple(Fraction(valor) for valor in solucion)
+
+
+def _producto_punto(
+    izquierda: Sequence[Fraction], derecha: Sequence[Fraction]
+) -> Fraction:
+    return sum(
+        (Fraction(a) * Fraction(b) for a, b in zip(izquierda, derecha)),
+        Fraction(0),
+    )
+
+
+def _matriz_por_vector(
+    matriz: Sequence[Sequence[int]], vector: Sequence[Fraction]
+) -> List[Fraction]:
+    return [
+        sum(
+            (
+                Fraction(matriz[i][j]) * Fraction(vector[j])
+                for j in range(len(vector))
+            ),
+            Fraction(0),
+        )
+        for i in range(len(matriz))
+    ]
+
+
+def _hodge_simplicial_2d_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    triangulos = _triangulos_del_grafo(aristas_orden, num_vertices)
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    borde_2 = _matriz_borde_2(aristas_orden, triangulos)
+    num_aristas = len(aristas_orden)
+    rango_d = _rango_bareiss(incidencia) if num_vertices else 0
+    rango_b2 = _rango_bareiss(borde_2) if num_aristas else 0
+    betti = (
+        num_vertices - rango_d,
+        num_aristas - rango_d - rango_b2,
+        len(triangulos) - rango_b2,
+    )
+    chi = num_vertices - num_aristas + len(triangulos)
+    traspuesta_d = _traspuesta(incidencia)
+    laplaciano_1 = _producto_de_matrices(traspuesta_d, incidencia)
+    laplaciano_1 = [
+        [
+            laplaciano_1[i][j]
+            + sum(
+                borde_2[i][t] * borde_2[j][t]
+                for t in range(len(triangulos))
+            )
+            for j in range(num_aristas)
+        ]
+        for i in range(num_aristas)
+    ]
+    laplaciano_2 = _producto_de_matrices(_traspuesta(borde_2), borde_2)
+    flujo = tuple(Fraction(1) for _ in range(num_aristas))
+    gradiente, _ = _proyeccion_exacta(traspuesta_d, flujo)
+    rizo, _ = _proyeccion_exacta(borde_2, flujo)
+    armonico = tuple(
+        flujo[i] - gradiente[i] - rizo[i] for i in range(num_aristas)
+    )
+    energia_total = _producto_punto(flujo, flujo)
+    energia_gradiente = _producto_punto(gradiente, gradiente)
+    energia_rizo = _producto_punto(rizo, rizo)
+    energia_armonica = _producto_punto(armonico, armonico)
+    producto_borde = _producto_de_matrices(incidencia, borde_2)
+    borde_anula = all(
+        valor == 0 for fila in producto_borde for valor in fila
+    )
+    euler_poincare = betti[0] - betti[1] + betti[2] == chi
+    gradiente_exacto = _matriz_por_vector(
+        incidencia, gradiente
+    ) == _matriz_por_vector(incidencia, flujo)
+    rizo_exacto = _matriz_por_vector(
+        _traspuesta(borde_2), rizo
+    ) == _matriz_por_vector(_traspuesta(borde_2), flujo)
+    armonico_en_nucleo = all(
+        valor == 0 for valor in _matriz_por_vector(incidencia, armonico)
+    ) and all(
+        valor == 0
+        for valor in _matriz_por_vector(_traspuesta(borde_2), armonico)
+    )
+    ortogonalidades_cierran = (
+        _producto_punto(gradiente, rizo) == 0
+        and _producto_punto(gradiente, armonico) == 0
+        and _producto_punto(rizo, armonico) == 0
+    )
+    pitagoras_cierra = energia_total == (
+        energia_gradiente + energia_rizo + energia_armonica
+    )
+    descomposicion_cierra = all(
+        (
+            borde_anula,
+            euler_poincare,
+            gradiente_exacto,
+            rizo_exacto,
+            armonico_en_nucleo,
+            ortogonalidades_cierran,
+            pitagoras_cierra,
+            all(
+                flujo[i] == gradiente[i] + rizo[i] + armonico[i]
+                for i in range(num_aristas)
+            ),
+        )
+    )
+    if not descomposicion_cierra:
+        raise ValueError("la descomposicion de Hodge simplicial no cierra")
+    return {
+        "hodge_simplicial_aristas": [list(arista) for arista in aristas_orden],
+        "hodge_simplicial_triangulos": [
+            list(triangulo) for triangulo in triangulos
+        ],
+        "hodge_simplicial_incidencia": [
+            list(fila) for fila in incidencia
+        ],
+        "hodge_simplicial_borde_2": [list(fila) for fila in borde_2],
+        "hodge_simplicial_laplaciano_1": [
+            list(fila) for fila in laplaciano_1
+        ],
+        "hodge_simplicial_laplaciano_2": [
+            list(fila) for fila in laplaciano_2
+        ],
+        "hodge_simplicial_betti": list(betti),
+        "hodge_simplicial_chi": chi,
+        "hodge_simplicial_gradiente": [
+            [valor.numerator, valor.denominator] for valor in gradiente
+        ],
+        "hodge_simplicial_rizo": [
+            [valor.numerator, valor.denominator] for valor in rizo
+        ],
+        "hodge_simplicial_armonico": [
+            [valor.numerator, valor.denominator] for valor in armonico
+        ],
+        "hodge_simplicial_energia_total": [
+            energia_total.numerator,
+            energia_total.denominator,
+        ],
+        "hodge_simplicial_energia_gradiente": [
+            energia_gradiente.numerator,
+            energia_gradiente.denominator,
+        ],
+        "hodge_simplicial_energia_rizo": [
+            energia_rizo.numerator,
+            energia_rizo.denominator,
+        ],
+        "hodge_simplicial_energia_armonica": [
+            energia_armonica.numerator,
+            energia_armonica.denominator,
+        ],
+        "hodge_simplicial_borde_anula": borde_anula,
+        "hodge_simplicial_euler_poincare": euler_poincare,
+        "hodge_simplicial_gradiente_exacto": gradiente_exacto,
+        "hodge_simplicial_rizo_exacto": rizo_exacto,
+        "hodge_simplicial_armonico_en_nucleo": armonico_en_nucleo,
+        "hodge_simplicial_ortogonalidades": ortogonalidades_cierran,
+        "hodge_simplicial_pitagoras": pitagoras_cierra,
+        "hodge_simplicial_cierra": descomposicion_cierra,
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -8057,6 +8485,9 @@ def _descomposicion_mobius_de_corte(
     con_hashimoto: bool = False,
     con_formula: bool = False,
     con_gauss: bool = False,
+    con_geodesicas: bool = False,
+    con_funcional: bool = False,
+    con_hodge_simplicial: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -8154,6 +8585,9 @@ def _descomposicion_mobius_de_corte(
     operador_hashimoto = None
     formula_explicita = None
     gauss_bonnet = None
+    geodesicas_primas = None
+    ecuacion_funcional = None
+    hodge_simplicial = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -8294,6 +8728,30 @@ def _descomposicion_mobius_de_corte(
                                                             aristas_nervio, k
                                                         )
                                                     )
+                                                    if con_geodesicas:
+                                                        geodesicas_primas = (
+                                                            _geodesicas_primas_ihara_dict(
+                                                                aristas_nervio,
+                                                                k,
+                                                                zeta_ihara[
+                                                                    "coeficientes"
+                                                                ],  # type: ignore[index]
+                                                            )
+                                                        )
+                                                        if con_funcional:
+                                                            ecuacion_funcional = (
+                                                                _ecuacion_funcional_ihara_dict(
+                                                                    aristas_nervio,
+                                                                    k,
+                                                                )
+                                                            )
+                                                            if con_hodge_simplicial:
+                                                                hodge_simplicial = (
+                                                                    _hodge_simplicial_2d_dict(
+                                                                        aristas_nervio,
+                                                                        k,
+                                                                    )
+                                                                )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -8721,6 +9179,163 @@ def _descomposicion_mobius_de_corte(
         cuerpo["gauss_es_superficie_triangular_cerrada"] = gauss_bonnet[
             "es_superficie_triangular_cerrada"
         ]
+    if geodesicas_primas is not None:
+        cuerpo["geodesicas_momentos"] = list(
+            geodesicas_primas["geodesicas_momentos"]  # type: ignore[arg-type]
+        )
+        cuerpo["geodesicas_primas"] = list(
+            geodesicas_primas["geodesicas_primas"]  # type: ignore[arg-type]
+        )
+        cuerpo["geodesicas_sin_orientar"] = list(
+            geodesicas_primas["geodesicas_sin_orientar"]  # type: ignore[arg-type]
+        )
+        cuerpo["geodesicas_producto_euler"] = list(
+            geodesicas_primas["geodesicas_producto_euler"]  # type: ignore[arg-type]
+        )
+        cuerpo["geodesicas_determinante"] = list(
+            geodesicas_primas["geodesicas_determinante"]  # type: ignore[arg-type]
+        )
+        cuerpo["geodesicas_orden"] = geodesicas_primas["geodesicas_orden"]
+        cuerpo["geodesicas_transformada_cierra"] = geodesicas_primas[
+            "geodesicas_transformada_cierra"
+        ]
+        cuerpo["geodesicas_primas_pares"] = geodesicas_primas[
+            "geodesicas_primas_pares"
+        ]
+        cuerpo["geodesicas_euler_cierra"] = geodesicas_primas[
+            "geodesicas_euler_cierra"
+        ]
+    if ecuacion_funcional is not None:
+        cuerpo["funcional_q0"] = list(
+            ecuacion_funcional["funcional_q0"]  # type: ignore[arg-type]
+        )
+        cuerpo["funcional_coeficientes"] = list(
+            ecuacion_funcional["funcional_coeficientes"]  # type: ignore[arg-type]
+        )
+        cuerpo["funcional_exponente"] = ecuacion_funcional[
+            "funcional_exponente"
+        ]
+        cuerpo["funcional_grado"] = ecuacion_funcional["funcional_grado"]
+        cuerpo["funcional_es_regular"] = ecuacion_funcional[
+            "funcional_es_regular"
+        ]
+        cuerpo["funcional_grado_regular"] = ecuacion_funcional[
+            "funcional_grado_regular"
+        ]
+        cuerpo["funcional_defecto_regularidad"] = ecuacion_funcional[
+            "funcional_defecto_regularidad"
+        ]
+        cuerpo["funcional_defecto"] = ecuacion_funcional["funcional_defecto"]
+        cuerpo["funcional_bass_cierra"] = ecuacion_funcional[
+            "funcional_bass_cierra"
+        ]
+        cuerpo["funcional_cierra"] = ecuacion_funcional["funcional_cierra"]
+        cuerpo["funcional_simetria_cierra"] = ecuacion_funcional[
+            "funcional_simetria_cierra"
+        ]
+    if hodge_simplicial is not None:
+        cuerpo["hodge_simplicial_aristas"] = [
+            list(arista)
+            for arista in hodge_simplicial["hodge_simplicial_aristas"]  # type: ignore[union-attr]
+        ]
+        cuerpo["hodge_simplicial_triangulos"] = [
+            list(triangulo)
+            for triangulo in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_triangulos"
+            ]
+        ]
+        cuerpo["hodge_simplicial_incidencia"] = [
+            list(fila)
+            for fila in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_incidencia"
+            ]
+        ]
+        cuerpo["hodge_simplicial_borde_2"] = [
+            list(fila)
+            for fila in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_borde_2"
+            ]
+        ]
+        cuerpo["hodge_simplicial_laplaciano_1"] = [
+            list(fila)
+            for fila in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_laplaciano_1"
+            ]
+        ]
+        cuerpo["hodge_simplicial_laplaciano_2"] = [
+            list(fila)
+            for fila in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_laplaciano_2"
+            ]
+        ]
+        cuerpo["hodge_simplicial_betti"] = list(
+            hodge_simplicial["hodge_simplicial_betti"]  # type: ignore[arg-type]
+        )
+        cuerpo["hodge_simplicial_chi"] = hodge_simplicial[
+            "hodge_simplicial_chi"
+        ]
+        cuerpo["hodge_simplicial_gradiente"] = [
+            list(valor)
+            for valor in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_gradiente"
+            ]
+        ]
+        cuerpo["hodge_simplicial_rizo"] = [
+            list(valor)
+            for valor in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_rizo"
+            ]
+        ]
+        cuerpo["hodge_simplicial_armonico"] = [
+            list(valor)
+            for valor in hodge_simplicial[  # type: ignore[union-attr]
+                "hodge_simplicial_armonico"
+            ]
+        ]
+        cuerpo["hodge_simplicial_energia_total"] = list(
+            hodge_simplicial[  # type: ignore[arg-type]
+                "hodge_simplicial_energia_total"
+            ]
+        )
+        cuerpo["hodge_simplicial_energia_gradiente"] = list(
+            hodge_simplicial[  # type: ignore[arg-type]
+                "hodge_simplicial_energia_gradiente"
+            ]
+        )
+        cuerpo["hodge_simplicial_energia_rizo"] = list(
+            hodge_simplicial[  # type: ignore[arg-type]
+                "hodge_simplicial_energia_rizo"
+            ]
+        )
+        cuerpo["hodge_simplicial_energia_armonica"] = list(
+            hodge_simplicial[  # type: ignore[arg-type]
+                "hodge_simplicial_energia_armonica"
+            ]
+        )
+        cuerpo["hodge_simplicial_borde_anula"] = hodge_simplicial[
+            "hodge_simplicial_borde_anula"
+        ]
+        cuerpo["hodge_simplicial_euler_poincare"] = hodge_simplicial[
+            "hodge_simplicial_euler_poincare"
+        ]
+        cuerpo["hodge_simplicial_gradiente_exacto"] = hodge_simplicial[
+            "hodge_simplicial_gradiente_exacto"
+        ]
+        cuerpo["hodge_simplicial_rizo_exacto"] = hodge_simplicial[
+            "hodge_simplicial_rizo_exacto"
+        ]
+        cuerpo["hodge_simplicial_armonico_en_nucleo"] = hodge_simplicial[
+            "hodge_simplicial_armonico_en_nucleo"
+        ]
+        cuerpo["hodge_simplicial_ortogonalidades"] = hodge_simplicial[
+            "hodge_simplicial_ortogonalidades"
+        ]
+        cuerpo["hodge_simplicial_pitagoras"] = hodge_simplicial[
+            "hodge_simplicial_pitagoras"
+        ]
+        cuerpo["hodge_simplicial_cierra"] = hodge_simplicial[
+            "hodge_simplicial_cierra"
+        ]
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -8790,6 +9405,9 @@ def _analisis_cortes_red(
     operador_hashimoto: bool = False,
     formula_explicita_ihara: bool = False,
     gauss_bonnet_2d: bool = False,
+    geodesicas_primas_ihara: bool = False,
+    ecuacion_funcional_ihara: bool = False,
+    hodge_simplicial_2d: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -9554,6 +10172,9 @@ def _analisis_cortes_red(
                         con_hashimoto=operador_hashimoto,
                         con_formula=formula_explicita_ihara,
                         con_gauss=gauss_bonnet_2d,
+                        con_geodesicas=geodesicas_primas_ihara,
+                        con_funcional=ecuacion_funcional_ihara,
+                        con_hodge_simplicial=hodge_simplicial_2d,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -10395,6 +11016,9 @@ def verificar_red(
             "operador_hashimoto",
             "formula_explicita_ihara",
             "gauss_bonnet_2d",
+            "geodesicas_primas_ihara",
+            "ecuacion_funcional_ihara",
+            "hodge_simplicial_2d",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -11078,6 +11702,40 @@ def verificar_red(
             raise ValueError(
                 "la curvatura de Gauss-Bonnet exige la formula explicita"
             )
+        geodesicas_primas_ihara_red = flujo_tipado.get(
+            "geodesicas_primas_ihara", False
+        )
+        if not isinstance(geodesicas_primas_ihara_red, bool):
+            raise ValueError(
+                "las geodesicas primas de Ihara no son un booleano"
+            )
+        if geodesicas_primas_ihara_red and not gauss_bonnet_2d_red:
+            raise ValueError(
+                "las geodesicas primas de Ihara exigen Gauss-Bonnet"
+            )
+        ecuacion_funcional_ihara_red = flujo_tipado.get(
+            "ecuacion_funcional_ihara", False
+        )
+        if not isinstance(ecuacion_funcional_ihara_red, bool):
+            raise ValueError(
+                "la ecuacion funcional de Ihara no es un booleano"
+            )
+        if (
+            ecuacion_funcional_ihara_red
+            and not geodesicas_primas_ihara_red
+        ):
+            raise ValueError(
+                "la ecuacion funcional de Ihara exige las geodesicas primas"
+            )
+        hodge_simplicial_2d_red = flujo_tipado.get(
+            "hodge_simplicial_2d", False
+        )
+        if not isinstance(hodge_simplicial_2d_red, bool):
+            raise ValueError("el Hodge simplicial 2D no es un booleano")
+        if hodge_simplicial_2d_red and not ecuacion_funcional_ihara_red:
+            raise ValueError(
+                "el Hodge simplicial 2D exige la ecuacion funcional"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -11305,6 +11963,9 @@ def verificar_red(
             operador_hashimoto_red,
             formula_explicita_ihara_red,
             gauss_bonnet_2d_red,
+            geodesicas_primas_ihara_red,
+            ecuacion_funcional_ihara_red,
+            hodge_simplicial_2d_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

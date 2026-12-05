@@ -1934,6 +1934,82 @@ verificador autónomo recompone el operador de Hashimoto, la fórmula explícita
 la curvatura de Gauss–Bonnet, y refuta cada campo movido a mano, una bandera
 sin su dependencia o un booleano falso (P-271f, P-271g, P-271h, P-271i).
 
+### Geodesicas primas, ecuacion funcional y Hodge simplicial
+
+El anillo 28 lleva la cascada espectral hasta la lectura aritmética del
+espectro y la topología del complejo de banderas. Las banderas siguen siendo
+opt-in y exigen su lectura previa: `geodesicas_primas_ihara` (exige
+`gauss_bonnet_2d`), `ecuacion_funcional_ihara` (exige
+`geodesicas_primas_ihara`) y `hodge_simplicial_2d` (exige
+`ecuacion_funcional_ihara`).
+
+**28a — las geodesicas primas.** Con `N_k = tr(B^k)` los momentos del operador
+de Hashimoto, la inversión de Möbius entera
+
+    π_prim(k) = (1/k) Σ_{d | k} μ(k/d) N_d
+
+da el número de órbitas primarias de longitud `k`. El motor calcula
+`μ` sin factores cuadrados, exige división exacta y comprueba que todo
+`π_prim(k)` sea par en un grafo sin bucles; entonces
+`π_sin_orientar(k) = π_prim(k) / 2`. El producto de Euler truncado
+
+    Π_{k ≥ 1} (1 − u^k)^{π_prim(k)}  =  det(I − uB)  (mod u⁷)
+
+certifica la lectura espectral de los primos. En K4,
+`π_prim = (0, 0, 8, 6, 0, 12)` y su mitad `(0, 0, 4, 3, 0, 6)`; en K3,
+`(0, 0, 2, 0, 0, 0)`; en C4, `π_prim(4) = 2`; en un árbol, todos cero
+(P-281a, P-281b).
+
+**28b — la ecuacion funcional de Ihara.** El polinomio de Bass
+
+    Q_0(u) = det(I − uA + u²(D − I))
+
+certifica la identidad
+
+    (1 − u²)^{|E| − |V|} Q_0(u) = Z_Γ(u)^{−1} = det(I − uB),
+
+con el exponente trasladado al otro lado cuando `|E| < |V|`. En un grafo
+regular de grado `q` con `n` vértices, `Q_0` es palíndromo de grado `2n` y
+cumple, para `0 ≤ k ≤ n`,
+
+    c_{2n−k} = (q − 1)^{n−k} c_k.
+
+El motor publica `defecto_funcional = Σ |c_{2n−k} − (q−1)^{n−k} c_k|` y
+`defecto_regularidad = max(deg) − min(deg)`; `simetria_cierra` exige grafo
+regular y ecuación funcional exacta. En K4,
+`Q_0 = 1 + 2u² − 8u³ − 3u⁴ − 16u⁵ + 8u⁶ + 16u⁸`, exponente `2`, grado `8`,
+`q = 3` y defecto `0`; en K3, `1 − 2u³ + u⁶`; en C4,
+`1 − 2u⁴ + u⁸`; en P3, `1 − u²` con exponente `−1` y defecto de regularidad
+`1` (P-281c, P-281d).
+
+**28c — el Hodge simplicial 2D.** Con `D` la incidencia vértice-arista y `B_2`
+el borde arista-triángulo del complejo de banderas (`D B_2 = 0`), los números
+de Betti son
+
+    β₀ = |V| − rango(D),
+    β₁ = |E| − rango(D) − rango(B_2),
+    β₂ = T − rango(B_2),
+
+y cumplen `β₀ − β₁ + β₂ = |V| − |E| + T`. Sobre el flujo constante `f = 1` el
+motor descompone, con proyecciones exactas de Gram sobre columnas
+independientes,
+
+    f = gradiente + rizo + armónico,
+    gradiente ∈ im(Dᵀ),  rizo ∈ im(B_2),
+    armónico ∈ ker(D) ∩ ker(B_2ᵀ).
+
+Las tres partes son ortogonales dos a dos y la energía cierra por Pitágoras en
+`Fraction`: `|f|² = |g|² + |c|² + |h|²`. En K4, `β = (1, 0, 1)`, `χ = 2` y
+`6 = 5 + 1 + 0`; en C4, `β = (1, 1, 0)` y el armónico no nulo da
+`4 = 3 + 0 + 1`; en P3, `2 = 2 + 0 + 0` (P-281e, P-281f).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 28 y el cuerpo serializado
+y el digest de los anillos 5 a 27 son idénticos byte a byte (P-281j). El
+verificador autónomo recompone las geodésicas primas, la ecuación funcional y
+el Hodge simplicial, y refuta cada campo movido a mano, una bandera sin su
+dependencia o un booleano falso (P-281g, P-281h, P-281i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2340,3 +2416,13 @@ sin su dependencia o un booleano falso (P-271f, P-271g, P-271h, P-271i).
 | cada campo del anillo 27 refuta su mutación | P-271h |
 | el verificador autónomo recomputa Hashimoto, fórmula explícita y Gauss–Bonnet | P-271i |
 | sin banderas el anillo 26 no cambia | P-271j |
+| las geodésicas primas de K4 valen `0, 0, 8, 6, 0, 12` | P-281a |
+| las primas de K3, C4 y árbol cierran con `2`, `2` y `0` | P-281b |
+| la ecuación funcional de K4 es palíndroma con `q = 3` | P-281c |
+| la ecuación funcional de K3, C4 y P3 cierra con exponentes `0`, `0` y `−1` | P-281d |
+| el Hodge simplicial de K4 da `6 = 5 + 1 + 0` | P-281e |
+| el Hodge de C4 y P3 da `4 = 3 + 1` y `2 = 2` | P-281f |
+| las banderas del anillo 28 exigen su lectura previa | P-281g |
+| cada campo del anillo 28 refuta su mutación | P-281h |
+| el verificador autónomo recomputa primas, ecuación funcional y Hodge | P-281i |
+| sin banderas el anillo 27 no cambia | P-281j |

@@ -2225,6 +2225,16 @@ class FlujoTipado:
     #: identidad `sum_v kappa_v = 6 chi_2 + (2|E| - 3T)`. Exige
     #: `formula_explicita_ihara`.
     gauss_bonnet_2d: bool = False
+    #: Anillo 28a: publica las geodesicas primas por inversion de Mobius de
+    #: `tr(B^k)` y el producto de Euler truncado. Exige `gauss_bonnet_2d`;
+    #: apagado por defecto.
+    geodesicas_primas_ihara: bool = False
+    #: Anillo 28b: publica la ecuacion funcional de Ihara, el polinomio de
+    #: Bass y el defecto de regularidad. Exige `geodesicas_primas_ihara`.
+    ecuacion_funcional_ihara: bool = False
+    #: Anillo 28c: publica el Hodge simplicial 2D del complejo de banderas.
+    #: Exige `ecuacion_funcional_ihara`.
+    hodge_simplicial_2d: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2497,6 +2507,21 @@ class FlujoTipado:
                 "gauss_bonnet_2d",
                 self.gauss_bonnet_2d,
                 self.formula_explicita_ihara,
+            ),
+            (
+                "geodesicas_primas_ihara",
+                self.geodesicas_primas_ihara,
+                self.gauss_bonnet_2d,
+            ),
+            (
+                "ecuacion_funcional_ihara",
+                self.ecuacion_funcional_ihara,
+                self.geodesicas_primas_ihara,
+            ),
+            (
+                "hodge_simplicial_2d",
+                self.hodge_simplicial_2d,
+                self.ecuacion_funcional_ihara,
             ),
         ):
             if not isinstance(valor, bool):
@@ -3899,6 +3924,120 @@ class GaussBonnet2D:
 
 
 @dataclass(frozen=True)
+class GeodesicasPrimasIhara:
+    """Geodesicas primas del grafo por traza del operador de Hashimoto (28a).
+
+    Con `N_k = tr(B^k)` los momentos de la adyacencia de arcos no
+    retrocedentes, la formula de Mobius entera
+
+        pi_prim(k) = (1/k) sum_{d | k} mu(k/d) N_d
+
+    da el numero de orbitas primarias de longitud `k`. En un grafo sin
+    bucles todos los `pi_prim(k)` son pares (cada geodesica se recorre en dos
+    orientaciones), de modo que `pi_sin_orientar(k) = pi_prim(k) / 2`. El
+    producto de Euler truncado
+
+        prod_{k >= 1} (1 - u^k)^{pi_prim(k)}  =  det(I - uB)  (mod u^7)
+
+    certifica la lectura espectral de los primos. En `K4` la sucesion es
+    `(0, 0, 8, 6, 0, 12)` y su mitad `(0, 0, 4, 3, 0, 6)`.
+    """
+
+    momentos: Tuple[int, ...] = ()
+    primas: Tuple[int, ...] = ()
+    primas_sin_orientar: Tuple[int, ...] = ()
+    producto_euler: Tuple[int, ...] = ()
+    determinante: Tuple[int, ...] = ()
+    orden: int = 6
+    transformada_cierra: bool = True
+    primas_pares: bool = True
+    euler_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class EcuacionFuncionalIhara:
+    """Ecuacion funcional de Ihara y defecto de regularidad (28b).
+
+    Publica el polinomio de Bass `Q_0(u) = det(I - uA + u^2(D - I))` y
+    certifica la identidad
+
+        (1 - u^2)^(|E| - |V|) Q_0(u) = Z_Gamma(u)^-1 = det(I - uB),
+
+    con el exponente movido al otro lado cuando `|E| < |V|`. En un grafo
+    regular de grado `q` con `n` vertices, `Q_0` es palindromo de grado `2n` y
+    cumple, para `0 <= k <= n`,
+
+        c_{2n-k} = (q - 1)^{n-k} c_k.
+
+    `defecto_funcional` suma `|c_{2n-k} - (q-1)^{n-k} c_k|` y
+    `defecto_regularidad = max(deg) - min(deg)` mide cuanto se aparta el grafo
+    de la simetria. `simetria_cierra` exige ambas cosas: grafo regular y
+    ecuacion funcional exacta.
+    """
+
+    q0: Tuple[int, ...] = ()
+    coeficientes: Tuple[int, ...] = ()
+    exponente: int = 0
+    grado: int = 0
+    es_regular: bool = False
+    grado_regular: int = 0
+    defecto_regularidad: int = 0
+    defecto_funcional: int = 0
+    bass_cierra: bool = True
+    funcional_cierra: bool = True
+    simetria_cierra: bool = False
+
+
+@dataclass(frozen=True)
+class HodgeSimplicial2D:
+    """Hodge simplicial exacto del complejo de banderas de un grafo (28c).
+
+    Con `D` la incidencia vertice-arista y `B_2` el borde arista-triangulo del
+    complejo de banderas (`D B_2 = 0`), los numeros de Betti son
+
+        beta_0 = |V| - rango(D),
+        beta_1 = |E| - rango(D) - rango(B_2),
+        beta_2 = T - rango(B_2),
+
+    y cumplen `beta_0 - beta_1 + beta_2 = |V| - |E| + T`. Sobre el flujo
+    constante `f = 1` el motor descompone, con proyecciones exactas de Gram
+    sobre columnas independientes,
+
+        f = gradiente + rizo + armonico,   gradiente in im(D^T),
+        rizo in im(B_2),                   armonico in ker(D) cap ker(B_2^T).
+
+    Las tres partes son ortogonales dos a dos y la energia cierra por
+    Pitagoras en `Fraction`: `|f|^2 = |g|^2 + |c|^2 + |h|^2`. En `K4` las
+    energias valen `6 = 5 + 1 + 0`; en `C4` el armonico no nulo da
+    `4 = 3 + 0 + 1`.
+    """
+
+    aristas: Tuple[Tuple[int, int], ...] = ()
+    triangulos: Tuple[Tuple[int, int, int], ...] = ()
+    incidencia: Tuple[Tuple[int, ...], ...] = ()
+    borde_2: Tuple[Tuple[int, ...], ...] = ()
+    laplaciano_1: Tuple[Tuple[int, ...], ...] = ()
+    laplaciano_2: Tuple[Tuple[int, ...], ...] = ()
+    betti: Tuple[int, int, int] = (0, 0, 0)
+    chi: int = 0
+    gradiente: Tuple[Fraction, ...] = ()
+    rizo: Tuple[Fraction, ...] = ()
+    armonico: Tuple[Fraction, ...] = ()
+    energia_total: Fraction = Fraction(0)
+    energia_gradiente: Fraction = Fraction(0)
+    energia_rizo: Fraction = Fraction(0)
+    energia_armonica: Fraction = Fraction(0)
+    borde_anula: bool = True
+    euler_poincare: bool = True
+    gradiente_exacto: bool = True
+    rizo_exacto: bool = True
+    armonico_en_nucleo: bool = True
+    ortogonalidades_cierran: bool = True
+    pitagoras_cierra: bool = True
+    descomposicion_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -4000,6 +4139,15 @@ class DescomposicionMobius:
     #: Anillo 27c: curvatura de Gauss-Bonnet 2D por vertice.
     #: Exige `gauss_bonnet_2d`.
     gauss_bonnet_2d: Optional[GaussBonnet2D] = None
+    #: Anillo 28a: geodesicas primas por inversion de Mobius de `tr(B^k)` y
+    #: producto de Euler truncado. Exige `gauss_bonnet_2d`.
+    geodesicas_primas_ihara: Optional[GeodesicasPrimasIhara] = None
+    #: Anillo 28b: ecuacion funcional de Ihara y defecto de regularidad.
+    #: Exige `geodesicas_primas_ihara`.
+    ecuacion_funcional_ihara: Optional[EcuacionFuncionalIhara] = None
+    #: Anillo 28c: Hodge simplicial 2D del complejo de banderas.
+    #: Exige `ecuacion_funcional_ihara`.
+    hodge_simplicial_2d: Optional[HodgeSimplicial2D] = None
 
 
 def _granularidad_de_conversiones(
@@ -11704,6 +11852,500 @@ def _gauss_bonnet_2d(
     )
 
 
+def _mobius_entero(n: int) -> int:
+    """Funcion de Mobius clasica sobre los enteros positivos (28a).
+
+    Vale `0` si `n` tiene un factor cuadrado primo, `1` si tiene un numero par
+    de primos distintos y `-1` si tiene un numero impar. Se usa en la
+    inversion `pi_prim(k) = (1/k) sum_{d | k} mu(k/d) N_d`.
+    """
+
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ContratoViolado(
+            "la funcion de Mobius exige un entero positivo", valor=n
+        )
+    if n == 1:
+        return 1
+    resto = n
+    factores = 0
+    candidato = 2
+    while candidato * candidato <= resto:
+        if resto % candidato == 0:
+            resto //= candidato
+            factores += 1
+            if resto % candidato == 0:
+                return 0
+        candidato += 1
+    if resto > 1:
+        factores += 1
+    return -1 if factores % 2 else 1
+
+
+def _determinante_hashimoto_polinomio(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Tuple[int, ...]:
+    """`det(I - uB)` sobre `Z[u]` para la adyacencia de arcos (28a/28b)."""
+
+    _, matriz, _, _ = _adyacencia_de_arcos(aristas, num_vertices)
+    n = len(matriz)
+    matriz_poli = [
+        [
+            _poli_limpiar(((1 if i == j else 0), -matriz[i][j]))
+            for j in range(n)
+        ]
+        for i in range(n)
+    ]
+    return _poli_limpiar(_determinante_polinomio(matriz_poli))
+
+
+def _geodesicas_primas_ihara(
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    coeficientes_bass: Sequence[int],
+) -> GeodesicasPrimasIhara:
+    """Geodesicas primas por inversion de Mobius y producto de Euler (28a).
+
+    Calcula `N_k = tr(B^k)` para `k = 1..6`, invierte
+
+        pi_prim(k) = (1/k) sum_{d | k} mu(k/d) N_d
+
+    exigiendo division exacta, comprueba que todos los primos son pares y
+    certifica el producto de Euler truncado contra `det(I - uB)`:
+
+        prod_{k >= 1} (1 - u^k)^{pi_prim(k)} = det(I - uB)  (mod u^7).
+    """
+
+    _, matriz, _aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    n = len(matriz)
+    base = [list(fila) for fila in matriz]
+    potencia: List[List[int]] = [
+        [1 if i == j else 0 for j in range(n)] for i in range(n)
+    ]
+    momentos: List[int] = []
+    for _exponente in range(6):
+        potencia = _producto_de_matrices(potencia, base)
+        momentos.append(sum(potencia[i][i] for i in range(n)))
+    primas: List[int] = []
+    transformada_cierra = True
+    for k in range(1, 7):
+        suma = sum(
+            _mobius_entero(k // divisor) * momentos[divisor - 1]
+            for divisor in range(1, k + 1)
+            if k % divisor == 0
+        )
+        if suma % k != 0:
+            transformada_cierra = False
+            primas.append(0)
+        else:
+            primas.append(suma // k)
+    primas_pares = all(valor % 2 == 0 for valor in primas)
+    primas_sin_orientar = tuple(valor // 2 for valor in primas)
+    producto: Tuple[int, ...] = (1,)
+    for k in range(1, 7):
+        exponente = primas[k - 1]
+        if exponente < 0:
+            raise ContratoViolado(
+                "una geodesica prima negativa no tiene producto de Euler",
+                valor=exponente,
+            )
+        factor = tuple(
+            1 if indice == 0 else (-1 if indice == k else 0)
+            for indice in range(k + 1)
+        )
+        producto = _poli_mul(producto, _poli_potencia(factor, exponente))
+    producto = _poli_limpiar(producto)
+    producto_euler = tuple(
+        (producto[indice] if indice < len(producto) else 0)
+        for indice in range(7)
+    )
+    determinante = _poli_limpiar(
+        tuple(int(valor) for valor in coeficientes_bass)
+    )
+    truncado = tuple(
+        (determinante[indice] if indice < len(determinante) else 0)
+        for indice in range(7)
+    )
+    euler_cierra = producto_euler == truncado
+    if not (transformada_cierra and primas_pares and euler_cierra):
+        raise ContratoViolado(
+            "las geodesicas primas de Ihara no cierran",
+            transformada=transformada_cierra,
+            pares=primas_pares,
+            euler=euler_cierra,
+        )
+    return GeodesicasPrimasIhara(
+        momentos=tuple(momentos),
+        primas=tuple(primas),
+        primas_sin_orientar=primas_sin_orientar,
+        producto_euler=producto_euler,
+        determinante=determinante,
+        orden=6,
+        transformada_cierra=transformada_cierra,
+        primas_pares=primas_pares,
+        euler_cierra=euler_cierra,
+    )
+
+
+def _ecuacion_funcional_ihara(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> EcuacionFuncionalIhara:
+    """Ecuacion funcional de Ihara y defecto de regularidad (28b).
+
+    Publica `Q_0(u) = det(I - uA + u^2(D - I))`, certifica la identidad de
+    Bass `(1 - u^2)^(|E| - |V|) Q_0 = det(I - uB)` y, si el grafo es regular
+    de grado `q`, comprueba `c_{2n-k} = (q - 1)^{n-k} c_k` para `0 <= k <= n`.
+    """
+
+    _, _, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    q0 = _poli_limpiar(
+        _determinante_polinomio(
+            _matriz_bass_polinomio(aristas_orden, num_vertices)
+        )
+    )
+    determinante = _determinante_hashimoto_polinomio(
+        aristas_orden, num_vertices
+    )
+    exponente = len(aristas_orden) - num_vertices
+    if exponente >= 0:
+        izquierda = _poli_limpiar(
+            _poli_mul(_poli_potencia((1, 0, -1), exponente), q0)
+        )
+        bass_cierra = izquierda == determinante
+    else:
+        izquierda = _poli_limpiar(
+            _poli_mul(_poli_potencia((1, 0, -1), -exponente), determinante)
+        )
+        bass_cierra = izquierda == q0
+    es_regular = num_vertices > 0 and len(set(grados)) <= 1
+    grado_regular = grados[0] if es_regular else 0
+    coeficientes = tuple(
+        (q0[indice] if indice < len(q0) else 0)
+        for indice in range(2 * num_vertices + 1)
+    )
+    defecto_funcional = 0
+    if es_regular:
+        for k in range(num_vertices + 1):
+            izquierda_k = coeficientes[2 * num_vertices - k]
+            derecha_k = (
+                (grado_regular - 1) ** (num_vertices - k)
+                * coeficientes[k]
+            )
+            defecto_funcional += abs(izquierda_k - derecha_k)
+    funcional_cierra = defecto_funcional == 0
+    if es_regular:
+        defecto_regularidad = 0
+    else:
+        defecto_regularidad = (
+            max(grados) - min(grados) if grados else 0
+        )
+    simetria_cierra = funcional_cierra and es_regular
+    if not (bass_cierra and funcional_cierra):
+        raise ContratoViolado(
+            "la ecuacion funcional de Ihara no cierra",
+            bass=bass_cierra,
+            funcional=funcional_cierra,
+        )
+    return EcuacionFuncionalIhara(
+        q0=q0,
+        coeficientes=coeficientes,
+        exponente=exponente,
+        grado=len(q0) - 1 if q0 else 0,
+        es_regular=es_regular,
+        grado_regular=grado_regular,
+        defecto_regularidad=defecto_regularidad,
+        defecto_funcional=defecto_funcional,
+        bass_cierra=bass_cierra,
+        funcional_cierra=funcional_cierra,
+        simetria_cierra=simetria_cierra,
+    )
+
+
+def _triangulos_del_grafo(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Tuple[Tuple[int, int, int], ...]:
+    """Triangulos `i < j < k` del complejo de banderas (28c)."""
+
+    adyacencia = [set() for _ in range(num_vertices)]
+    for primero, segundo in aristas:
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    triangulos: List[Tuple[int, int, int]] = []
+    for primero in range(num_vertices):
+        for segundo in range(primero + 1, num_vertices):
+            if segundo not in adyacencia[primero]:
+                continue
+            for tercero in range(segundo + 1, num_vertices):
+                if (
+                    tercero in adyacencia[primero]
+                    and tercero in adyacencia[segundo]
+                ):
+                    triangulos.append((primero, segundo, tercero))
+    return tuple(triangulos)
+
+
+def _matriz_incidencia_1(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> List[List[int]]:
+    """`D[v][e] = -1` en el origen y `+1` en el destino (28c)."""
+
+    incidencia = [[0] * len(aristas) for _ in range(num_vertices)]
+    for indice, (primero, segundo) in enumerate(aristas):
+        incidencia[primero][indice] = -1
+        incidencia[segundo][indice] = 1
+    return incidencia
+
+
+def _matriz_borde_2(
+    aristas: Sequence[Tuple[int, int]],
+    triangulos: Sequence[Tuple[int, int, int]],
+) -> List[List[int]]:
+    """`B_2` arista-triangulo del complejo de banderas (28c).
+
+    Con `a < b < c` y las aristas ordenadas, `B_2[(a,b)] = +1`,
+    `B_2[(a,c)] = -1` y `B_2[(b,c)] = +1`, de modo que `D B_2 = 0`.
+    """
+
+    posicion = {
+        (min(primero, segundo), max(primero, segundo)): indice
+        for indice, (primero, segundo) in enumerate(aristas)
+    }
+    borde = [[0] * len(triangulos) for _ in range(len(aristas))]
+    for columna, (primero, segundo, tercero) in enumerate(triangulos):
+        borde[posicion[(primero, segundo)]][columna] += 1
+        borde[posicion[(primero, tercero)]][columna] -= 1
+        borde[posicion[(segundo, tercero)]][columna] += 1
+    return borde
+
+
+def _traspuesta(matriz: Sequence[Sequence[int]]) -> List[List[int]]:
+    """Traspuesta entera de una matriz rectangular (28c)."""
+
+    if not matriz:
+        return []
+    return [list(fila) for fila in zip(*matriz)]
+
+
+def _columnas_independientes_hodge(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[int, ...]:
+    """Columnas de `matriz` que forman una base de su imagen (28c)."""
+
+    filas = len(matriz)
+    if filas == 0:
+        return ()
+    elegidas: List[int] = []
+    for columna in range(len(matriz[0])):
+        prueba = elegidas + [columna]
+        submatriz = [[matriz[i][j] for j in prueba] for i in range(filas)]
+        if _rango_bareiss(submatriz) == len(prueba):
+            elegidas.append(columna)
+    return tuple(elegidas)
+
+
+def _proyeccion_exacta(
+    matriz: Sequence[Sequence[int]], vector: Sequence[Fraction]
+) -> Tuple[Tuple[Fraction, ...], Tuple[Fraction, ...]]:
+    """Proyeccion ortogonal exacta sobre la imagen de `matriz` (28c).
+
+    Resuelve las ecuaciones normales `G a = B^T f` sobre columnas
+    independientes `B` de `matriz`, con `G = B^T B`. Devuelve la proyeccion
+    `B a` y los coeficientes `a`, todo en `Fraction`.
+    """
+
+    filas = len(matriz)
+    indices = _columnas_independientes_hodge(matriz)
+    if not indices:
+        return tuple(Fraction(0) for _ in range(filas)), ()
+    base = [[matriz[i][j] for j in indices] for i in range(filas)]
+    gram = [
+        [
+            sum(base[k][i] * base[k][j] for k in range(filas))
+            for j in range(len(indices))
+        ]
+        for i in range(len(indices))
+    ]
+    terminos = [
+        sum(base[k][i] * vector[k] for k in range(filas))
+        for i in range(len(indices))
+    ]
+    solucion = _resolver_exacto(
+        [[Fraction(valor) for valor in fila] for fila in gram],
+        [Fraction(valor) for valor in terminos],
+    )
+    if solucion is None:
+        raise ContratoViolado(
+            "la proyeccion de Hodge no tiene solucion exacta"
+        )
+    proyeccion = tuple(
+        Fraction(
+            sum(base[i][t] * solucion[t] for t in range(len(indices)))
+        )
+        for i in range(filas)
+    )
+    return proyeccion, tuple(Fraction(valor) for valor in solucion)
+
+
+def _producto_punto(
+    izquierda: Sequence[Fraction], derecha: Sequence[Fraction]
+) -> Fraction:
+    """Producto escalar exacto de dos vectores de `Fraction` (28c)."""
+
+    return sum(
+        (Fraction(a) * Fraction(b) for a, b in zip(izquierda, derecha)),
+        Fraction(0),
+    )
+
+
+def _matriz_por_vector(
+    matriz: Sequence[Sequence[int]], vector: Sequence[Fraction]
+) -> List[Fraction]:
+    """Producto exacto matriz-vector sobre `Fraction` (28c)."""
+
+    return [
+        sum(
+            (
+                Fraction(matriz[i][j]) * Fraction(vector[j])
+                for j in range(len(vector))
+            ),
+            Fraction(0),
+        )
+        for i in range(len(matriz))
+    ]
+
+
+def _hodge_simplicial_2d(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> HodgeSimplicial2D:
+    """Hodge simplicial 2D exacto del complejo de banderas (28c).
+
+    Construye `D` y `B_2` (con `D B_2 = 0`), calcula los numeros de Betti por
+    rango exacto, proyecta el flujo constante sobre `im(D^T)` y `im(B_2)` y
+    descompone `f = gradiente + rizo + armonico` con ortogonalidad y Pitagoras
+    exactos en `Fraction`.
+    """
+
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    triangulos = _triangulos_del_grafo(aristas_orden, num_vertices)
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    borde_2 = _matriz_borde_2(aristas_orden, triangulos)
+    num_aristas = len(aristas_orden)
+    rango_d = _rango_bareiss(incidencia) if num_vertices else 0
+    rango_b2 = _rango_bareiss(borde_2) if num_aristas else 0
+    betti = (
+        num_vertices - rango_d,
+        num_aristas - rango_d - rango_b2,
+        len(triangulos) - rango_b2,
+    )
+    chi = num_vertices - num_aristas + len(triangulos)
+    traspuesta_d = _traspuesta(incidencia)
+    laplaciano_1 = _producto_de_matrices(traspuesta_d, incidencia)
+    laplaciano_1 = [
+        [
+            laplaciano_1[i][j]
+            + sum(
+                borde_2[i][t] * borde_2[j][t]
+                for t in range(len(triangulos))
+            )
+            for j in range(num_aristas)
+        ]
+        for i in range(num_aristas)
+    ]
+    laplaciano_2 = _producto_de_matrices(_traspuesta(borde_2), borde_2)
+    flujo = tuple(Fraction(1) for _ in range(num_aristas))
+    gradiente, _ = _proyeccion_exacta(traspuesta_d, flujo)
+    rizo, _ = _proyeccion_exacta(borde_2, flujo)
+    armonico = tuple(
+        flujo[i] - gradiente[i] - rizo[i] for i in range(num_aristas)
+    )
+    energia_total = _producto_punto(flujo, flujo)
+    energia_gradiente = _producto_punto(gradiente, gradiente)
+    energia_rizo = _producto_punto(rizo, rizo)
+    energia_armonica = _producto_punto(armonico, armonico)
+    producto_borde = _producto_de_matrices(incidencia, borde_2)
+    borde_anula = all(
+        valor == 0 for fila in producto_borde for valor in fila
+    )
+    euler_poincare = betti[0] - betti[1] + betti[2] == chi
+    gradiente_exacto = _matriz_por_vector(
+        incidencia, gradiente
+    ) == _matriz_por_vector(incidencia, flujo)
+    rizo_exacto = _matriz_por_vector(
+        _traspuesta(borde_2), rizo
+    ) == _matriz_por_vector(_traspuesta(borde_2), flujo)
+    armonico_en_nucleo = all(
+        valor == 0
+        for valor in _matriz_por_vector(incidencia, armonico)
+    ) and all(
+        valor == 0
+        for valor in _matriz_por_vector(_traspuesta(borde_2), armonico)
+    )
+    ortogonalidades_cierran = (
+        _producto_punto(gradiente, rizo) == 0
+        and _producto_punto(gradiente, armonico) == 0
+        and _producto_punto(rizo, armonico) == 0
+    )
+    pitagoras_cierra = energia_total == (
+        energia_gradiente + energia_rizo + energia_armonica
+    )
+    descomposicion_cierra = all(
+        (
+            borde_anula,
+            euler_poincare,
+            gradiente_exacto,
+            rizo_exacto,
+            armonico_en_nucleo,
+            ortogonalidades_cierran,
+            pitagoras_cierra,
+            all(
+                flujo[i] == gradiente[i] + rizo[i] + armonico[i]
+                for i in range(num_aristas)
+            ),
+        )
+    )
+    if not descomposicion_cierra:
+        raise ContratoViolado(
+            "la descomposicion de Hodge simplicial no cierra",
+            borde=borde_anula,
+            euler=euler_poincare,
+            gradiente=gradiente_exacto,
+            rizo=rizo_exacto,
+            armonico=armonico_en_nucleo,
+            ortogonalidad=ortogonalidades_cierran,
+            pitagoras=pitagoras_cierra,
+        )
+    return HodgeSimplicial2D(
+        aristas=aristas_orden,
+        triangulos=triangulos,
+        incidencia=tuple(tuple(fila) for fila in incidencia),
+        borde_2=tuple(tuple(fila) for fila in borde_2),
+        laplaciano_1=tuple(tuple(fila) for fila in laplaciano_1),
+        laplaciano_2=tuple(tuple(fila) for fila in laplaciano_2),
+        betti=betti,
+        chi=chi,
+        gradiente=gradiente,
+        rizo=rizo,
+        armonico=armonico,
+        energia_total=energia_total,
+        energia_gradiente=energia_gradiente,
+        energia_rizo=energia_rizo,
+        energia_armonica=energia_armonica,
+        borde_anula=borde_anula,
+        euler_poincare=euler_poincare,
+        gradiente_exacto=gradiente_exacto,
+        rizo_exacto=rizo_exacto,
+        armonico_en_nucleo=armonico_en_nucleo,
+        ortogonalidades_cierran=ortogonalidades_cierran,
+        pitagoras_cierra=pitagoras_cierra,
+        descomposicion_cierra=descomposicion_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -11735,6 +12377,9 @@ def _descomposicion_mobius_de_corte(
     con_hashimoto: bool = False,
     con_formula: bool = False,
     con_gauss: bool = False,
+    con_geodesicas: bool = False,
+    con_funcional: bool = False,
+    con_hodge_simplicial: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -11845,6 +12490,9 @@ def _descomposicion_mobius_de_corte(
     operador_hashimoto = None
     formula_explicita = None
     gauss_bonnet = None
+    geodesicas_primas = None
+    ecuacion_funcional = None
+    hodge_simplicial = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -11985,6 +12633,28 @@ def _descomposicion_mobius_de_corte(
                                                             aristas_nervio, k
                                                         )
                                                     )
+                                                    if con_geodesicas:
+                                                        geodesicas_primas = (
+                                                            _geodesicas_primas_ihara(
+                                                                aristas_nervio,
+                                                                k,
+                                                                zeta_ihara.coeficientes,
+                                                            )
+                                                        )
+                                                        if con_funcional:
+                                                            ecuacion_funcional = (
+                                                                _ecuacion_funcional_ihara(
+                                                                    aristas_nervio,
+                                                                    k,
+                                                                )
+                                                            )
+                                                            if con_hodge_simplicial:
+                                                                hodge_simplicial = (
+                                                                    _hodge_simplicial_2d(
+                                                                        aristas_nervio,
+                                                                        k,
+                                                                    )
+                                                                )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -12040,6 +12710,9 @@ def _descomposicion_mobius_de_corte(
         operador_hashimoto=operador_hashimoto,
         formula_explicita_ihara=formula_explicita,
         gauss_bonnet_2d=gauss_bonnet,
+        geodesicas_primas_ihara=geodesicas_primas,
+        ecuacion_funcional_ihara=ecuacion_funcional,
+        hodge_simplicial_2d=hodge_simplicial,
     )
 
 
@@ -13081,6 +13754,9 @@ def _descomposicion_mobius_dict(
     operador_hashimoto: bool = False,
     formula_explicita_ihara: bool = False,
     gauss_bonnet_2d: bool = False,
+    geodesicas_primas_ihara: bool = False,
+    ecuacion_funcional_ihara: bool = False,
+    hodge_simplicial_2d: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -13463,6 +14139,102 @@ def _descomposicion_mobius_dict(
         cuerpo["gauss_es_superficie_triangular_cerrada"] = (
             gauss.es_superficie_triangular_cerrada
         )
+    geodesicas = descomposicion.geodesicas_primas_ihara
+    if geodesicas_primas_ihara and geodesicas is not None:
+        cuerpo["geodesicas_momentos"] = list(geodesicas.momentos)
+        cuerpo["geodesicas_primas"] = list(geodesicas.primas)
+        cuerpo["geodesicas_sin_orientar"] = list(
+            geodesicas.primas_sin_orientar
+        )
+        cuerpo["geodesicas_producto_euler"] = list(
+            geodesicas.producto_euler
+        )
+        cuerpo["geodesicas_determinante"] = list(geodesicas.determinante)
+        cuerpo["geodesicas_orden"] = geodesicas.orden
+        cuerpo["geodesicas_transformada_cierra"] = (
+            geodesicas.transformada_cierra
+        )
+        cuerpo["geodesicas_primas_pares"] = geodesicas.primas_pares
+        cuerpo["geodesicas_euler_cierra"] = geodesicas.euler_cierra
+    funcional = descomposicion.ecuacion_funcional_ihara
+    if ecuacion_funcional_ihara and funcional is not None:
+        cuerpo["funcional_q0"] = list(funcional.q0)
+        cuerpo["funcional_coeficientes"] = list(funcional.coeficientes)
+        cuerpo["funcional_exponente"] = funcional.exponente
+        cuerpo["funcional_grado"] = funcional.grado
+        cuerpo["funcional_es_regular"] = funcional.es_regular
+        cuerpo["funcional_grado_regular"] = funcional.grado_regular
+        cuerpo["funcional_defecto_regularidad"] = (
+            funcional.defecto_regularidad
+        )
+        cuerpo["funcional_defecto"] = funcional.defecto_funcional
+        cuerpo["funcional_bass_cierra"] = funcional.bass_cierra
+        cuerpo["funcional_cierra"] = funcional.funcional_cierra
+        cuerpo["funcional_simetria_cierra"] = funcional.simetria_cierra
+    hodge = descomposicion.hodge_simplicial_2d
+    if hodge_simplicial_2d and hodge is not None:
+        cuerpo["hodge_simplicial_aristas"] = [
+            list(arista) for arista in hodge.aristas
+        ]
+        cuerpo["hodge_simplicial_triangulos"] = [
+            list(triangulo) for triangulo in hodge.triangulos
+        ]
+        cuerpo["hodge_simplicial_incidencia"] = [
+            list(fila) for fila in hodge.incidencia
+        ]
+        cuerpo["hodge_simplicial_borde_2"] = [
+            list(fila) for fila in hodge.borde_2
+        ]
+        cuerpo["hodge_simplicial_laplaciano_1"] = [
+            list(fila) for fila in hodge.laplaciano_1
+        ]
+        cuerpo["hodge_simplicial_laplaciano_2"] = [
+            list(fila) for fila in hodge.laplaciano_2
+        ]
+        cuerpo["hodge_simplicial_betti"] = list(hodge.betti)
+        cuerpo["hodge_simplicial_chi"] = hodge.chi
+        cuerpo["hodge_simplicial_gradiente"] = [
+            [valor.numerator, valor.denominator]
+            for valor in hodge.gradiente
+        ]
+        cuerpo["hodge_simplicial_rizo"] = [
+            [valor.numerator, valor.denominator]
+            for valor in hodge.rizo
+        ]
+        cuerpo["hodge_simplicial_armonico"] = [
+            [valor.numerator, valor.denominator]
+            for valor in hodge.armonico
+        ]
+        cuerpo["hodge_simplicial_energia_total"] = [
+            hodge.energia_total.numerator,
+            hodge.energia_total.denominator,
+        ]
+        cuerpo["hodge_simplicial_energia_gradiente"] = [
+            hodge.energia_gradiente.numerator,
+            hodge.energia_gradiente.denominator,
+        ]
+        cuerpo["hodge_simplicial_energia_rizo"] = [
+            hodge.energia_rizo.numerator,
+            hodge.energia_rizo.denominator,
+        ]
+        cuerpo["hodge_simplicial_energia_armonica"] = [
+            hodge.energia_armonica.numerator,
+            hodge.energia_armonica.denominator,
+        ]
+        cuerpo["hodge_simplicial_borde_anula"] = hodge.borde_anula
+        cuerpo["hodge_simplicial_euler_poincare"] = hodge.euler_poincare
+        cuerpo["hodge_simplicial_gradiente_exacto"] = (
+            hodge.gradiente_exacto
+        )
+        cuerpo["hodge_simplicial_rizo_exacto"] = hodge.rizo_exacto
+        cuerpo["hodge_simplicial_armonico_en_nucleo"] = (
+            hodge.armonico_en_nucleo
+        )
+        cuerpo["hodge_simplicial_ortogonalidades"] = (
+            hodge.ortogonalidades_cierran
+        )
+        cuerpo["hodge_simplicial_pitagoras"] = hodge.pitagoras_cierra
+        cuerpo["hodge_simplicial_cierra"] = hodge.descomposicion_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -14415,6 +15187,15 @@ def _analisis_cortes(
                         con_hashimoto=flujo_tipado.operador_hashimoto,
                         con_formula=flujo_tipado.formula_explicita_ihara,
                         con_gauss=flujo_tipado.gauss_bonnet_2d,
+                        con_geodesicas=(
+                            flujo_tipado.geodesicas_primas_ihara
+                        ),
+                        con_funcional=(
+                            flujo_tipado.ecuacion_funcional_ihara
+                        ),
+                        con_hodge_simplicial=(
+                            flujo_tipado.hodge_simplicial_2d
+                        ),
                     )
                     if descomposicion is not None:
                         descomposiciones.append(descomposicion)
@@ -16012,6 +16793,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["formula_explicita_ihara"] = True
             if self.flujo_tipado.gauss_bonnet_2d:
                 cuerpo["flujo_tipado"]["gauss_bonnet_2d"] = True
+            if self.flujo_tipado.geodesicas_primas_ihara:
+                cuerpo["flujo_tipado"]["geodesicas_primas_ihara"] = True
+            if self.flujo_tipado.ecuacion_funcional_ihara:
+                cuerpo["flujo_tipado"]["ecuacion_funcional_ihara"] = True
+            if self.flujo_tipado.hodge_simplicial_2d:
+                cuerpo["flujo_tipado"]["hodge_simplicial_2d"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -16261,6 +17048,15 @@ class ReciboRed:
                         ),
                         gauss_bonnet_2d=(
                             self.flujo_tipado.gauss_bonnet_2d
+                        ),
+                        geodesicas_primas_ihara=(
+                            self.flujo_tipado.geodesicas_primas_ihara
+                        ),
+                        ecuacion_funcional_ihara=(
+                            self.flujo_tipado.ecuacion_funcional_ihara
+                        ),
+                        hodge_simplicial_2d=(
+                            self.flujo_tipado.hodge_simplicial_2d
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -16822,6 +17618,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la curvatura de Gauss-Bonnet del caudal no es un booleano"
             )
+        crudo_geodesicas_primas_ihara = crudo_tipado.get(
+            "geodesicas_primas_ihara", False
+        )
+        if not isinstance(crudo_geodesicas_primas_ihara, bool):
+            raise ContratoViolado(
+                "las geodesicas primas de Ihara del caudal no son un booleano"
+            )
+        crudo_ecuacion_funcional_ihara = crudo_tipado.get(
+            "ecuacion_funcional_ihara", False
+        )
+        if not isinstance(crudo_ecuacion_funcional_ihara, bool):
+            raise ContratoViolado(
+                "la ecuacion funcional de Ihara del caudal no es un booleano"
+            )
+        crudo_hodge_simplicial_2d = crudo_tipado.get(
+            "hodge_simplicial_2d", False
+        )
+        if not isinstance(crudo_hodge_simplicial_2d, bool):
+            raise ContratoViolado(
+                "el Hodge simplicial 2D del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -16917,6 +17734,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_operador_hashimoto,
             crudo_formula_explicita_ihara,
             crudo_gauss_bonnet_2d,
+            crudo_geodesicas_primas_ihara,
+            crudo_ecuacion_funcional_ihara,
+            crudo_hodge_simplicial_2d,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
