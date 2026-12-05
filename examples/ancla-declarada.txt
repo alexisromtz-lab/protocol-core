@@ -59,3 +59,11 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=351eb41a7689334c94410e102bdef18bbc44e1a1
 ruta=examples/predicado-censo.json
+#
+# 2026-12-05, septimo acto: el anillo 28 anade las geodesicas primas, la
+# ecuacion funcional de Ihara y el Hodge simplicial 2D; la pagina del censo
+# cambia de digest (0881375d… -> f1dd31c1…). Se reancla en el commit que
+# publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=c7f9ce4cf89269a51ba3eeae888dd9dd9ed2437b
+ruta=examples/predicado-censo.json
