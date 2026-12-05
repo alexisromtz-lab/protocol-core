@@ -83,3 +83,11 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=e884cf0fe8128a888798874f0c66f96b274de3dc
 ruta=examples/predicado-censo.json
+#
+# 2026-12-05, decimo acto: el anillo 31 anade la distribucion de contingencia
+# LODF con la reciprocidad de Maxwell, la metrica biarmonica y el
+# amortiguamiento capacitivo; la pagina del censo cambia de digest
+# (db67f27e… -> 2e806296…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=a110710adeda7c03b9527a3159e0cf9cfbb5b417
+ruta=examples/predicado-censo.json
