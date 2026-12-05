@@ -26,6 +26,11 @@
 # y con ellas el ancla (86780de3… -> 89bbb197… -> 49672b59…). Se reancla en el
 # commit que publica esta ultima. Un ancla que sobreviviera a un cambio de bytes
 # no estaria atando nada.
+#
+# 2026-12-05: el anillo 22 cambia `src/protocol/composicion.py` y con el la pagina
+# del censo (49672b59… -> 2e006d55…). El ancla anterior la adjudica RANCIO, con
+# razon. Se reancla en el commit que publica la pagina nueva, por el mismo motivo
+# que las veces anteriores.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=8635423b0db6e74826a49c49519aced969dabdc5
+ancla=8cded066c1abcbeb51a0092a0de72dd8cba4f6aa
 ruta=examples/predicado-censo.json
