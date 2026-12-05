@@ -91,3 +91,11 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=a110710adeda7c03b9527a3159e0cf9cfbb5b417
 ruta=examples/predicado-censo.json
+#
+# 2026-12-05, undecimo acto: el anillo 32 anade las contingencias dobles de
+# Woodbury-Schur, la curvatura de resistencia de Devriendt y los momentos
+# espectrales superiores; la pagina del censo cambia de digest
+# (2e806296… -> 34631f2f…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=694ad4def25c6c35ad98102e20371917e6e44764
+ruta=examples/predicado-censo.json
