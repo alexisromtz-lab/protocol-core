@@ -31,6 +31,10 @@
 # del censo (49672b59… -> 2e006d55…). El ancla anterior la adjudica RANCIO, con
 # razon. Se reancla en el commit que publica la pagina nueva, por el mismo motivo
 # que las veces anteriores.
+#
+# 2026-12-05, segundo acto: el anillo 23 anade el Gram orientado, el flujo de
+# Hodge y las cotas espectrales, la pagina del censo cambia de digest
+# (2e006d55… -> 332a5c69…). Se reancla en el commit que publica la pagina nueva.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=8cded066c1abcbeb51a0092a0de72dd8cba4f6aa
+ancla=0bd58356c16458a8ce8051902e08b0133312ceec
 ruta=examples/predicado-censo.json
