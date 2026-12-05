@@ -9310,6 +9310,417 @@ def _particion_autonomia_dual_dict(
     }
 
 
+def _distribucion_contingencia_lodf_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    num_aristas = len(aristas_orden)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    matriz_x: List[List[Fraction]] = []
+    for fila in range(num_aristas):
+        valores: List[Fraction] = []
+        for columna in range(num_aristas):
+            total = Fraction(0)
+            for i in range(num_vertices):
+                if incidencia[i][fila] == 0:
+                    continue
+                for j in range(num_vertices):
+                    if incidencia[j][columna] == 0:
+                        continue
+                    total += (
+                        Fraction(incidencia[i][fila])
+                        * pseudo[i][j]
+                        * Fraction(incidencia[j][columna])
+                    )
+            valores.append(total)
+        matriz_x.append(valores)
+    resistencias = tuple(
+        pseudo[primero][primero]
+        + pseudo[segundo][segundo]
+        - 2 * pseudo[primero][segundo]
+        for primero, segundo in aristas_orden
+    )
+    simetria_x_cierra = all(
+        matriz_x[fila][columna] == matriz_x[columna][fila]
+        for fila in range(num_aristas)
+        for columna in range(num_aristas)
+    )
+    idempotencia_x_cierra = all(
+        sum(
+            (
+                matriz_x[fila][paso] * matriz_x[paso][columna]
+                for paso in range(num_aristas)
+            ),
+            Fraction(0),
+        )
+        == matriz_x[fila][columna]
+        for fila in range(num_aristas)
+        for columna in range(num_aristas)
+    )
+    diagonal_x_cierra = all(
+        matriz_x[indice][indice] == resistencias[indice]
+        for indice in range(num_aristas)
+    )
+    es_puente = tuple(resistencia == 1 for resistencia in resistencias)
+
+    def lodf(fila: int, columna: int) -> Fraction:
+        return matriz_x[fila][columna] / (1 - resistencias[columna])
+
+    entradas: List[Tuple[int, int, Fraction]] = []
+    for columna in range(num_aristas):
+        if es_puente[columna]:
+            continue
+        for fila in range(num_aristas):
+            if fila == columna:
+                continue
+            entradas.append((fila, columna, lodf(fila, columna)))
+    divergencia = tuple(
+        sum(
+            (incidencia[vertice][columna] for columna in range(num_aristas)),
+            0,
+        )
+        for vertice in range(num_vertices)
+    )
+    potencial = _matriz_por_vector(pseudo, divergencia)
+    gradiente = tuple(
+        sum(
+            (
+                incidencia[vertice][columna] * potencial[vertice]
+                for vertice in range(num_vertices)
+            ),
+            Fraction(0),
+        )
+        for columna in range(num_aristas)
+    )
+    conservacion_cierra = True
+    for columna, (primero, segundo) in enumerate(aristas_orden):
+        if es_puente[columna]:
+            continue
+        for extremo in range(num_vertices):
+            total = Fraction(0)
+            for fila, (origen, destino) in enumerate(aristas_orden):
+                if fila == columna:
+                    continue
+                if origen != extremo and destino != extremo:
+                    continue
+                salida = 1 if origen == extremo else -1
+                total += salida * lodf(fila, columna)
+            salida_de_e = 0
+            if primero == extremo:
+                salida_de_e = 1
+            elif segundo == extremo:
+                salida_de_e = -1
+            if total != salida_de_e:
+                conservacion_cierra = False
+    contingencia_cierra = True
+    reducidos: Dict[
+        int, Tuple[Tuple[Tuple[int, int], ...], Tuple[Fraction, ...]]
+    ] = {}
+    for columna in range(num_aristas):
+        if es_puente[columna]:
+            continue
+        restantes = tuple(
+            arista
+            for indice, arista in enumerate(aristas_orden)
+            if indice != columna
+        )
+        _, _, restantes_orden, _ = _adyacencia_de_arcos(
+            restantes, num_vertices
+        )
+        incidencia_reducida = _matriz_incidencia_1(
+            restantes_orden, num_vertices
+        )
+        componentes_reducidas = _componentes_del_nervio(
+            restantes_orden, num_vertices
+        )
+        laplaciano_reducido = _laplaciano_nodal(
+            incidencia_reducida, num_vertices
+        )
+        pseudo_reducida = _pseudoinversa_laplaciana(
+            laplaciano_reducido, componentes_reducidas
+        )
+        potencial_reducido = _matriz_por_vector(
+            pseudo_reducida, divergencia
+        )
+        gradiente_reducido = tuple(
+            sum(
+                (
+                    incidencia_reducida[vertice][indice]
+                    * potencial_reducido[vertice]
+                    for vertice in range(num_vertices)
+                ),
+                Fraction(0),
+            )
+            for indice in range(len(restantes_orden))
+        )
+        reducidos[columna] = (restantes_orden, gradiente_reducido)
+        posicion = {
+            arista: indice for indice, arista in enumerate(restantes_orden)
+        }
+        for fila, arista in enumerate(aristas_orden):
+            if fila == columna:
+                continue
+            predicho = (
+                gradiente[fila] + lodf(fila, columna) * gradiente[columna]
+            )
+            if predicho != gradiente_reducido[posicion[arista]]:
+                contingencia_cierra = False
+    indice_critico = -1
+    redistribucion = Fraction(-1)
+    for columna in range(num_aristas):
+        if es_puente[columna]:
+            continue
+        total = sum(
+            (
+                abs(lodf(fila, columna) * gradiente[columna])
+                for fila in range(num_aristas)
+                if fila != columna
+            ),
+            Fraction(0),
+        )
+        if (
+            indice_critico < 0
+            or total > redistribucion
+            or (
+                total == redistribucion
+                and aristas_orden[columna] < aristas_orden[indice_critico]
+            )
+        ):
+            indice_critico = columna
+            redistribucion = total
+    if indice_critico < 0:
+        arista_critica: Tuple[int, int] = (-1, -1)
+        contingencia_critica: Tuple[Tuple[int, int, Fraction], ...] = ()
+        contingencia_critica_cierra = True
+    else:
+        arista_critica = aristas_orden[indice_critico]
+        restantes_orden, gradiente_reducido = reducidos[indice_critico]
+        posicion = {
+            arista: indice for indice, arista in enumerate(restantes_orden)
+        }
+        contingencia_critica = tuple(
+            (arista[0], arista[1], gradiente_reducido[posicion[arista]])
+            for arista in restantes_orden
+        )
+        contingencia_critica_cierra = all(
+            gradiente[fila]
+            + lodf(fila, indice_critico) * gradiente[indice_critico]
+            == gradiente_reducido[posicion[aristas_orden[fila]]]
+            for fila in range(num_aristas)
+            if fila != indice_critico
+        )
+    lodf_cierra = (
+        simetria_x_cierra
+        and idempotencia_x_cierra
+        and diagonal_x_cierra
+        and conservacion_cierra
+        and contingencia_cierra
+        and contingencia_critica_cierra
+    )
+    if not lodf_cierra:
+        raise ValueError("la distribucion de contingencias no cierra")
+    return {
+        "contingencia_aristas": [
+            list(arista) for arista in aristas_orden
+        ],
+        "contingencia_resistencias": [
+            [valor.numerator, valor.denominator]
+            for valor in resistencias
+        ],
+        "contingencia_es_puente": list(es_puente),
+        "contingencia_matriz_x": [
+            [[valor.numerator, valor.denominator] for valor in fila]
+            for fila in matriz_x
+        ],
+        "contingencia_lodf": [
+            [fila, columna, valor.numerator, valor.denominator]
+            for fila, columna, valor in entradas
+        ],
+        "contingencia_flujo_base": [
+            [valor.numerator, valor.denominator] for valor in gradiente
+        ],
+        "contingencia_simetria_x_cierra": simetria_x_cierra,
+        "contingencia_idempotencia_x_cierra": idempotencia_x_cierra,
+        "contingencia_diagonal_x_cierra": diagonal_x_cierra,
+        "contingencia_conservacion_cierra": conservacion_cierra,
+        "contingencia_cierra": contingencia_cierra,
+        "contingencia_arista_critica": list(arista_critica),
+        "contingencia_critica": [
+            [primero, segundo, valor.numerator, valor.denominator]
+            for primero, segundo, valor in contingencia_critica
+        ],
+        "contingencia_critica_cierra": contingencia_critica_cierra,
+        "contingencia_lodf_cierra": lodf_cierra,
+    }
+
+
+def _metrica_biarmonica_red_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    matriz_m2: List[List[Fraction]] = [
+        [
+            sum(
+                (
+                    pseudo[fila][paso] * pseudo[paso][columna]
+                    for paso in range(num_vertices)
+                ),
+                Fraction(0),
+            )
+            for columna in range(num_vertices)
+        ]
+        for fila in range(num_vertices)
+    ]
+    pares: List[Tuple[int, int]] = []
+    distancias: List[Fraction] = []
+    resistencias: List[Fraction] = []
+    cotas: List[bool] = []
+    trazas: List[Fraction] = []
+    sumas: List[Fraction] = []
+    for componente in componentes:
+        traza = sum(
+            (matriz_m2[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        suma = Fraction(0)
+        for posicion, primero in enumerate(componente):
+            for segundo in componente[posicion + 1 :]:
+                distancia = (
+                    matriz_m2[primero][primero]
+                    + matriz_m2[segundo][segundo]
+                    - 2 * matriz_m2[primero][segundo]
+                )
+                resistencia = (
+                    pseudo[primero][primero]
+                    + pseudo[segundo][segundo]
+                    - 2 * pseudo[primero][segundo]
+                )
+                pares.append((primero, segundo))
+                distancias.append(distancia)
+                resistencias.append(resistencia)
+                cotas.append(2 * distancia >= resistencia * resistencia)
+                suma += distancia
+        trazas.append(traza)
+        sumas.append(suma)
+    cota_cierra = all(cotas)
+    identidad_cierra = all(
+        sumas[indice] == len(componente) * trazas[indice]
+        for indice, componente in enumerate(componentes)
+    )
+    metrica_cierra = cota_cierra and identidad_cierra
+    if not metrica_cierra:
+        raise ValueError("la metrica biarmonica no cierra")
+    return {
+        "metrica_biarmonica_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "metrica_biarmonica_pares": [list(par) for par in pares],
+        "metrica_biarmonica_distancias_cuadradas": [
+            [valor.numerator, valor.denominator] for valor in distancias
+        ],
+        "metrica_biarmonica_resistencias": [
+            [valor.numerator, valor.denominator] for valor in resistencias
+        ],
+        "metrica_biarmonica_cotas": list(cotas),
+        "metrica_biarmonica_trazas": [
+            [valor.numerator, valor.denominator] for valor in trazas
+        ],
+        "metrica_biarmonica_sumas": [
+            [valor.numerator, valor.denominator] for valor in sumas
+        ],
+        "metrica_biarmonica_suma_total": [
+            sum(distancias, Fraction(0)).numerator,
+            sum(distancias, Fraction(0)).denominator,
+        ],
+        "metrica_biarmonica_cota_cierra": cota_cierra,
+        "metrica_biarmonica_identidad_cierra": identidad_cierra,
+        "metrica_biarmonica_cierra": metrica_cierra,
+    }
+
+
+def _amortiguamiento_capacitivo_red_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    matriz_m2: List[List[Fraction]] = [
+        [
+            sum(
+                (
+                    pseudo[fila][paso] * pseudo[paso][columna]
+                    for paso in range(num_vertices)
+                ),
+                Fraction(0),
+            )
+            for columna in range(num_vertices)
+        ]
+        for fila in range(num_vertices)
+    ]
+    kirchhoff: List[Fraction] = []
+    sumas: List[Fraction] = []
+    amortiguamientos: List[Fraction] = []
+    cotas: List[bool] = []
+    isotropias: List[bool] = []
+    for componente in componentes:
+        tamano = len(componente)
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        traza_biarmonica = sum(
+            (matriz_m2[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        indice = tamano * traza
+        suma = tamano * traza_biarmonica
+        amortiguamiento = Fraction(0) if suma == 0 else indice / suma
+        izquierda = indice * indice
+        derecha = tamano * (tamano - 1) * suma
+        kirchhoff.append(indice)
+        sumas.append(suma)
+        amortiguamientos.append(amortiguamiento)
+        cotas.append(izquierda <= derecha)
+        isotropias.append(izquierda == derecha)
+    cota_cierra = all(cotas)
+    if not cota_cierra:
+        raise ValueError("el amortiguamiento capacitivo no cierra")
+    return {
+        "amortiguamiento_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "amortiguamiento_kirchhoff": [
+            [valor.numerator, valor.denominator] for valor in kirchhoff
+        ],
+        "amortiguamiento_sumas": [
+            [valor.numerator, valor.denominator] for valor in sumas
+        ],
+        "amortiguamiento_amortiguamientos": [
+            [valor.numerator, valor.denominator]
+            for valor in amortiguamientos
+        ],
+        "amortiguamiento_cotas": list(cotas),
+        "amortiguamiento_isotropias": list(isotropias),
+        "amortiguamiento_cota_cierra": cota_cierra,
+        "amortiguamiento_cierra": cota_cierra,
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -9350,6 +9761,9 @@ def _descomposicion_mobius_de_corte(
     con_sensibilidad_enlace: bool = False,
     con_centralidad_informacion: bool = False,
     con_particion_autonoma: bool = False,
+    con_distribucion_lodf: bool = False,
+    con_metrica_biarmonica: bool = False,
+    con_amortiguamiento: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -9456,6 +9870,9 @@ def _descomposicion_mobius_de_corte(
     sensibilidad_enlace = None
     centralidad_informacion = None
     particion_autonoma = None
+    distribucion_lodf = None
+    metrica_biarmonica = None
+    amortiguamiento = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -9662,6 +10079,18 @@ def _descomposicion_mobius_de_corte(
                                                                                                 k,
                                                                                             )
                                                                                         )
+    if con_distribucion_lodf:
+        distribucion_lodf = _distribucion_contingencia_lodf_dict(
+            aristas_nervio, k
+        )
+        if con_metrica_biarmonica:
+            metrica_biarmonica = _metrica_biarmonica_red_dict(
+                aristas_nervio, k
+            )
+            if con_amortiguamiento:
+                amortiguamiento = _amortiguamiento_capacitivo_red_dict(
+                    aristas_nervio, k
+                )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -10264,6 +10693,15 @@ def _descomposicion_mobius_de_corte(
     if particion_autonoma is not None:
         for clave, valor in particion_autonoma.items():
             cuerpo[clave] = valor
+    if distribucion_lodf is not None:
+        for clave, valor in distribucion_lodf.items():
+            cuerpo[clave] = valor
+    if metrica_biarmonica is not None:
+        for clave, valor in metrica_biarmonica.items():
+            cuerpo[clave] = valor
+    if amortiguamiento is not None:
+        for clave, valor in amortiguamiento.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -10342,6 +10780,9 @@ def _analisis_cortes_red(
     sensibilidad_energetica_enlace: bool = False,
     centralidad_informacion_red: bool = False,
     particion_autonomia_dual: bool = False,
+    distribucion_contingencia_lodf: bool = False,
+    metrica_biarmonica_red: bool = False,
+    amortiguamiento_capacitivo_red: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -11119,6 +11560,13 @@ def _analisis_cortes_red(
                             centralidad_informacion_red
                         ),
                         con_particion_autonoma=particion_autonomia_dual,
+                        con_distribucion_lodf=(
+                            distribucion_contingencia_lodf
+                        ),
+                        con_metrica_biarmonica=metrica_biarmonica_red,
+                        con_amortiguamiento=(
+                            amortiguamiento_capacitivo_red
+                        ),
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -11969,6 +12417,9 @@ def verificar_red(
             "sensibilidad_energetica_enlace",
             "centralidad_informacion_red",
             "particion_autonomia_dual",
+            "distribucion_contingencia_lodf",
+            "metrica_biarmonica_red",
+            "amortiguamiento_capacitivo_red",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -12761,6 +13212,46 @@ def verificar_red(
             raise ValueError(
                 "la particion de autonomia dual exige la centralidad de informacion"
             )
+        distribucion_contingencia_lodf_red = flujo_tipado.get(
+            "distribucion_contingencia_lodf", False
+        )
+        if not isinstance(distribucion_contingencia_lodf_red, bool):
+            raise ValueError(
+                "la distribucion de contingencia no es un booleano"
+            )
+        if (
+            distribucion_contingencia_lodf_red
+            and not particion_autonomia_dual_red
+        ):
+            raise ValueError(
+                "la distribucion de contingencia exige la particion de autonomia dual"
+            )
+        metrica_biarmonica_red_red = flujo_tipado.get(
+            "metrica_biarmonica_red", False
+        )
+        if not isinstance(metrica_biarmonica_red_red, bool):
+            raise ValueError("la metrica biarmonica no es un booleano")
+        if (
+            metrica_biarmonica_red_red
+            and not distribucion_contingencia_lodf_red
+        ):
+            raise ValueError(
+                "la metrica biarmonica exige la distribucion de contingencia"
+            )
+        amortiguamiento_capacitivo_red_red = flujo_tipado.get(
+            "amortiguamiento_capacitivo_red", False
+        )
+        if not isinstance(amortiguamiento_capacitivo_red_red, bool):
+            raise ValueError(
+                "el amortiguamiento capacitivo no es un booleano"
+            )
+        if (
+            amortiguamiento_capacitivo_red_red
+            and not metrica_biarmonica_red_red
+        ):
+            raise ValueError(
+                "el amortiguamiento capacitivo exige la metrica biarmonica"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -12997,6 +13488,9 @@ def verificar_red(
             sensibilidad_energetica_enlace_red,
             centralidad_informacion_red_red,
             particion_autonomia_dual_red,
+            distribucion_contingencia_lodf_red,
+            metrica_biarmonica_red_red,
+            amortiguamiento_capacitivo_red_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

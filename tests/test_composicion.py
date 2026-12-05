@@ -147,6 +147,9 @@ from protocol.composicion import (  # noqa: E402
     _sensibilidad_energetica_enlace,
     _centralidad_informacion_red,
     _particion_autonomia_dual,
+    _distribucion_contingencia_lodf,
+    _metrica_biarmonica_red,
+    _amortiguamiento_capacitivo_red,
     _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
@@ -14370,4 +14373,561 @@ class TestRedAnillo30(_unittest.TestCase):
         )
         _sys.stderr.write(
             "MEDICION | P-301j | anillo 30 apagado conserva el 29 | intacto\n"
+        )
+
+
+class TestRedAnillo31(_unittest.TestCase):
+    """Falsadores del anillo 31: LODF, metrica biarmonica y amortiguamiento."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes],
+            nodo,
+            pagina.filas,
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        distribucion_contingencia_lodf: bool = False,
+        metrica_biarmonica_red: bool = False,
+        amortiguamiento_capacitivo_red: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+                zeta_ihara_bass=True,
+                curvatura_ricci_forman=True,
+                operador_hashimoto=True,
+                formula_explicita_ihara=True,
+                gauss_bonnet_2d=True,
+                geodesicas_primas_ihara=True,
+                ecuacion_funcional_ihara=True,
+                hodge_simplicial_2d=True,
+                energia_dirichlet_tellegen=True,
+                capacidad_corte_energia=True,
+                autonomia_cheeger_modular=True,
+                sensibilidad_energetica_enlace=True,
+                centralidad_informacion_red=True,
+                particion_autonomia_dual=True,
+                distribucion_contingencia_lodf=(
+                    distribucion_contingencia_lodf
+                ),
+                metrica_biarmonica_red=metrica_biarmonica_red,
+                amortiguamiento_capacitivo_red=(
+                    amortiguamiento_capacitivo_red
+                ),
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo31", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p311a_la_matriz_x_y_los_lodf_en_k4_y_k3(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0]
+        distribuida = k4.distribucion_contingencia_lodf
+        assert distribuida is not None
+        self.assertEqual(
+            distribuida.aristas,
+            ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)),
+        )
+        self.assertEqual(
+            distribuida.resistencias, (_Fraction(1, 2),) * 6
+        )
+        self.assertEqual(distribuida.es_puente, (False,) * 6)
+        for fila in range(6):
+            for columna in range(6):
+                if fila == columna:
+                    continue
+                self.assertIn(
+                    distribuida.matriz_x[fila][columna],
+                    (
+                        _Fraction(0),
+                        _Fraction(1, 4),
+                        _Fraction(-1, 4),
+                    ),
+                )
+            self.assertEqual(
+                distribuida.matriz_x[fila][fila],
+                distribuida.resistencias[fila],
+            )
+        for fila, columna, valor in distribuida.lodf:
+            self.assertNotEqual(fila, columna)
+            self.assertIn(
+                valor,
+                (
+                    _Fraction(0),
+                    _Fraction(1, 2),
+                    _Fraction(-1, 2),
+                ),
+            )
+        self.assertIn(
+            _Fraction(1, 2),
+            tuple(valor for _, _, valor in distribuida.lodf),
+        )
+        self.assertEqual(distribuida.arista_critica, (0, 3))
+        self.assertTrue(distribuida.simetria_x_cierra)
+        self.assertTrue(distribuida.idempotencia_x_cierra)
+        self.assertTrue(distribuida.diagonal_x_cierra)
+        self.assertTrue(distribuida.lodf_cierra)
+        k3 = _distribucion_contingencia_lodf(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.resistencias, (_Fraction(2, 3),) * 3)
+        for fila, columna, valor in k3.lodf:
+            self.assertIn(valor, (_Fraction(1), _Fraction(-1)))
+        self.assertEqual(k3.arista_critica, (0, 2))
+        self.assertTrue(k3.lodf_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-311a | X = D L+ D^T y LODF de K4 y K3 | 1/2 y 1\n"
+        )
+
+    def test_p311b_la_conservacion_nodal_usa_el_signo_de_salida(self) -> None:
+        aristas = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+        distribuida = _distribucion_contingencia_lodf(aristas, 4)
+        self.assertTrue(distribuida.conservacion_cierra)
+        indice = distribuida.aristas.index((0, 1))
+        denominador = 1 - distribuida.resistencias[indice]
+        for extremo, esperado in ((0, 1), (1, -1), (2, 0), (3, 0)):
+            total = _Fraction(0)
+            total_crudo = _Fraction(0)
+            for fila, (origen, destino) in enumerate(distribuida.aristas):
+                if fila == indice:
+                    continue
+                salida = 0
+                if origen == extremo:
+                    salida = 1
+                elif destino == extremo:
+                    salida = -1
+                else:
+                    continue
+                valor = distribuida.matriz_x[fila][indice] / denominador
+                total += salida * valor
+                total_crudo += -salida * valor
+            self.assertEqual(total, _Fraction(esperado))
+            if extremo == 0:
+                self.assertEqual(total_crudo, _Fraction(-1))
+        arbol = _distribucion_contingencia_lodf(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(arbol.es_puente, (True, True, True))
+        self.assertEqual(arbol.lodf, ())
+        self.assertTrue(arbol.conservacion_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-311b | signo de salida 1, -1, 0 | conforme\n"
+        )
+
+    def test_p311c_la_contingencia_reproduce_el_flujo_reducido(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0]
+        distribuida = k4.distribucion_contingencia_lodf
+        assert distribuida is not None
+        self.assertTrue(distribuida.contingencia_cierra)
+        self.assertTrue(distribuida.contingencia_critica_cierra)
+        self.assertEqual(
+            distribuida.contingencia_critica,
+            (
+                (0, 1, _Fraction(5, 4)),
+                (0, 2, _Fraction(7, 4)),
+                (1, 2, _Fraction(1, 2)),
+                (1, 3, _Fraction(7, 4)),
+                (2, 3, _Fraction(5, 4)),
+            ),
+        )
+        k3 = _distribucion_contingencia_lodf(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(
+            k3.contingencia_critica,
+            ((0, 1, _Fraction(2)), (1, 2, _Fraction(2))),
+        )
+        c4 = _distribucion_contingencia_lodf(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+        )
+        self.assertEqual(
+            c4.contingencia_critica,
+            (
+                (0, 1, _Fraction(2)),
+                (1, 2, _Fraction(2)),
+                (2, 3, _Fraction(2)),
+            ),
+        )
+        for grafo in (k3, c4):
+            self.assertTrue(grafo.contingencia_cierra)
+            self.assertTrue(grafo.contingencia_critica_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-311c | contingencia g + LODF g_e en K4, K3, C4 | "
+            "conforme\n"
+        )
+
+    def test_p311d_la_metrica_biarmonica_y_su_cota(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0]
+        metrica = k4.metrica_biarmonica_red
+        assert metrica is not None
+        self.assertEqual(
+            metrica.distancias_cuadradas, (_Fraction(1, 8),) * 6
+        )
+        self.assertEqual(metrica.suma_total, _Fraction(3, 4))
+        self.assertEqual(metrica.trazas, (_Fraction(3, 16),))
+        self.assertTrue(metrica.cota_cierra)
+        self.assertTrue(metrica.identidad_cierra)
+        k3 = _metrica_biarmonica_red(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.distancias_cuadradas, (_Fraction(2, 9),) * 3)
+        self.assertEqual(k3.suma_total, _Fraction(2, 3))
+        for metrica_grafo in (metrica, k3):
+            for distancia, resistencia in zip(
+                metrica_grafo.distancias_cuadradas,
+                metrica_grafo.resistencias,
+            ):
+                self.assertEqual(
+                    2 * distancia, resistencia * resistencia
+                )
+        c4 = _metrica_biarmonica_red(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+        )
+        self.assertEqual(
+            c4.distancias_cuadradas,
+            (
+                _Fraction(5, 16),
+                _Fraction(1, 2),
+                _Fraction(5, 16),
+                _Fraction(5, 16),
+                _Fraction(1, 2),
+                _Fraction(5, 16),
+            ),
+        )
+        self.assertEqual(c4.suma_total, _Fraction(9, 4))
+        p4 = _metrica_biarmonica_red(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(
+            p4.distancias_cuadradas,
+            (
+                _Fraction(3, 4),
+                _Fraction(11, 4),
+                _Fraction(5),
+                _Fraction(1),
+                _Fraction(11, 4),
+                _Fraction(3, 4),
+            ),
+        )
+        self.assertEqual(p4.suma_total, _Fraction(13))
+        for grafo in (c4, p4):
+            self.assertTrue(grafo.cota_cierra)
+            self.assertTrue(grafo.identidad_cierra)
+            self.assertTrue(grafo.metrica_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-311d | biarmonica de K4, K3, C4, P4 | 3/4, 2/3, "
+            "9/4, 13\n"
+        )
+
+    def test_p311e_la_metrica_en_grafos_partidos_y_vacios(self) -> None:
+        k2 = _metrica_biarmonica_red(((0, 1),), 2)
+        self.assertEqual(k2.distancias_cuadradas, (_Fraction(1, 2),))
+        self.assertEqual(k2.suma_total, _Fraction(1, 2))
+        partido = _metrica_biarmonica_red(((0, 1), (2, 3)), 4)
+        self.assertEqual(partido.componentes, ((0, 1), (2, 3)))
+        self.assertEqual(partido.pares, ((0, 1), (2, 3)))
+        self.assertEqual(partido.trazas, (_Fraction(1, 4), _Fraction(1, 4)))
+        self.assertEqual(partido.sumas, (_Fraction(1, 2), _Fraction(1, 2)))
+        self.assertEqual(partido.suma_total, _Fraction(1))
+        vacio = _metrica_biarmonica_red((), 4)
+        self.assertEqual(vacio.pares, ())
+        self.assertEqual(vacio.distancias_cuadradas, ())
+        self.assertEqual(vacio.suma_total, _Fraction(0))
+        self.assertEqual(vacio.trazas, (_Fraction(0),) * 4)
+        for grafo in (k2, partido, vacio):
+            self.assertTrue(grafo.cota_cierra)
+            self.assertTrue(grafo.identidad_cierra)
+            self.assertTrue(grafo.metrica_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-311e | K2, partido y vacio en biarmonica | 1/2, 1, 0\n"
+        )
+
+    def test_p311f_el_amortiguamiento_capacitivo_y_la_isotropia(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0]
+        amortiguamiento = k4.amortiguamiento_capacitivo_red
+        assert amortiguamiento is not None
+        self.assertEqual(amortiguamiento.kirchhoff, (_Fraction(3),))
+        self.assertEqual(amortiguamiento.sumas, (_Fraction(3, 4),))
+        self.assertEqual(amortiguamiento.amortiguamientos, (_Fraction(4),))
+        self.assertEqual(amortiguamiento.isotropias, (True,))
+        self.assertTrue(amortiguamiento.amortiguamiento_cierra)
+        k3 = _amortiguamiento_capacitivo_red(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.amortiguamientos, (_Fraction(3),))
+        self.assertEqual(k3.isotropias, (True,))
+        c4 = _amortiguamiento_capacitivo_red(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+        )
+        self.assertEqual(c4.kirchhoff, (_Fraction(5),))
+        self.assertEqual(c4.amortiguamientos, (_Fraction(20, 9),))
+        self.assertEqual(c4.isotropias, (False,))
+        p4 = _amortiguamiento_capacitivo_red(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(p4.kirchhoff, (_Fraction(10),))
+        self.assertEqual(p4.amortiguamientos, (_Fraction(10, 13),))
+        self.assertEqual(p4.isotropias, (False,))
+        k2 = _amortiguamiento_capacitivo_red(((0, 1),), 2)
+        self.assertEqual(k2.amortiguamientos, (_Fraction(2),))
+        self.assertEqual(k2.isotropias, (True,))
+        for grafo in (k3, c4, p4, k2):
+            self.assertTrue(grafo.cota_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-311f | Lambda de K4, K3, C4, P4, K2 | 4, 3, 20/9, "
+            "10/13, 2\n"
+        )
+
+    def test_p311g_las_banderas_31_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+            "cotas_potencia_gram": True,
+            "laplaciano_foster_global": True,
+            "cirugia_kirchhoff": True,
+            "dualidad_matrix_tree": True,
+            "zeta_espectral_laplaciano": True,
+            "zeta_ihara_bass": True,
+            "curvatura_ricci_forman": True,
+            "operador_hashimoto": True,
+            "formula_explicita_ihara": True,
+            "gauss_bonnet_2d": True,
+            "geodesicas_primas_ihara": True,
+            "ecuacion_funcional_ihara": True,
+            "hodge_simplicial_2d": True,
+            "energia_dirichlet_tellegen": True,
+            "capacidad_corte_energia": True,
+            "autonomia_cheeger_modular": True,
+            "sensibilidad_energetica_enlace": True,
+            "centralidad_informacion_red": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                distribucion_contingencia_lodf=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                particion_autonomia_dual=True,
+                metrica_biarmonica_red=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                particion_autonomia_dual=True,
+                distribucion_contingencia_lodf=True,
+                amortiguamiento_capacitivo_red=True,
+            )
+        FlujoTipado(
+            **base,
+            particion_autonomia_dual=True,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-311g | banderas 31 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p311h_la_red_refuta_cada_campo_del_anillo_31(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("contingencia_aristas", [[0, 1]]),
+            ("contingencia_resistencias", [[1, 1]]),
+            ("contingencia_es_puente", [True] * 6),
+            ("contingencia_matriz_x", [[[0, 1]]]),
+            ("contingencia_lodf", [[0, 1, 0, 1]]),
+            ("contingencia_flujo_base", [[0, 1]]),
+            ("contingencia_simetria_x_cierra", False),
+            ("contingencia_idempotencia_x_cierra", False),
+            ("contingencia_diagonal_x_cierra", False),
+            ("contingencia_conservacion_cierra", False),
+            ("contingencia_cierra", False),
+            ("contingencia_arista_critica", [0, 2]),
+            ("contingencia_critica", [[0, 1, 0, 1]]),
+            ("contingencia_critica_cierra", False),
+            ("contingencia_lodf_cierra", False),
+            ("metrica_biarmonica_componentes", [[0, 1, 2]]),
+            ("metrica_biarmonica_pares", [[0, 1]]),
+            ("metrica_biarmonica_distancias_cuadradas", [[0, 1]]),
+            ("metrica_biarmonica_resistencias", [[0, 1]]),
+            ("metrica_biarmonica_cotas", [False] * 6),
+            ("metrica_biarmonica_trazas", [[1, 1]]),
+            ("metrica_biarmonica_sumas", [[1, 1]]),
+            ("metrica_biarmonica_suma_total", [1, 1]),
+            ("metrica_biarmonica_cota_cierra", False),
+            ("metrica_biarmonica_identidad_cierra", False),
+            ("metrica_biarmonica_cierra", False),
+            ("amortiguamiento_componentes", [[0, 1, 2]]),
+            ("amortiguamiento_kirchhoff", [[1, 1]]),
+            ("amortiguamiento_sumas", [[1, 1]]),
+            ("amortiguamiento_amortiguamientos", [[1, 1]]),
+            ("amortiguamiento_cotas", [False]),
+            ("amortiguamiento_isotropias", [False]),
+            ("amortiguamiento_cota_cierra", False),
+            ("amortiguamiento_cierra", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(
+            desde_dict_red(datos).digest(), self._completa().digest()
+        )
+        _sys.stderr.write(
+            "MEDICION | P-311h | cada campo del anillo 31 refuta | %d\n"
+            % len(mutaciones)
+        )
+
+    def test_p311i_el_verificador_recomputa_el_anillo_31(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("contingencia_arista_critica", [0, 2]),
+            ("contingencia_lodf", [[0, 1, 0, 1]]),
+            ("contingencia_conservacion_cierra", False),
+            ("contingencia_cierra", False),
+            ("metrica_biarmonica_suma_total", [1, 1]),
+            ("metrica_biarmonica_distancias_cuadradas", [[0, 1]]),
+            ("metrica_biarmonica_identidad_cierra", False),
+            ("amortiguamiento_amortiguamientos", [[1, 1]]),
+            ("amortiguamiento_isotropias", [False]),
+            ("amortiguamiento_cierra", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        for bandera, previa in (
+            ("distribucion_contingencia_lodf", "particion_autonomia_dual"),
+            ("metrica_biarmonica_red", "distribucion_contingencia_lodf"),
+            ("amortiguamiento_capacitivo_red", "metrica_biarmonica_red"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][previa] = False
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-311i | verificador autonomo recomputa el 31 | refuta\n"
+        )
+
+    def test_p311j_sin_banderas_el_anillo_30_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.distribucion_contingencia_lodf)
+        self.assertIsNone(descomposicion.metrica_biarmonica_red)
+        self.assertIsNone(descomposicion.amortiguamiento_capacitivo_red)
+        publicada = a_dict_red(red)["descomposiciones_mobius"][0]
+        for campo in (
+            "contingencia_aristas",
+            "contingencia_resistencias",
+            "contingencia_es_puente",
+            "contingencia_matriz_x",
+            "contingencia_lodf",
+            "contingencia_flujo_base",
+            "contingencia_simetria_x_cierra",
+            "contingencia_idempotencia_x_cierra",
+            "contingencia_diagonal_x_cierra",
+            "contingencia_conservacion_cierra",
+            "contingencia_cierra",
+            "contingencia_arista_critica",
+            "contingencia_critica",
+            "contingencia_critica_cierra",
+            "contingencia_lodf_cierra",
+            "metrica_biarmonica_componentes",
+            "metrica_biarmonica_pares",
+            "metrica_biarmonica_distancias_cuadradas",
+            "metrica_biarmonica_resistencias",
+            "metrica_biarmonica_cotas",
+            "metrica_biarmonica_trazas",
+            "metrica_biarmonica_sumas",
+            "metrica_biarmonica_suma_total",
+            "metrica_biarmonica_cota_cierra",
+            "metrica_biarmonica_identidad_cierra",
+            "metrica_biarmonica_cierra",
+            "amortiguamiento_componentes",
+            "amortiguamiento_kirchhoff",
+            "amortiguamiento_sumas",
+            "amortiguamiento_amortiguamientos",
+            "amortiguamiento_cotas",
+            "amortiguamiento_isotropias",
+            "amortiguamiento_cota_cierra",
+            "amortiguamiento_cierra",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(), red.digest()
+        )
+        self.assertEqual(
+            red.digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-311j | anillo 31 apagado conserva el 30 | intacto\n"
         )

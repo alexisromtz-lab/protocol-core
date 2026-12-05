@@ -3909,6 +3909,9 @@ def _red_de_prueba(
     sensibilidad_energetica_enlace: bool = False,
     centralidad_informacion_red: bool = False,
     particion_autonomia_dual: bool = False,
+    distribucion_contingencia_lodf: bool = False,
+    metrica_biarmonica_red: bool = False,
+    amortiguamiento_capacitivo_red: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3987,6 +3990,9 @@ def _red_de_prueba(
             sensibilidad_energetica_enlace,
             centralidad_informacion_red,
             particion_autonomia_dual,
+            distribucion_contingencia_lodf,
+            metrica_biarmonica_red,
+            amortiguamiento_capacitivo_red,
         ),
     )
 
@@ -5941,6 +5947,157 @@ def _auto_test_anillo30(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo31(directorio: str) -> int:
+    """Ejercita LODF, la metrica biarmonica y el amortiguamiento (31).
+
+    Sobre `K4` la matriz `X = D^T L^+ D` tiene diagonal `1/2` y LODF `+-1/2`;
+    la arista critica `(0, 3)` redistribuye el flujo, la metrica biarmonica
+    suma `3/4` y el amortiguamiento vale `4`. Sobre `K3` los LODF valen `+-1`,
+    la suma biarmonica `2/3` y el amortiguamiento `3`. La red revalida por la
+    puerta de atras en ambos grafos.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("contingencia_aristas")
+        != [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]
+        or datos.get("contingencia_resistencias") != [[1, 2]] * 6
+        or [1, 0, 1, 2] not in (
+            datos.get("contingencia_lodf") or []
+        )
+        or [3, 0, -1, 2] not in (
+            datos.get("contingencia_lodf") or []
+        )
+        or any(
+            abs(Fraction(entrada[2], entrada[3])) > Fraction(1, 2)
+            for entrada in (datos.get("contingencia_lodf") or [])
+        )
+        or datos.get("contingencia_simetria_x_cierra") is not True
+        or datos.get("contingencia_idempotencia_x_cierra") is not True
+        or datos.get("contingencia_diagonal_x_cierra") is not True
+        or datos.get("contingencia_conservacion_cierra") is not True
+        or datos.get("contingencia_cierra") is not True
+        or datos.get("contingencia_arista_critica") != [0, 3]
+        or datos.get("contingencia_critica_cierra") is not True
+        or datos.get("contingencia_lodf_cierra") is not True
+        or datos.get("metrica_biarmonica_suma_total") != [3, 4]
+        or datos.get("metrica_biarmonica_trazas") != [[3, 16]]
+        or datos.get("metrica_biarmonica_cota_cierra") is not True
+        or datos.get("metrica_biarmonica_identidad_cierra") is not True
+        or datos.get("amortiguamiento_kirchhoff") != [[3, 1]]
+        or datos.get("amortiguamiento_amortiguamientos") != [[4, 1]]
+        or datos.get("amortiguamiento_isotropias") != [True]
+        or datos.get("amortiguamiento_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 31 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 31 no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("contingencia_aristas")
+        != [[0, 1], [0, 2], [1, 2]]
+        or triangulo_datos.get("contingencia_resistencias")
+        != [[2, 3]] * 3
+        or [1, 0, 1, 1] not in (
+            triangulo_datos.get("contingencia_lodf") or []
+        )
+        or [2, 0, -1, 1] not in (
+            triangulo_datos.get("contingencia_lodf") or []
+        )
+        or triangulo_datos.get("contingencia_conservacion_cierra")
+        is not True
+        or triangulo_datos.get("contingencia_arista_critica") != [0, 2]
+        or triangulo_datos.get("contingencia_lodf_cierra") is not True
+        or triangulo_datos.get("metrica_biarmonica_suma_total") != [2, 3]
+        or triangulo_datos.get("amortiguamiento_kirchhoff") != [[2, 1]]
+        or triangulo_datos.get("amortiguamiento_amortiguamientos") != [[3, 1]]
+        or triangulo_datos.get("amortiguamiento_isotropias") != [True]
+    ):
+        print("AUTOTEST | fallo | el anillo 31 no es exacto en K3")
+        return 1
+    if desde_dict_red(a_dict_red(triangulo_red)).digest() != (
+        triangulo_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red triangular del anillo 31 no revalida")
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -6080,7 +6237,12 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # de informacion y particion de Gauss) pasan por el verificador.
         if _auto_test_anillo30(segundo) != 0:
             return 1
-        print("AUTOTEST | 29 comprobaciones | conforme")
+        # 30 · los casos sinteticos del anillo 31 (LODF y reciprocidad de
+        # Maxwell, metrica biarmonica y amortiguamiento capacitivo) pasan por
+        # el verificador.
+        if _auto_test_anillo31(segundo) != 0:
+            return 1
+        print("AUTOTEST | 30 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

@@ -2114,6 +2114,70 @@ verificador autónomo recompone la sensibilidad, la centralidad y la partición,
 y refuta cada campo movido a mano, una bandera sin su dependencia o un booleano
 falso (P-301g, P-301h, P-301i).
 
+### Distribucion de contingencia LODF, metrica biarmonica y amortiguamiento capacitivo
+
+El anillo 31 mide cómo pierde flujo una red al retirar una arista, la
+distancia biarmónica entre sus vértices y el amortiguamiento capacitivo por
+componente. Las tres banderas siguen la cascada opt-in del anillo 30:
+`distribucion_contingencia_lodf` (exige `particion_autonomia_dual`),
+`metrica_biarmonica_red` (exige `distribucion_contingencia_lodf`) y
+`amortiguamiento_capacitivo_red` (exige `metrica_biarmonica_red`).
+
+**31a — distribución de contingencia y reciprocidad de Maxwell.** Con la
+incidencia `D` y la pseudoinversa `L⁺` se publica
+
+    X = D L⁺ Dᵀ,
+
+matriz simétrica e idempotente (`X² = X`) cuya diagonal es la resistencia
+efectiva `X_{e,e} = R_eff(e)`. Para una arista no puente `e`, el factor de
+distribución de contingencias es
+
+    LODF(e′ ← e) = X_{e′,e} / (1 − R_eff(e)),
+
+y el flujo tras perder `e`, conservando **la misma** divergencia `b = D 1`,
+satisface `g_{e′}^{G\e} = g_{e′} + LODF(e′ ← e) g_e`. La conservación nodal
+usa el signo de salida `s_u(e′) = +1` si `e′` sale de `u` y `−1` si entra:
+
+    Σ_{e′∈δ(u), e′≠e} s_u(e′) LODF(e′ ← e) = s_u(e),
+
+con valor `1` en el origen de `e`, `−1` en el destino y `0` fuera de `e`. Con
+la incidencia cruda la suma en el origen daría `−1`, así que el signo no es
+cosmético. En K4 los LODF no nulos valen `±1/2`; en K3 y C4 valen `±1`; una
+arista puente (`R_eff = 1`) no publica LODF. En K4 la arista crítica es
+`(0, 3)` y los flujos reducidos son `5/4, 7/4, 1/2, 7/4, 5/4` (P-311a,
+P-311b, P-311c).
+
+**31b — métrica biarmónica y su cota.** Con `M2 = (L⁺)²`, la distancia
+biarmónica al cuadrado entre `u` y `v` es
+
+    d_biharm²(u, v) = (M2)_{uu} + (M2)_{vv} − 2 (M2)_{uv},
+
+y para todo par de una misma componente se certifica
+`d_biharm²(u, v) ≥ ½ R(u, v)²`, con igualdad en K4 (`1/8 = ½(1/2)²`) y en K3
+(`2/9 = ½(2/3)²`). La suma por componente obedece
+`B_biharm(C) = |C| Tr((L⁺_C)²)`; los valores exactos son K4 `3/4`, K3 `2/3`,
+C4 `9/4`, P4 `13` y K2 `1/2`. El valor `31/9` no se sostiene: en P4 las seis
+distancias al cuadrado son `3/4, 11/4, 5, 1, 11/4, 3/4`, que suman `13`
+(P-311d, P-311e).
+
+**31c — amortiguamiento capacitivo e isotropía.** Sobre la métrica biarmónica
+se define, por componente `C` de `m` vértices,
+
+    Λ(C) = Kf(C) / B_biharm(C),   Kf(C) = m Tr(L⁺_C),
+
+y la desigualdad de Cauchy–Schwarz `Kf² ≤ m (m − 1) B_biharm`; la igualdad
+caracteriza las componentes espectralmente isótropas. En K4 `9 = 9` y
+`Λ = 4`; en K3 `4 = 4` y `Λ = 3`; en C4 `25 < 27` y `Λ = 20/9`; en P4
+`100 < 156` y `Λ = 10/13`; en K2 `Λ = 2`. Un vértice aislado publica
+`Kf = B = Λ = 0` con la igualdad trivial (P-311f).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 31 y el cuerpo serializado
+y el digest de los anillos 5 a 30 son idénticos byte a byte (P-311j). El
+verificador autónomo recompone la contingencia, la métrica biarmónica y el
+amortiguamiento, y refuta cada campo movido a mano, una bandera sin su
+dependencia o un booleano falso (P-311g, P-311h, P-311i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2550,3 +2614,13 @@ falso (P-301g, P-301h, P-301i).
 | cada campo del anillo 30 refuta su mutación | P-301h |
 | el verificador autónomo recomputa sensibilidad, centralidad y partición | P-301i |
 | sin banderas el anillo 29 no cambia | P-301j |
+| la matriz `X = D L⁺ Dᵀ` de K4 es simétrica, idempotente y con LODF `±1/2` | P-311a |
+| la conservación nodal con signo de salida da `1`, `−1` y `0` | P-311b |
+| la contingencia reproduce el flujo reducido en K4, K3 y C4 | P-311c |
+| la métrica biarmónica de K4, K3, C4 y P4 suma `3/4`, `2/3`, `9/4` y `13` | P-311d |
+| en K2, grafos partidos y vacío la métrica suma `1/2`, `1` y `0` | P-311e |
+| el amortiguamiento de K4, K3, C4, P4 y K2 vale `4`, `3`, `20/9`, `10/13` y `2` | P-311f |
+| las banderas del anillo 31 exigen su lectura previa | P-311g |
+| cada campo del anillo 31 refuta su mutación | P-311h |
+| el verificador autónomo recomputa LODF, métrica y amortiguamiento | P-311i |
+| sin banderas el anillo 30 no cambia | P-311j |

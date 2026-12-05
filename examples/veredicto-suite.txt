@@ -1,2 +1,2 @@
-Ran 698 tests
+Ran 708 tests
 OK
