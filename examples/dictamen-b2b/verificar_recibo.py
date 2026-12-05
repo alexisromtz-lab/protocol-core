@@ -9721,6 +9721,348 @@ def _amortiguamiento_capacitivo_red_dict(
     }
 
 
+def _contingencia_doble_woodbury_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    num_aristas = len(aristas_orden)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    matriz_x: List[List[Fraction]] = []
+    for fila in range(num_aristas):
+        valores: List[Fraction] = []
+        for columna in range(num_aristas):
+            total = Fraction(0)
+            for i in range(num_vertices):
+                if incidencia[i][fila] == 0:
+                    continue
+                for j in range(num_vertices):
+                    if incidencia[j][columna] == 0:
+                        continue
+                    total += (
+                        Fraction(incidencia[i][fila])
+                        * pseudo[i][j]
+                        * Fraction(incidencia[j][columna])
+                    )
+            valores.append(total)
+        matriz_x.append(valores)
+    divergencia = tuple(
+        sum(
+            (incidencia[vertice][columna] for columna in range(num_aristas)),
+            0,
+        )
+        for vertice in range(num_vertices)
+    )
+    potencial = _matriz_por_vector(pseudo, divergencia)
+    gradiente = tuple(
+        sum(
+            (
+                incidencia[vertice][columna] * potencial[vertice]
+                for vertice in range(num_vertices)
+            ),
+            0,
+        )
+        for columna in range(num_aristas)
+    )
+    energia_base = sum((Fraction(valor) ** 2 for valor in gradiente), Fraction(0))
+    pares: List[Tuple[int, int]] = []
+    determinantes: List[Fraction] = []
+    desconectan: List[bool] = []
+    sobrecostos: List[Optional[Fraction]] = []
+    for primera in range(num_aristas):
+        for segunda in range(primera + 1, num_aristas):
+            determinante = (
+                (1 - matriz_x[primera][primera])
+                * (1 - matriz_x[segunda][segunda])
+                - matriz_x[primera][segunda]
+                * matriz_x[segunda][primera]
+            )
+            restantes = tuple(
+                arista
+                for indice, arista in enumerate(aristas_orden)
+                if indice not in (primera, segunda)
+            )
+            componentes_reducidas = _componentes_del_nervio(
+                restantes, num_vertices
+            )
+            desconecta = len(componentes_reducidas) > len(componentes)
+            if (determinante == 0) != desconecta:
+                raise ValueError("el criterio de corte doble no cierra")
+            sobrecosto: Optional[Fraction] = None
+            if not desconecta:
+                incidencia_reducida = _matriz_incidencia_1(
+                    restantes, num_vertices
+                )
+                laplaciano_reducido = _laplaciano_nodal(
+                    incidencia_reducida, num_vertices
+                )
+                pseudo_reducida = _pseudoinversa_laplaciana(
+                    laplaciano_reducido, componentes_reducidas
+                )
+                potencial_reducido = _matriz_por_vector(
+                    pseudo_reducida, divergencia
+                )
+                gradiente_reducido = tuple(
+                    sum(
+                        (
+                            incidencia_reducida[vertice][columna]
+                            * potencial_reducido[vertice]
+                            for vertice in range(num_vertices)
+                        ),
+                        0,
+                    )
+                    for columna in range(len(restantes))
+                )
+                energia_reducida = sum(
+                    (Fraction(valor) ** 2 for valor in gradiente_reducido),
+                    Fraction(0),
+                )
+                directo = energia_reducida - energia_base
+                predicho = (
+                    (1 - matriz_x[segunda][segunda])
+                    * gradiente[primera] ** 2
+                    + 2
+                    * matriz_x[primera][segunda]
+                    * gradiente[primera]
+                    * gradiente[segunda]
+                    + (1 - matriz_x[primera][primera])
+                    * gradiente[segunda] ** 2
+                ) / determinante
+                if directo != predicho:
+                    raise ValueError("el sobrecosto doble no cierra")
+                sobrecosto = predicho
+            pares.append((primera, segunda))
+            determinantes.append(determinante)
+            desconectan.append(desconecta)
+            sobrecostos.append(sobrecosto)
+    par_critico: Tuple[int, int] = (-1, -1)
+    sobrecosto_critico = Fraction(0)
+    for par, sobrecosto in zip(pares, sobrecostos):
+        if sobrecosto is None:
+            continue
+        if par_critico == (-1, -1) or sobrecosto > sobrecosto_critico:
+            par_critico = par
+            sobrecosto_critico = sobrecosto
+    return {
+        "contingencia_doble_aristas": [
+            list(arista) for arista in aristas_orden
+        ],
+        "contingencia_doble_pares": [list(par) for par in pares],
+        "contingencia_doble_determinantes": [
+            [valor.numerator, valor.denominator]
+            for valor in determinantes
+        ],
+        "contingencia_doble_desconectan": list(desconectan),
+        "contingencia_doble_sobrecostos": [
+            None
+            if valor is None
+            else [valor.numerator, valor.denominator]
+            for valor in sobrecostos
+        ],
+        "contingencia_doble_energia_base": [
+            energia_base.numerator,
+            energia_base.denominator,
+        ],
+        "contingencia_doble_par_critico": list(par_critico),
+        "contingencia_doble_sobrecosto_critico": [
+            sobrecosto_critico.numerator,
+            sobrecosto_critico.denominator,
+        ],
+        "contingencia_doble_criterio_cierra": True,
+        "contingencia_doble_sobrecosto_cierra": True,
+        "contingencia_doble_cierra": True,
+    }
+
+
+def _curvatura_resistencia_devriendt_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    curvaturas: List[Tuple[Fraction, ...]] = []
+    totales: List[Fraction] = []
+    expuestos: List[Tuple[int, ...]] = []
+    planos: List[Tuple[int, ...]] = []
+    identidades: List[bool] = []
+    positividades: List[bool] = []
+    for componente in componentes:
+        indices = tuple(componente)
+        if len(indices) < 2:
+            curvaturas.append(())
+            totales.append(Fraction(0))
+            expuestos.append(())
+            planos.append(indices)
+            identidades.append(True)
+            positividades.append(False)
+            continue
+        matriz_r: List[List[Fraction]] = []
+        for primero in indices:
+            fila: List[Fraction] = []
+            for segundo in indices:
+                if primero == segundo:
+                    fila.append(Fraction(0))
+                else:
+                    fila.append(
+                        pseudo[primero][primero]
+                        + pseudo[segundo][segundo]
+                        - 2 * pseudo[primero][segundo]
+                    )
+            matriz_r.append(fila)
+        inversa = _inversa_racional(matriz_r)
+        kappa = tuple(
+            sum(
+                (
+                    inversa[fila][columna]
+                    for columna in range(len(indices))
+                ),
+                Fraction(0),
+            )
+            for fila in range(len(indices))
+        )
+        total = sum(kappa, Fraction(0))
+        identidad = all(
+            sum(
+                (
+                    matriz_r[fila][columna] * kappa[columna]
+                    for columna in range(len(indices))
+                ),
+                Fraction(0),
+            )
+            == 1
+            for fila in range(len(indices))
+        )
+        if not identidad:
+            raise ValueError("la curvatura de resistencia no cierra")
+        identidades.append(identidad)
+        positividades.append(total > 0)
+        curvaturas.append(kappa)
+        totales.append(total)
+        expuestos.append(
+            tuple(
+                vertice
+                for vertice, valor in zip(indices, kappa)
+                if valor > 0
+            )
+        )
+        planos.append(
+            tuple(
+                vertice
+                for vertice, valor in zip(indices, kappa)
+                if valor == 0
+            )
+        )
+    return {
+        "curvatura_resistencia_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "curvatura_resistencia_valores": [
+            [[valor.numerator, valor.denominator] for valor in kappa]
+            for kappa in curvaturas
+        ],
+        "curvatura_resistencia_totales": [
+            [valor.numerator, valor.denominator] for valor in totales
+        ],
+        "curvatura_resistencia_expuestos": [
+            list(nodos) for nodos in expuestos
+        ],
+        "curvatura_resistencia_planos": [list(nodos) for nodos in planos],
+        "curvatura_resistencia_identidades": list(identidades),
+        "curvatura_resistencia_positividades": list(positividades),
+        "curvatura_resistencia_identidad_cierra": all(identidades),
+        "curvatura_resistencia_cierra": True,
+    }
+
+
+def _momentos_espectrales_superiores_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    pseudo_2: List[List[Fraction]] = [
+        [
+            sum(
+                (
+                    pseudo[fila][paso] * pseudo[paso][columna]
+                    for paso in range(num_vertices)
+                ),
+                Fraction(0),
+            )
+            for columna in range(num_vertices)
+        ]
+        for fila in range(num_vertices)
+    ]
+    pseudo_3: List[List[Fraction]] = [
+        [
+            sum(
+                (
+                    pseudo_2[fila][paso] * pseudo[paso][columna]
+                    for paso in range(num_vertices)
+                ),
+                Fraction(0),
+            )
+            for columna in range(num_vertices)
+        ]
+        for fila in range(num_vertices)
+    ]
+    trazas_1: List[Fraction] = []
+    trazas_2: List[Fraction] = []
+    trazas_3: List[Fraction] = []
+    dispersiones: List[Fraction] = []
+    cotas: List[bool] = []
+    isotropias: List[bool] = []
+    for componente in componentes:
+        t1 = sum((pseudo[v][v] for v in componente), Fraction(0))
+        t2 = sum((pseudo_2[v][v] for v in componente), Fraction(0))
+        t3 = sum((pseudo_3[v][v] for v in componente), Fraction(0))
+        izquierda = t2 * t2
+        derecha = t1 * t3
+        if izquierda > derecha:
+            raise ValueError("la desigualdad de momentos no cierra")
+        dispersion = Fraction(0) if t2 == 0 else derecha / izquierda
+        trazas_1.append(t1)
+        trazas_2.append(t2)
+        trazas_3.append(t3)
+        dispersiones.append(dispersion)
+        cotas.append(izquierda <= derecha)
+        isotropias.append(izquierda == derecha)
+    return {
+        "momentos_espectrales_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "momentos_espectrales_trazas_1": [
+            [valor.numerator, valor.denominator] for valor in trazas_1
+        ],
+        "momentos_espectrales_trazas_2": [
+            [valor.numerator, valor.denominator] for valor in trazas_2
+        ],
+        "momentos_espectrales_trazas_3": [
+            [valor.numerator, valor.denominator] for valor in trazas_3
+        ],
+        "momentos_espectrales_dispersiones": [
+            [valor.numerator, valor.denominator]
+            for valor in dispersiones
+        ],
+        "momentos_espectrales_cotas": list(cotas),
+        "momentos_espectrales_isotropias": list(isotropias),
+        "momentos_espectrales_cota_cierra": all(cotas),
+        "momentos_espectrales_cierra": all(cotas),
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -9764,6 +10106,9 @@ def _descomposicion_mobius_de_corte(
     con_distribucion_lodf: bool = False,
     con_metrica_biarmonica: bool = False,
     con_amortiguamiento: bool = False,
+    con_contingencia_doble: bool = False,
+    con_curvatura_resistencia: bool = False,
+    con_momentos_espectrales: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -9873,6 +10218,9 @@ def _descomposicion_mobius_de_corte(
     distribucion_lodf = None
     metrica_biarmonica = None
     amortiguamiento = None
+    contingencia_doble = None
+    curvatura_resistencia = None
+    momentos_espectrales = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -10091,6 +10439,24 @@ def _descomposicion_mobius_de_corte(
                 amortiguamiento = _amortiguamiento_capacitivo_red_dict(
                     aristas_nervio, k
                 )
+                if con_contingencia_doble:
+                    contingencia_doble = (
+                        _contingencia_doble_woodbury_dict(
+                            aristas_nervio, k
+                        )
+                    )
+                    if con_curvatura_resistencia:
+                        curvatura_resistencia = (
+                            _curvatura_resistencia_devriendt_dict(
+                                aristas_nervio, k
+                            )
+                        )
+                        if con_momentos_espectrales:
+                            momentos_espectrales = (
+                                _momentos_espectrales_superiores_dict(
+                                    aristas_nervio, k
+                                )
+                            )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -10702,6 +11068,15 @@ def _descomposicion_mobius_de_corte(
     if amortiguamiento is not None:
         for clave, valor in amortiguamiento.items():
             cuerpo[clave] = valor
+    if contingencia_doble is not None:
+        for clave, valor in contingencia_doble.items():
+            cuerpo[clave] = valor
+    if curvatura_resistencia is not None:
+        for clave, valor in curvatura_resistencia.items():
+            cuerpo[clave] = valor
+    if momentos_espectrales is not None:
+        for clave, valor in momentos_espectrales.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -10783,6 +11158,9 @@ def _analisis_cortes_red(
     distribucion_contingencia_lodf: bool = False,
     metrica_biarmonica_red: bool = False,
     amortiguamiento_capacitivo_red: bool = False,
+    contingencia_doble_woodbury: bool = False,
+    curvatura_resistencia_devriendt: bool = False,
+    momentos_espectrales_superiores: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -11566,6 +11944,15 @@ def _analisis_cortes_red(
                         con_metrica_biarmonica=metrica_biarmonica_red,
                         con_amortiguamiento=(
                             amortiguamiento_capacitivo_red
+                        ),
+                        con_contingencia_doble=(
+                            contingencia_doble_woodbury
+                        ),
+                        con_curvatura_resistencia=(
+                            curvatura_resistencia_devriendt
+                        ),
+                        con_momentos_espectrales=(
+                            momentos_espectrales_superiores
                         ),
                     )
                     if descomposicion is not None:
@@ -12420,6 +12807,9 @@ def verificar_red(
             "distribucion_contingencia_lodf",
             "metrica_biarmonica_red",
             "amortiguamiento_capacitivo_red",
+            "contingencia_doble_woodbury",
+            "curvatura_resistencia_devriendt",
+            "momentos_espectrales_superiores",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -13252,6 +13642,48 @@ def verificar_red(
             raise ValueError(
                 "el amortiguamiento capacitivo exige la metrica biarmonica"
             )
+        contingencia_doble_woodbury_red = flujo_tipado.get(
+            "contingencia_doble_woodbury", False
+        )
+        if not isinstance(contingencia_doble_woodbury_red, bool):
+            raise ValueError(
+                "la contingencia doble no es un booleano"
+            )
+        if (
+            contingencia_doble_woodbury_red
+            and not amortiguamiento_capacitivo_red_red
+        ):
+            raise ValueError(
+                "la contingencia doble exige el amortiguamiento capacitivo"
+            )
+        curvatura_resistencia_devriendt_red = flujo_tipado.get(
+            "curvatura_resistencia_devriendt", False
+        )
+        if not isinstance(curvatura_resistencia_devriendt_red, bool):
+            raise ValueError(
+                "la curvatura de resistencia no es un booleano"
+            )
+        if (
+            curvatura_resistencia_devriendt_red
+            and not contingencia_doble_woodbury_red
+        ):
+            raise ValueError(
+                "la curvatura de resistencia exige la contingencia doble"
+            )
+        momentos_espectrales_superiores_red = flujo_tipado.get(
+            "momentos_espectrales_superiores", False
+        )
+        if not isinstance(momentos_espectrales_superiores_red, bool):
+            raise ValueError(
+                "los momentos espectrales no son un booleano"
+            )
+        if (
+            momentos_espectrales_superiores_red
+            and not curvatura_resistencia_devriendt_red
+        ):
+            raise ValueError(
+                "los momentos espectrales exigen la curvatura de resistencia"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -13491,6 +13923,9 @@ def verificar_red(
             distribucion_contingencia_lodf_red,
             metrica_biarmonica_red_red,
             amortiguamiento_capacitivo_red_red,
+            contingencia_doble_woodbury_red,
+            curvatura_resistencia_devriendt_red,
+            momentos_espectrales_superiores_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

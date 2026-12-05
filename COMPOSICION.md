@@ -2178,6 +2178,71 @@ verificador autónomo recompone la contingencia, la métrica biarmónica y el
 amortiguamiento, y refuta cada campo movido a mano, una bandera sin su
 dependencia o un booleano falso (P-311g, P-311h, P-311i).
 
+### Contingencias dobles de Woodbury–Schur, curvatura de resistencia y momentos espectrales
+
+El anillo 32 mide qué pasa cuando se retiran **dos** aristas de una red, la
+curvatura de resistencia que expone sus nodos y el tercer momento del espectro
+laplaciano. Las tres banderas siguen la cascada opt-in del anillo 31:
+`contingencia_doble_woodbury` (exige `amortiguamiento_capacitivo_red`),
+`curvatura_resistencia_devriendt` (exige `contingencia_doble_woodbury`) y
+`momentos_espectrales_superiores` (exige `curvatura_resistencia_devriendt`).
+
+**32a — contingencias dobles `N−2` y la identidad de Woodbury.** Con
+`X = D L⁺ Dᵀ` y un par de aristas `{e1, e2}`, el determinante de Schur `2×2`
+de `I − X` es
+
+    Δ₂(e1, e2) = (1 − X_{e1,e1})(1 − X_{e2,e2}) − X_{e1,e2}² ≥ 0,
+
+porque `X` es una proyección ortogonal. El criterio exacto es
+
+    Δ₂(e1, e2) = 0  ⟺  quitar `{e1, e2}` desconecta su componente:
+
+el núcleo de `I − X` es el espacio de cortes, y una combinación soportada en
+dos aristas solo es un corte si esas dos aristas lo contienen. Para los pares
+que no desconectan, Woodbury con la misma divergencia `b = D 1` da el
+sobrecosto exacto
+
+    ΔE(e1, e2) = [(1 − X_{e2,e2}) g_{e1}² + 2 X_{e1,e2} g_{e1} g_{e2}
+                  + (1 − X_{e1,e1}) g_{e2}²] / Δ₂(e1, e2),
+
+contrastado contra la resolución directa de `Γ \ {e1, e2}`. En K4 ninguno de
+los quince pares desconecta y `Δ₂` vale `3/16` o `1/4`; el par crítico `(1, 2)`
+sobrecuesta `38/3` sobre una energía base `5`. En K3, C4, P4, el barbell de dos
+caminos y el grafo partido todos los pares desconectan; en K2 y en el vacío no
+hay pares ni sobrecosto (P-321a, P-321b, P-321c).
+
+**32b — curvatura de resistencia de Devriendt.** Sobre cada componente conexa
+`C` de `m ≥ 2` vértices se invierte la matriz simétrica de resistencias
+nodales `R_C`, con diagonal nula y `R_{uv} = R_eff(u, v)`, y se publica
+
+    κ = R_C⁻¹ 1,   K_tot(C) = 1ᵀ κ > 0,
+
+garantizada no singular por el teorema de Bapat–Klein–Ranđić. Los nodos con
+`κ(u) > 0` quedan expuestos y los de `κ(u) = 0` planos. En K4 `κ = (2/3) 1` y
+`K_tot = 8/3`; en K3 `(3/4) 1` y `9/4`; en C4 `(2/5) 1` y `8/5`; en P4
+`(1/3, 0, 0, 1/3)` con expuestos `(0, 3)` y planos `(1, 2)`; en K2 `(1, 1)` y
+`2`; un vértice aislado publica `κ = []` y `K_tot = 0` (P-321d, P-321e).
+
+**32c — tercer momento espectral y dispersión racional.** Por componente se
+publican las trazas exactas `T_k(C) = Tr((L⁺_C)^k)` para `k = 1, 2, 3`. La
+desigualdad de momentos de Schatten (Cauchy–Schwarz sobre los recíprocos de los
+autovalores positivos) da
+
+    T₂² ≤ T₁ T₃,   ρ_spec(C) = T₁ T₃ / T₂² ≥ 1,
+
+con igualdad si y solo si el espectro positivo es uniforme. En K4
+`T = (3/4, 3/16, 3/64)` y `ρ = 1`; en K3 `(2/3, 2/9, 2/27)` y `1`; en C4
+`(5/4, 9/16, 17/64)` y `85/81`; en P4 `(5/2, 13/4, 41/8)` y `205/169` —no
+`37/8` ni `185/169`: el tercer momento es `41/8` y `T₂² = 169/16 ≤ 205/16 =
+T₁ T₃`—; en K2 `(1/2, 1/4, 1/8)` y `1` (P-321f, P-321g).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 32 y el cuerpo serializado
+y el digest de los anillos 5 a 31 son idénticos byte a byte (P-321j). El
+verificador autónomo recompone las contingencias dobles, la curvatura y los
+momentos, y refuta cada campo movido a mano, una bandera sin su dependencia o
+un booleano falso (P-321h, P-321i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2624,3 +2689,13 @@ dependencia o un booleano falso (P-311g, P-311h, P-311i).
 | cada campo del anillo 31 refuta su mutación | P-311h |
 | el verificador autónomo recomputa LODF, métrica y amortiguamiento | P-311i |
 | sin banderas el anillo 30 no cambia | P-311j |
+| `X = D L⁺ Dᵀ` de K4 es proyección ortogonal y `Δ₂` vale `3/16` y `1/4` | P-321a |
+| `Δ₂ = 0` si y solo si el par desconecta su componente | P-321b |
+| el sobrecosto de Woodbury coincide con la resolución directa | P-321c |
+| la curvatura de Devriendt de K4, K3, C4 y K2 vale `(2/3)1`, `(3/4)1`, `(2/5)1` y `(1)1` | P-321d |
+| los nodos expuestos de P4 son `(0, 3)` y los planos `(1, 2)` | P-321e |
+| los momentos de K4, K3, C4, P4 y K2 dan `T₃ = 3/64`, `2/27`, `17/64`, `41/8` y `1/8` | P-321f |
+| `T₂² ≤ T₁ T₃` con `ρ = 1` solo si el espectro es uniforme | P-321g |
+| las banderas del anillo 32 exigen su lectura previa | P-321h |
+| cada campo del anillo 32 refuta su mutación | P-321i |
+| sin banderas el anillo 31 no cambia | P-321j |

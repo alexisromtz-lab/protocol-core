@@ -150,6 +150,9 @@ from protocol.composicion import (  # noqa: E402
     _distribucion_contingencia_lodf,
     _metrica_biarmonica_red,
     _amortiguamiento_capacitivo_red,
+    _contingencia_doble_woodbury,
+    _curvatura_resistencia_devriendt,
+    _momentos_espectrales_superiores,
     _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
@@ -180,6 +183,9 @@ from protocol.composicion import (  # noqa: E402
     _incidencia_orientada_de_ciclos,
     _margen_entero_minimo,
     _matriz_unimodular_de_gauge,
+    _matriz_incidencia_1,
+    _matriz_por_vector,
+    _laplaciano_nodal,
     _mejor_cota_dual_cg,
     _mejor_cota_fuerte_cg,
     _mejor_cota_fuerte_rango2,
@@ -14392,6 +14398,9 @@ class TestRedAnillo31(_unittest.TestCase):
         distribucion_contingencia_lodf: bool = False,
         metrica_biarmonica_red: bool = False,
         amortiguamiento_capacitivo_red: bool = False,
+        contingencia_doble_woodbury: bool = False,
+        curvatura_resistencia_devriendt: bool = False,
+        momentos_espectrales_superiores: bool = False,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U"))
@@ -14458,6 +14467,15 @@ class TestRedAnillo31(_unittest.TestCase):
                 metrica_biarmonica_red=metrica_biarmonica_red,
                 amortiguamiento_capacitivo_red=(
                     amortiguamiento_capacitivo_red
+                ),
+                contingencia_doble_woodbury=(
+                    contingencia_doble_woodbury
+                ),
+                curvatura_resistencia_devriendt=(
+                    curvatura_resistencia_devriendt
+                ),
+                momentos_espectrales_superiores=(
+                    momentos_espectrales_superiores
                 ),
             ),
         )
@@ -14930,4 +14948,532 @@ class TestRedAnillo31(_unittest.TestCase):
         )
         _sys.stderr.write(
             "MEDICION | P-311j | anillo 31 apagado conserva el 30 | intacto\n"
+        )
+
+
+class TestRedAnillo32(_unittest.TestCase):
+    """Falsadores del anillo 32: Woodbury-Schur, Devriendt y momentos."""
+
+    _etapa = TestRedAnillo31._etapa
+    _red = TestRedAnillo31._red
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K4 = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+    _K3 = ((0, 1), (0, 2), (1, 2))
+    _C4 = ((0, 1), (1, 2), (2, 3), (3, 0))
+    _P4 = ((0, 1), (1, 2), (2, 3))
+    _K2 = ((0, 1),)
+    _BARBELL = ((0, 1), (1, 2), (3, 4), (4, 5))
+    _PARTIDO = ((0, 1), (1, 2), (2, 0), (3, 4))
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+        )
+
+    def _energia(self, aristas, num_vertices, divergencia):
+        incidencia = _matriz_incidencia_1(aristas, num_vertices)
+        laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+        componentes = _componentes_del_nervio(aristas, num_vertices)
+        pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+        potencial = _matriz_por_vector(pseudo, divergencia)
+        gradiente = tuple(
+            sum(
+                (
+                    incidencia[vertice][columna]
+                    * potencial[vertice]
+                    for vertice in range(num_vertices)
+                ),
+                0,
+            )
+            for columna in range(len(aristas))
+        )
+        return sum(
+            (_Fraction(valor) ** 2 for valor in gradiente), _Fraction(0)
+        )
+
+    def test_p321a_la_matriz_x_es_proyeccion_ortogonal(self) -> None:
+        aristas = self._K4
+        distribuida = _distribucion_contingencia_lodf(aristas, 4)
+        matriz = distribuida.matriz_x
+        for fila in range(6):
+            for columna in range(6):
+                self.assertEqual(
+                    matriz[fila][columna], matriz[columna][fila]
+                )
+                producto = sum(
+                    (
+                        matriz[fila][paso] * matriz[paso][columna]
+                        for paso in range(6)
+                    ),
+                    _Fraction(0),
+                )
+                self.assertEqual(producto, matriz[fila][columna])
+            self.assertEqual(matriz[fila][fila], _Fraction(1, 2))
+        for fila in range(6):
+            for columna in range(6):
+                if fila != columna:
+                    self.assertIn(
+                        matriz[fila][columna],
+                        (_Fraction(0), _Fraction(1, 4), _Fraction(-1, 4)),
+                    )
+        doble = _contingencia_doble_woodbury(aristas, 4)
+        self.assertEqual(doble.aristas, aristas)
+        self.assertEqual(len(doble.pares), 15)
+        for (primera, segunda), determinante in zip(
+            doble.pares, doble.determinantes
+        ):
+            esperado = (
+                (1 - matriz[primera][primera])
+                * (1 - matriz[segunda][segunda])
+                - matriz[primera][segunda] * matriz[segunda][primera]
+            )
+            self.assertEqual(determinante, esperado)
+            self.assertIn(determinante, (_Fraction(3, 16), _Fraction(1, 4)))
+        self.assertEqual(doble.desconectan, (False,) * 15)
+        self.assertTrue(doble.criterio_cierra)
+        self.assertTrue(doble.contingencia_doble_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-321a | X = D^T L+ D proyeccion y Delta_2 en K4 | "
+            "3/16 y 1/4\n"
+        )
+
+    def test_p321b_el_criterio_de_corte_doble_es_exacto(self) -> None:
+        grafos = (
+            ("K4", self._K4, 4, 15, 0),
+            ("K3", self._K3, 3, 3, 3),
+            ("C4", self._C4, 4, 6, 6),
+            ("P4", self._P4, 4, 3, 3),
+            ("K2", self._K2, 2, 0, 0),
+            ("V4", (), 4, 0, 0),
+            ("BARBELL", self._BARBELL, 6, 6, 6),
+            ("PARTIDO", self._PARTIDO, 5, 6, 6),
+        )
+        for nombre, aristas, k, totales, criticos in grafos:
+            doble = _contingencia_doble_woodbury(aristas, k)
+            self.assertEqual(len(doble.pares), totales, nombre)
+            componentes = _componentes_del_nervio(aristas, k)
+            for indice, (primera, segunda) in enumerate(doble.pares):
+                restantes = tuple(
+                    arista
+                    for posicion, arista in enumerate(doble.aristas)
+                    if posicion not in (primera, segunda)
+                )
+                descuartizada = len(
+                    _componentes_del_nervio(restantes, k)
+                ) > len(componentes)
+                self.assertEqual(doble.desconectan[indice], descuartizada)
+                self.assertEqual(
+                    doble.determinantes[indice] == 0, descuartizada
+                )
+                self.assertEqual(
+                    doble.sobrecostos[indice] is None, descuartizada
+                )
+            self.assertEqual(
+                sum(1 for valor in doble.desconectan if valor), criticos
+            )
+            self.assertTrue(doble.criterio_cierra)
+        k4 = _contingencia_doble_woodbury(self._K4, 4)
+        self.assertEqual(
+            k4.sobrecostos,
+            (
+                _Fraction(14, 3),
+                _Fraction(26, 3),
+                _Fraction(2, 3),
+                _Fraction(2),
+                _Fraction(1),
+                _Fraction(38, 3),
+                _Fraction(14, 3),
+                _Fraction(4),
+                _Fraction(2),
+                _Fraction(5),
+                _Fraction(38, 3),
+                _Fraction(26, 3),
+                _Fraction(14, 3),
+                _Fraction(2, 3),
+                _Fraction(14, 3),
+            ),
+        )
+        self.assertEqual(k4.energia_base, _Fraction(5))
+        self.assertEqual(k4.par_critico, (1, 2))
+        self.assertEqual(k4.sobrecosto_critico, _Fraction(38, 3))
+        _sys.stderr.write(
+            "MEDICION | P-321b | Delta_2 = 0 si y solo si el par desconecta | "
+            "15, 3, 6, 3, 6, 6\n"
+        )
+
+    def test_p321c_el_sobrecosto_de_woodbury_cierra(self) -> None:
+        aristas = self._K4
+        incidencia = _matriz_incidencia_1(aristas, 4)
+        divergencia = tuple(
+            sum(incidencia[vertice]) for vertice in range(4)
+        )
+        base = self._energia(aristas, 4, divergencia)
+        doble = _contingencia_doble_woodbury(aristas, 4)
+        self.assertEqual(doble.energia_base, base)
+        for indice, (primera, segunda) in enumerate(doble.pares):
+            restantes = tuple(
+                arista
+                for posicion, arista in enumerate(doble.aristas)
+                if posicion not in (primera, segunda)
+            )
+            directo = self._energia(restantes, 4, divergencia) - base
+            self.assertEqual(doble.sobrecostos[indice], directo)
+        self.assertTrue(doble.sobrecosto_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-321c | sobrecosto Woodbury contra resolucion "
+            "directa | 15/15\n"
+        )
+
+    def test_p321d_la_curvatura_de_resistencia_de_devriendt(self) -> None:
+        esperados = (
+            ("K4", self._K4, 4, (_Fraction(2, 3),) * 4, _Fraction(8, 3)),
+            ("K3", self._K3, 3, (_Fraction(3, 4),) * 3, _Fraction(9, 4)),
+            ("C4", self._C4, 4, (_Fraction(2, 5),) * 4, _Fraction(8, 5)),
+            ("K2", self._K2, 2, (_Fraction(1),) * 2, _Fraction(2)),
+        )
+        for nombre, aristas, k, kappa, total in esperados:
+            curvatura = _curvatura_resistencia_devriendt(aristas, k)
+            self.assertEqual(curvatura.componentes, (tuple(range(k)),), nombre)
+            self.assertEqual(curvatura.curvaturas, (kappa,), nombre)
+            self.assertEqual(curvatura.curvaturas_totales, (total,), nombre)
+            self.assertEqual(curvatura.nodos_expuestos, (tuple(range(k)),))
+            self.assertEqual(curvatura.nodos_planos, ((),))
+            self.assertEqual(curvatura.identidades, (True,))
+            self.assertEqual(curvatura.positividades, (True,))
+            pseudo = _pseudoinversa_laplaciana(
+                _laplaciano_nodal(
+                    _matriz_incidencia_1(aristas, k), k
+                ),
+                _componentes_del_nervio(aristas, k),
+            )
+            matriz = [
+                [
+                    _Fraction(0)
+                    if primera == segunda
+                    else pseudo[primera][primera]
+                    + pseudo[segunda][segunda]
+                    - 2 * pseudo[primera][segunda]
+                    for segunda in range(k)
+                ]
+                for primera in range(k)
+            ]
+            self.assertEqual(
+                tuple(
+                    sum(
+                        (
+                            matriz[fila][columna] * kappa[columna]
+                            for columna in range(k)
+                        ),
+                        _Fraction(0),
+                    )
+                    for fila in range(k)
+                ),
+                (_Fraction(1),) * k,
+            )
+            self.assertTrue(curvatura.identidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-321d | kappa = R_C^-1 1 en K4, K3, C4, K2 | "
+            "8/3, 9/4, 8/5, 2\n"
+        )
+
+    def test_p321e_los_nodos_expuestos_y_planos(self) -> None:
+        p4 = _curvatura_resistencia_devriendt(self._P4, 4)
+        self.assertEqual(
+            p4.curvaturas,
+            ((_Fraction(1, 3), _Fraction(0), _Fraction(0), _Fraction(1, 3)),),
+        )
+        self.assertEqual(p4.curvaturas_totales, (_Fraction(2, 3),))
+        self.assertEqual(p4.nodos_expuestos, ((0, 3),))
+        self.assertEqual(p4.nodos_planos, ((1, 2),))
+        aislado = _curvatura_resistencia_devriendt((), 4)
+        self.assertEqual(aislado.componentes, ((0,), (1,), (2,), (3,)))
+        self.assertEqual(aislado.curvaturas, ((), (), (), ()))
+        self.assertEqual(
+            aislado.curvaturas_totales, (_Fraction(0),) * 4
+        )
+        self.assertEqual(aislado.positividades, (False,) * 4)
+        self.assertEqual(aislado.nodos_planos, ((0,), (1,), (2,), (3,)))
+        barra = _curvatura_resistencia_devriendt(self._BARBELL, 6)
+        self.assertEqual(barra.componentes, ((0, 1, 2), (3, 4, 5)))
+        self.assertEqual(
+            barra.curvaturas,
+            (
+                (_Fraction(1, 2), _Fraction(0), _Fraction(1, 2)),
+                (_Fraction(1, 2), _Fraction(0), _Fraction(1, 2)),
+            ),
+        )
+        self.assertEqual(
+            barra.curvaturas_totales, (_Fraction(1), _Fraction(1))
+        )
+        _sys.stderr.write(
+            "MEDICION | P-321e | expuestos y planos de P4 y V4 | "
+            "(0,3) y (1,2)\n"
+        )
+
+    def test_p321f_los_momentos_espectrales_superiores(self) -> None:
+        esperados = (
+            ("K4", self._K4, 4, (3, 4), (3, 16), (3, 64), (1, 1)),
+            ("K3", self._K3, 3, (2, 3), (2, 9), (2, 27), (1, 1)),
+            ("C4", self._C4, 4, (5, 4), (9, 16), (17, 64), (85, 81)),
+            ("P4", self._P4, 4, (5, 2), (13, 4), (41, 8), (205, 169)),
+            ("K2", self._K2, 2, (1, 2), (1, 4), (1, 8), (1, 1)),
+        )
+        for nombre, aristas, k, t1, t2, t3, rho in esperados:
+            momentos = _momentos_espectrales_superiores(aristas, k)
+            self.assertEqual(
+                momentos.trazas_1, (_Fraction(*t1),), nombre
+            )
+            self.assertEqual(
+                momentos.trazas_2, (_Fraction(*t2),), nombre
+            )
+            self.assertEqual(
+                momentos.trazas_3, (_Fraction(*t3),), nombre
+            )
+            self.assertEqual(
+                momentos.dispersiones, (_Fraction(*rho),), nombre
+            )
+            self.assertTrue(momentos.cota_cierra)
+            self.assertEqual(
+                momentos.isotropias, (_Fraction(*rho) == 1,)
+            )
+        aislado = _momentos_espectrales_superiores((), 4)
+        self.assertEqual(
+            aislado.trazas_1, (_Fraction(0),) * 4
+        )
+        self.assertEqual(
+            aislado.dispersiones, (_Fraction(0),) * 4
+        )
+        _sys.stderr.write(
+            "MEDICION | P-321f | T_1, T_2, T_3 y rho en K4, K3, C4, P4, K2 | "
+            "3/64, 2/27, 17/64, 41/8, 1/8\n"
+        )
+
+    def test_p321g_la_desigualdad_de_momentos_de_schatten(self) -> None:
+        for nombre, aristas, k in (
+            ("K4", self._K4, 4),
+            ("K3", self._K3, 3),
+            ("C4", self._C4, 4),
+            ("P4", self._P4, 4),
+            ("K2", self._K2, 2),
+            ("V4", (), 4),
+            ("BARBELL", self._BARBELL, 6),
+            ("PARTIDO", self._PARTIDO, 5),
+        ):
+            momentos = _momentos_espectrales_superiores(aristas, k)
+            for t1, t2, t3, rho, cota, isotropia in zip(
+                momentos.trazas_1,
+                momentos.trazas_2,
+                momentos.trazas_3,
+                momentos.dispersiones,
+                momentos.cotas,
+                momentos.isotropias,
+            ):
+                self.assertLessEqual(t2 * t2, t1 * t3, nombre)
+                self.assertTrue(cota)
+                if t2 != 0:
+                    self.assertEqual(rho == 1, isotropia)
+                    self.assertEqual(rho, t1 * t3 / (t2 * t2))
+                else:
+                    self.assertTrue(isotropia)
+                    self.assertEqual(rho, 0)
+        p4 = _momentos_espectrales_superiores(self._P4, 4)
+        self.assertEqual(
+            p4.trazas_2[0] ** 2, _Fraction(169, 16)
+        )
+        self.assertEqual(
+            p4.trazas_1[0] * p4.trazas_3[0], _Fraction(205, 16)
+        )
+        self.assertLessEqual(_Fraction(169, 16), _Fraction(205, 16))
+        _sys.stderr.write(
+            "MEDICION | P-321g | T_2^2 <= T_1 T_3 y rho = 1 solo si "
+            "isotropo | 169/16 <= 205/16\n"
+        )
+
+    def test_p321h_las_banderas_32_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+            "cotas_potencia_gram": True,
+            "laplaciano_foster_global": True,
+            "cirugia_kirchhoff": True,
+            "dualidad_matrix_tree": True,
+            "zeta_espectral_laplaciano": True,
+            "zeta_ihara_bass": True,
+            "curvatura_ricci_forman": True,
+            "operador_hashimoto": True,
+            "formula_explicita_ihara": True,
+            "gauss_bonnet_2d": True,
+            "geodesicas_primas_ihara": True,
+            "ecuacion_funcional_ihara": True,
+            "hodge_simplicial_2d": True,
+            "energia_dirichlet_tellegen": True,
+            "capacidad_corte_energia": True,
+            "autonomia_cheeger_modular": True,
+            "sensibilidad_energetica_enlace": True,
+            "centralidad_informacion_red": True,
+            "particion_autonomia_dual": True,
+            "distribucion_contingencia_lodf": True,
+            "metrica_biarmonica_red": True,
+            "amortiguamiento_capacitivo_red": True,
+        }
+        for bandera, dependencia in (
+            ("contingencia_doble_woodbury", "amortiguamiento_capacitivo_red"),
+            ("curvatura_resistencia_devriendt", "contingencia_doble_woodbury"),
+            ("momentos_espectrales_superiores", "curvatura_resistencia_devriendt"),
+        ):
+            completa = dict(base)
+            completa["contingencia_doble_woodbury"] = True
+            completa["curvatura_resistencia_devriendt"] = True
+            completa["momentos_espectrales_superiores"] = True
+            FlujoTipado(**completa)
+            rota = dict(completa)
+            rota[dependencia] = False
+            with self.assertRaises(ContratoViolado):
+                FlujoTipado(**rota)
+        datos = a_dict_red(self._completa())
+        for bandera, dependencia in (
+            ("contingencia_doble_woodbury", "amortiguamiento_capacitivo_red"),
+            ("curvatura_resistencia_devriendt", "contingencia_doble_woodbury"),
+            ("momentos_espectrales_superiores", "curvatura_resistencia_devriendt"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][dependencia] = False
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-321h | banderas 32 en cascada | refuta\n"
+        )
+
+    def test_p321i_el_verificador_recomputa_el_anillo_32(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("contingencia_doble_pares", [[0, 1]]),
+            ("contingencia_doble_determinantes", [[1, 1]]),
+            ("contingencia_doble_desconectan", [True] * 15),
+            ("contingencia_doble_sobrecostos", None),
+            ("contingencia_doble_energia_base", [1, 1]),
+            ("contingencia_doble_par_critico", [0, 1]),
+            ("contingencia_doble_sobrecosto_critico", [1, 1]),
+            ("contingencia_doble_criterio_cierra", False),
+            ("contingencia_doble_cierra", False),
+            ("curvatura_resistencia_valores", [[[1, 1]] * 4]),
+            ("curvatura_resistencia_totales", [[1, 1]]),
+            ("curvatura_resistencia_expuestos", [[0]]),
+            ("curvatura_resistencia_planos", [[1, 2, 3]]),
+            ("curvatura_resistencia_identidades", [False]),
+            ("curvatura_resistencia_cierra", False),
+            ("momentos_espectrales_trazas_1", [[1, 1]]),
+            ("momentos_espectrales_trazas_3", [[1, 1]]),
+            ("momentos_espectrales_dispersiones", [[2, 1]]),
+            ("momentos_espectrales_cotas", [False]),
+            ("momentos_espectrales_isotropias", [False]),
+            ("momentos_espectrales_cierra", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(
+                    alterado, self._procedencia(red)
+                )
+        for bandera, previa in (
+            ("contingencia_doble_woodbury", "amortiguamiento_capacitivo_red"),
+            ("curvatura_resistencia_devriendt", "contingencia_doble_woodbury"),
+            ("momentos_espectrales_superiores", "curvatura_resistencia_devriendt"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][previa] = False
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(
+                    alterado, self._procedencia(red)
+                )
+        _sys.stderr.write(
+            "MEDICION | P-321i | verificador autonomo recomputa el 32 | "
+            "refuta\n"
+        )
+
+    def test_p321j_sin_banderas_el_anillo_31_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.contingencia_doble_woodbury)
+        self.assertIsNone(descomposicion.curvatura_resistencia_devriendt)
+        self.assertIsNone(descomposicion.momentos_espectrales_superiores)
+        publicada = a_dict_red(red)["descomposiciones_mobius"][0]
+        for campo in (
+            "contingencia_doble_aristas",
+            "contingencia_doble_pares",
+            "contingencia_doble_determinantes",
+            "contingencia_doble_desconectan",
+            "contingencia_doble_sobrecostos",
+            "contingencia_doble_energia_base",
+            "contingencia_doble_par_critico",
+            "contingencia_doble_sobrecosto_critico",
+            "contingencia_doble_criterio_cierra",
+            "contingencia_doble_sobrecosto_cierra",
+            "contingencia_doble_cierra",
+            "curvatura_resistencia_componentes",
+            "curvatura_resistencia_valores",
+            "curvatura_resistencia_totales",
+            "curvatura_resistencia_expuestos",
+            "curvatura_resistencia_planos",
+            "curvatura_resistencia_identidades",
+            "curvatura_resistencia_positividades",
+            "curvatura_resistencia_identidad_cierra",
+            "curvatura_resistencia_cierra",
+            "momentos_espectrales_componentes",
+            "momentos_espectrales_trazas_1",
+            "momentos_espectrales_trazas_2",
+            "momentos_espectrales_trazas_3",
+            "momentos_espectrales_dispersiones",
+            "momentos_espectrales_cotas",
+            "momentos_espectrales_isotropias",
+            "momentos_espectrales_cota_cierra",
+            "momentos_espectrales_cierra",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(
+            red.digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        completa = self._completa()
+        publicada_32 = a_dict_red(completa)["descomposiciones_mobius"][0]
+        for campo in (
+            "contingencia_doble_pares",
+            "contingencia_doble_determinantes",
+            "contingencia_doble_sobrecostos",
+            "curvatura_resistencia_valores",
+            "curvatura_resistencia_totales",
+            "momentos_espectrales_trazas_1",
+            "momentos_espectrales_trazas_2",
+            "momentos_espectrales_trazas_3",
+            "momentos_espectrales_dispersiones",
+        ):
+            self.assertIn(campo, publicada_32)
+        self.assertEqual(
+            desde_dict_red(a_dict_red(completa)).digest(),
+            completa.digest(),
+        )
+        self.assertEqual(
+            completa.digest(),
+            "8cd8f7fe764609b13b9497d45d250980a25f2947e517c31b9a6fc611f9ac5bac",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-321j | anillo 32 apagado conserva el 31 | intacto\n"
         )

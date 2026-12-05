@@ -3912,6 +3912,9 @@ def _red_de_prueba(
     distribucion_contingencia_lodf: bool = False,
     metrica_biarmonica_red: bool = False,
     amortiguamiento_capacitivo_red: bool = False,
+    contingencia_doble_woodbury: bool = False,
+    curvatura_resistencia_devriendt: bool = False,
+    momentos_espectrales_superiores: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3993,6 +3996,9 @@ def _red_de_prueba(
             distribucion_contingencia_lodf,
             metrica_biarmonica_red,
             amortiguamiento_capacitivo_red,
+            contingencia_doble_woodbury,
+            curvatura_resistencia_devriendt,
+            momentos_espectrales_superiores,
         ),
     )
 
@@ -6098,6 +6104,170 @@ def _auto_test_anillo31(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo32(directorio: str) -> int:
+    """Ejercita las contingencias dobles, Devriendt y los momentos (32).
+
+    Sobre `K4` ninguno de los quince pares desconecta, `Delta_2` vale `3/16` o
+    `1/4` y el par critico `(1, 2)` sobrecuesta `38/3`; la curvatura de
+    resistencia vale `(2/3) 1` con `K_tot = 8/3`; `T_3 = 3/64` y `rho = 1`.
+    Sobre `K3` los tres pares desconectan, la curvatura vale `(3/4) 1` y
+    `T_3 = 2/27`. La cascada rechaza una bandera sin su dependencia y las dos
+    redes revalidan por la puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    determinantes = {
+        Fraction(entrada[0], entrada[1])
+        for entrada in (datos.get("contingencia_doble_determinantes") or [])
+    }
+    if (
+        len(datos.get("contingencia_doble_pares") or []) != 15
+        or determinantes != {Fraction(3, 16), Fraction(1, 4)}
+        or any(datos.get("contingencia_doble_desconectan") or [True])
+        or datos.get("contingencia_doble_energia_base") != [5, 1]
+        or datos.get("contingencia_doble_par_critico") != [1, 2]
+        or datos.get("contingencia_doble_sobrecosto_critico") != [38, 3]
+        or datos.get("contingencia_doble_criterio_cierra") is not True
+        or datos.get("contingencia_doble_sobrecosto_cierra") is not True
+        or datos.get("contingencia_doble_cierra") is not True
+        or datos.get("curvatura_resistencia_valores")
+        != [[[2, 3], [2, 3], [2, 3], [2, 3]]]
+        or datos.get("curvatura_resistencia_totales") != [[8, 3]]
+        or datos.get("curvatura_resistencia_identidades") != [True]
+        or datos.get("curvatura_resistencia_cierra") is not True
+        or datos.get("momentos_espectrales_trazas_1") != [[3, 4]]
+        or datos.get("momentos_espectrales_trazas_2") != [[3, 16]]
+        or datos.get("momentos_espectrales_trazas_3") != [[3, 64]]
+        or datos.get("momentos_espectrales_dispersiones") != [[1, 1]]
+        or datos.get("momentos_espectrales_isotropias") != [True]
+        or datos.get("momentos_espectrales_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 32 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 32 no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        len(triangulo_datos.get("contingencia_doble_pares") or []) != 3
+        or triangulo_datos.get("contingencia_doble_determinantes")
+        != [[0, 1]] * 3
+        or triangulo_datos.get("contingencia_doble_desconectan")
+        != [True, True, True]
+        or triangulo_datos.get("contingencia_doble_sobrecostos")
+        != [None, None, None]
+        or triangulo_datos.get("contingencia_doble_par_critico") != [-1, -1]
+        or triangulo_datos.get("contingencia_doble_cierra") is not True
+        or triangulo_datos.get("curvatura_resistencia_valores")
+        != [[[3, 4], [3, 4], [3, 4]]]
+        or triangulo_datos.get("curvatura_resistencia_totales") != [[9, 4]]
+        or triangulo_datos.get("momentos_espectrales_trazas_1") != [[2, 3]]
+        or triangulo_datos.get("momentos_espectrales_trazas_3") != [[2, 27]]
+        or triangulo_datos.get("momentos_espectrales_dispersiones") != [[1, 1]]
+    ):
+        print("AUTOTEST | fallo | el anillo 32 no es exacto en K3")
+        return 1
+    if desde_dict_red(a_dict_red(triangulo_red)).digest() != (
+        triangulo_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red triangular del anillo 32 no revalida")
+        return 1
+    rota = dict(base)
+    rota["contingencia_doble_woodbury"] = False
+    try:
+        _red_de_prueba(
+            6,
+            empaques,
+            capacidades,
+            perturbaciones=(p1, p2, p3, p4),
+            acopladas=completo,
+            descomposicion_mobius=True,
+            **rota,
+        )
+    except ContratoViolado:
+        pass
+    else:
+        print("AUTOTEST | fallo | la cascada del anillo 32 no refuta")
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -6242,7 +6412,12 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # el verificador.
         if _auto_test_anillo31(segundo) != 0:
             return 1
-        print("AUTOTEST | 30 comprobaciones | conforme")
+        # 31 · los casos sinteticos del anillo 32 (contingencias dobles de
+        # Woodbury-Schur, curvatura de Devriendt y momentos espectrales) pasan
+        # por el verificador.
+        if _auto_test_anillo32(segundo) != 0:
+            return 1
+        print("AUTOTEST | 31 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)
