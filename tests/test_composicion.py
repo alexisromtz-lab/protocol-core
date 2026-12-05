@@ -79,10 +79,13 @@ from protocol.composicion import (  # noqa: E402
     CaudalDeRama,
     CertificadoMinimalidad,
     ConversionUnidad,
+    CirugiaKirchhoff,
     CotasEspectralesGram,
     CotasPotenciaGram,
     DescomposicionMobius,
     DetalleCelda,
+    DualidadMatrixTree,
+    LaplacianoFosterGlobal,
     EspectroGram,
     EmpaqueDeArista,
     EnergiaMalla,
@@ -125,7 +128,15 @@ from protocol.composicion import (  # noqa: E402
     _cotas_espectrales_de_gram,
     _cotas_potencia_gram,
     _congruencia_de_gram,
+    _conteo_de_arboles_conexo,
+    _contraer_arista,
+    _cirugia_kirchhoff,
+    _componentes_del_nervio,
     _determinante_entero,
+    _dualidad_matrix_tree,
+    _inversa_racional,
+    _laplaciano_foster_global,
+    _pseudoinversa_laplaciana,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
@@ -11408,4 +11419,500 @@ class TestRedAnillo24(_unittest.TestCase):
         self.assertEqual(desde_dict_red(datos).digest(), red.digest())
         _sys.stderr.write(
             "MEDICION | P-241j | anillo 24 apagado conserva el 23 | intacto\n"
+        )
+
+
+class TestRedAnillo25(_unittest.TestCase):
+    """Falsadores del anillo 25: laplaciano nodal, cirugia y dualidad."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        hodge_helmholtz: bool = False,
+        proyector_hodge_foster: bool = False,
+        cotas_potencia_gram: bool = False,
+        laplaciano_foster_global: bool = False,
+        cirugia_kirchhoff: bool = False,
+        dualidad_matrix_tree: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=hodge_helmholtz,
+                proyector_hodge_foster=proyector_hodge_foster,
+                cotas_potencia_gram=cotas_potencia_gram,
+                laplaciano_foster_global=laplaciano_foster_global,
+                cirugia_kirchhoff=cirugia_kirchhoff,
+                dualidad_matrix_tree=dualidad_matrix_tree,
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo25", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p251a_el_laplaciano_nodal_y_su_pseudoinversa(self) -> None:
+        # Sobre K4, `L = D D^T = 4 I - J`; su pseudoinversa de Moore-Penrose
+        # vale `(1/4) I - (1/16) J`, con diagonal 3/16 y fuera -1/16. Se
+        # verifican las dos identidades de Penrose, la simetria y las filas
+        # nulas.
+        red = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+        )
+        laplaciano = red.descomposiciones_mobius[0].laplaciano_foster_global
+        self.assertIsInstance(laplaciano, LaplacianoFosterGlobal)
+        assert laplaciano is not None
+        self.assertEqual(
+            laplaciano.laplaciano_nodos,
+            (
+                (3, -1, -1, -1),
+                (-1, 3, -1, -1),
+                (-1, -1, 3, -1),
+                (-1, -1, -1, 3),
+            ),
+        )
+        pseudo = laplaciano.pseudoinversa_laplaciana
+        for i in range(4):
+            for j in range(4):
+                valor = _Fraction(3, 16) if i == j else _Fraction(-1, 16)
+                self.assertEqual(pseudo[i][j], valor)
+        self.assertEqual(
+            _incidencia_nodo_arista(
+                ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)), 4
+            ),
+            (
+                (-1, -1, -1, 0, 0, 0),
+                (1, 0, 0, -1, -1, 0),
+                (0, 1, 0, 1, 0, -1),
+                (0, 0, 1, 0, 1, 1),
+            ),
+        )
+        self.assertTrue(laplaciano.pseudoinversa_valida)
+        self.assertTrue(laplaciano.simetria_pseudoinversa)
+        self.assertTrue(laplaciano.filas_nulas_pseudoinversa)
+        self.assertEqual(
+            _pseudoinversa_laplaciana(
+                ((3, -1, -1, -1), (-1, 3, -1, -1), (-1, -1, 3, -1), (-1, -1, -1, 3)),
+                ((0, 1, 2, 3),),
+            ),
+            [[_Fraction(3, 16) if i == j else _Fraction(-1, 16) for j in range(4)] for i in range(4)],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-251a | pseudoinversa de K4 | 3/16 y -1/16\n"
+        )
+
+    def test_p251b_el_potencial_reconstruye_el_gradiente(self) -> None:
+        # `phi = L^+ (D f)` con `f = (1,...,1)` da (-3/4,-1/4,1/4,3/4) y
+        # `D^T phi` reproduce exactamente el gradiente del anillo 24a.
+        red = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+        )
+        laplaciano = red.descomposiciones_mobius[0].laplaciano_foster_global
+        assert laplaciano is not None
+        self.assertEqual(laplaciano.divergencia_nodal, (-3, -1, 1, 3))
+        self.assertEqual(
+            laplaciano.potencial_armonico,
+            (_Fraction(-3, 4), _Fraction(-1, 4), _Fraction(1, 4), _Fraction(3, 4)),
+        )
+        self.assertEqual(
+            laplaciano.flujo_gradiente_reconstruido,
+            (
+                _Fraction(1, 2),
+                _Fraction(1),
+                _Fraction(3, 2),
+                _Fraction(1, 2),
+                _Fraction(1),
+                _Fraction(1, 2),
+            ),
+        )
+        helmholtz = red.descomposiciones_mobius[0].hodge_helmholtz
+        assert helmholtz is not None
+        self.assertEqual(
+            laplaciano.flujo_gradiente_reconstruido,
+            helmholtz.flujo_gradiente,
+        )
+        self.assertTrue(laplaciano.potencial_reconstruye_gradiente)
+        _sys.stderr.write(
+            "MEDICION | P-251b | potencial armonico reconstruye gradiente | exacto\n"
+        )
+
+    def test_p251c_la_resistencia_nodal_y_kirchhoff(self) -> None:
+        # La matriz de resistencia nodal de K4 tiene ceros en la diagonal y
+        # 1/2 fuera; cumple la desigualdad triangular, coincide con `R_eff`
+        # en las aristas y `Kf = 3 = 4 tr(L^+)`.
+        red = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+        )
+        laplaciano = red.descomposiciones_mobius[0].laplaciano_foster_global
+        assert laplaciano is not None
+        for i in range(4):
+            for j in range(4):
+                valor = _Fraction(0) if i == j else _Fraction(1, 2)
+                self.assertEqual(laplaciano.matriz_resistencia_nodal[i][j], valor)
+        self.assertTrue(laplaciano.desigualdad_triangular)
+        self.assertTrue(laplaciano.identidad_arista)
+        self.assertEqual(laplaciano.kirchhoff_por_componente, (_Fraction(3),))
+        self.assertEqual(
+            laplaciano.kirchhoff_esperado_por_componente, (_Fraction(3),)
+        )
+        self.assertEqual(laplaciano.indice_kirchhoff, _Fraction(3))
+        self.assertTrue(laplaciano.indice_kirchhoff_cerrado)
+        _sys.stderr.write(
+            "MEDICION | P-251c | resistencia nodal y Kirchhoff | Kf 3\n"
+        )
+
+    def test_p251d_la_cirugia_de_borrado_contraccion(self) -> None:
+        # En K4 cada arista da 16 = 8 + 8 y `tau/e = tau R_eff = 8`; en K3
+        # da 3 = 1 + 2; un puente da 1 = 0 + 1. Las aristas de K4 no son
+        # puentes; las de un camino si.
+        red = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+        )
+        cirugia = red.descomposiciones_mobius[0].cirugia_kirchhoff
+        self.assertIsInstance(cirugia, CirugiaKirchhoff)
+        assert cirugia is not None
+        self.assertEqual(cirugia.bosques_totales, 16)
+        self.assertEqual(cirugia.bosques_por_componente, (16,))
+        self.assertEqual(cirugia.tau_borrada, (8, 8, 8, 8, 8, 8))
+        self.assertEqual(cirugia.tau_contraida, (8, 8, 8, 8, 8, 8))
+        self.assertEqual(cirugia.es_puente, (False,) * 6)
+        self.assertEqual(
+            cirugia.resistencias_efectivas,
+            tuple(_Fraction(1, 2) for _ in range(6)),
+        )
+        self.assertTrue(cirugia.cirugia_cierra)
+        self.assertTrue(cirugia.identidad_resistencia)
+        triangulo = self._red(
+            3,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+        ).descomposiciones_mobius[0].cirugia_kirchhoff
+        assert triangulo is not None
+        self.assertEqual(triangulo.bosques_totales, 3)
+        self.assertEqual(triangulo.tau_borrada, (1, 1, 1))
+        self.assertEqual(triangulo.tau_contraida, (2, 2, 2))
+        self.assertEqual(
+            triangulo.resistencias_efectivas,
+            tuple(_Fraction(2, 3) for _ in range(3)),
+        )
+        self.assertEqual(_conteo_de_arboles_conexo(((0, 1), (1, 2)), 3), 1)
+        self.assertEqual(_conteo_de_arboles_conexo(((1, 2),), 3), 0)
+        self.assertEqual(
+            _conteo_de_arboles_conexo(((0, 1), (0, 2), (1, 2)), 3), 3
+        )
+        self.assertEqual(
+            _contraer_arista(((0, 1), (0, 2), (1, 2)), (0, 1), 3),
+            (((0, 1), (0, 1)), 2),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-251d | borrado-contraccion | 16 = 8 + 8 y 3 = 1 + 2\n"
+        )
+
+    def test_p251e_los_cofactores_nodales_son_uniformes(self) -> None:
+        # Todo cofactor del laplaciano nodal de K4 vale 16 = det(G~); en K3
+        # vale 3 = det(G~). Ambos hechos se comprueban en enteros puros.
+        red = self._completa()
+        dualidad = red.descomposiciones_mobius[0].dualidad_matrix_tree
+        self.assertIsInstance(dualidad, DualidadMatrixTree)
+        assert dualidad is not None
+        self.assertEqual(dualidad.componentes, (4,))
+        self.assertEqual(dualidad.cofactores, ((16, 16, 16, 16),))
+        self.assertEqual(dualidad.determinantes_gram, (16,))
+        self.assertTrue(dualidad.cofactores_uniformes)
+        self.assertTrue(dualidad.equivalencia_nodal_ciclica)
+        triangulo = self._red(
+            3,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+        ).descomposiciones_mobius[0].dualidad_matrix_tree
+        assert triangulo is not None
+        self.assertEqual(triangulo.cofactores, ((3, 3, 3),))
+        self.assertEqual(triangulo.determinantes_gram, (3,))
+        self.assertTrue(triangulo.cofactores_uniformes)
+        _sys.stderr.write(
+            "MEDICION | P-251e | cofactores nodales uniformes | 16 y 3\n"
+        )
+
+    def test_p251f_las_banderas_del_anillo_25_cascada(self) -> None:
+        # El laplaciano no inventa cirugia ni dualidad; la cirugia no
+        # inventa dualidad; la cadena completa publica los tres.
+        solo_laplaciano = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+        ).descomposiciones_mobius[0]
+        self.assertIsNotNone(solo_laplaciano.laplaciano_foster_global)
+        self.assertIsNone(solo_laplaciano.cirugia_kirchhoff)
+        self.assertIsNone(solo_laplaciano.dualidad_matrix_tree)
+        con_cirugia = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+        ).descomposiciones_mobius[0]
+        self.assertIsNotNone(con_cirugia.cirugia_kirchhoff)
+        self.assertIsNone(con_cirugia.dualidad_matrix_tree)
+        completa = self._completa().descomposiciones_mobius[0]
+        self.assertIsNotNone(completa.laplaciano_foster_global)
+        self.assertIsNotNone(completa.cirugia_kirchhoff)
+        self.assertIsNotNone(completa.dualidad_matrix_tree)
+        _sys.stderr.write(
+            "MEDICION | P-251f | banderas 25 en cascada | parcial\n"
+        )
+
+    def test_p251g_las_banderas_25_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(**base, laplaciano_foster_global=True)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                cotas_potencia_gram=True,
+                cirugia_kirchhoff=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                cotas_potencia_gram=True,
+                dualidad_matrix_tree=True,
+            )
+        FlujoTipado(
+            **base,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-251g | banderas 25 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p251h_la_red_refuta_cada_campo_del_anillo_25(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("laplaciano_nodos", [[0] * 4 for _ in range(4)]),
+            ("pseudoinversa_laplaciana", [[[0, 1] for _ in range(4)] for _ in range(4)]),
+            ("divergencia_nodal", [0, 0, 0, 0]),
+            ("potencial_armonico", [[0, 1] for _ in range(4)]),
+            ("flujo_gradiente_reconstruido", [[0, 1] for _ in range(6)]),
+            ("matriz_resistencia_nodal", [[[0, 1] for _ in range(4)] for _ in range(4)]),
+            ("kirchhoff_por_componente", [[2, 1]]),
+            ("kirchhoff_esperado_por_componente", [[2, 1]]),
+            ("indice_kirchhoff", [2, 1]),
+            ("pseudoinversa_valida", False),
+            ("simetria_pseudoinversa", False),
+            ("filas_nulas_pseudoinversa", False),
+            ("potencial_reconstruye_gradiente", False),
+            ("desigualdad_triangular", False),
+            ("identidad_arista", False),
+            ("indice_kirchhoff_cerrado", False),
+            ("aristas_cirugia", [[0, 1]]),
+            ("bosques_totales", 15),
+            ("bosques_por_componente", [15]),
+            ("tau_borrada", [7, 8, 8, 8, 8, 8]),
+            ("tau_contraida", [9, 8, 8, 8, 8, 8]),
+            ("es_puente", [True] * 6),
+            ("resistencias_efectivas_cirugia", [[1, 3] for _ in range(6)]),
+            ("cirugia_cierra", False),
+            ("identidad_resistencia", False),
+            ("componentes_dualidad", [3]),
+            ("cofactores_nodales", [[15, 16, 16, 16]]),
+            ("determinantes_gram_dualidad", [15]),
+            ("cofactores_uniformes", False),
+            ("equivalencia_nodal_ciclica", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), self._completa().digest())
+        _sys.stderr.write(
+            "MEDICION | P-251h | cada campo del anillo 25 refuta | 30\n"
+        )
+
+    def test_p251i_el_verificador_recomputa_el_anillo_25(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("indice_kirchhoff", [2, 1]),
+            ("tau_borrada", [7, 8, 8, 8, 8, 8]),
+            ("cofactores_nodales", [[15, 16, 16, 16]]),
+            ("pseudoinversa_valida", False),
+            ("cirugia_cierra", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["descomposiciones_mobius"][0]["pseudoinversa_laplaciana"][0][0] = [4, 16]
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(alterado, self._procedencia(red))
+        sin_dependencia = _json.loads(_json.dumps(datos))
+        sin_dependencia["flujo_tipado"]["cirugia_kirchhoff"] = False
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(sin_dependencia, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-251i | verificador autonomo recomputa el 25 | refuta\n"
+        )
+
+    def test_p251j_sin_banderas_el_anillo_24_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.laplaciano_foster_global)
+        self.assertIsNone(descomposicion.cirugia_kirchhoff)
+        self.assertIsNone(descomposicion.dualidad_matrix_tree)
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        for campo in (
+            "laplaciano_nodos",
+            "pseudoinversa_laplaciana",
+            "divergencia_nodal",
+            "potencial_armonico",
+            "flujo_gradiente_reconstruido",
+            "matriz_resistencia_nodal",
+            "kirchhoff_por_componente",
+            "kirchhoff_esperado_por_componente",
+            "indice_kirchhoff",
+            "pseudoinversa_valida",
+            "simetria_pseudoinversa",
+            "filas_nulas_pseudoinversa",
+            "potencial_reconstruye_gradiente",
+            "desigualdad_triangular",
+            "identidad_arista",
+            "indice_kirchhoff_cerrado",
+            "aristas_cirugia",
+            "bosques_totales",
+            "bosques_por_componente",
+            "tau_borrada",
+            "tau_contraida",
+            "es_puente",
+            "resistencias_efectivas_cirugia",
+            "cirugia_cierra",
+            "identidad_resistencia",
+            "componentes_dualidad",
+            "cofactores_nodales",
+            "determinantes_gram_dualidad",
+            "cofactores_uniformes",
+            "equivalencia_nodal_ciclica",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(
+            red.digest(),
+            "8849a80a715b63aa82dde7d9d7277902088a2e556c457006232e68219914adae",
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        completa = a_dict_red(self._completa())["descomposiciones_mobius"][0]
+        self.assertEqual(completa["lambda_min_cuad"], [16, 17])
+        self.assertEqual(completa["lambda_max_cuad"], 6)
+        self.assertEqual(completa["kappa_cuad"], [51, 8])
+        _sys.stderr.write(
+            "MEDICION | P-251j | anillo 25 apagado conserva el 24 | intacto\n"
         )

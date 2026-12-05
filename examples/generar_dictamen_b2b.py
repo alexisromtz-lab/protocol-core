@@ -3891,6 +3891,9 @@ def _red_de_prueba(
     hodge_helmholtz: bool = False,
     proyector_hodge_foster: bool = False,
     cotas_potencia_gram: bool = False,
+    laplaciano_foster_global: bool = False,
+    cirugia_kirchhoff: bool = False,
+    dualidad_matrix_tree: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3951,6 +3954,9 @@ def _red_de_prueba(
             hodge_helmholtz,
             proyector_hodge_foster,
             cotas_potencia_gram,
+            laplaciano_foster_global,
+            cirugia_kirchhoff,
+            dualidad_matrix_tree,
         ),
     )
 
@@ -4665,6 +4671,219 @@ def _auto_test_anillo24(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo25(directorio: str) -> int:
+    """Ejercita el laplaciano nodal, la cirugia y la dualidad (25).
+
+    Sobre K4 la pseudoinversa de Moore-Penrose del laplaciano nodal
+    `L = D D^T` reconstruye el gradiente del anillo 24a, la resistencia nodal
+    coincide con `R_eff = 1/2` en las seis aristas y el indice de Kirchhoff
+    vale `3`. La cirugia de borrado-contraccion cierra `16 = 8 + 8` en cada
+    arista y los cofactores nodales uniformes valen `16 = det(G~)`. Sobre el
+    triangulo K3 el indice vale `2` y la cirugia cierra `3 = 1 + 2`.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    banderas = dict(
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        **banderas,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("laplaciano_foster_global") is not True
+        or datos["flujo_tipado"].get("cirugia_kirchhoff") is not True
+        or datos["flujo_tipado"].get("dualidad_matrix_tree") is not True
+        or descomposicion.get("laplaciano_nodos")
+        != [[3, -1, -1, -1], [-1, 3, -1, -1], [-1, -1, 3, -1], [-1, -1, -1, 3]]
+        or descomposicion.get("indice_kirchhoff") != [3, 1]
+        or descomposicion.get("kirchhoff_por_componente") != [[3, 1]]
+        or descomposicion.get("kirchhoff_esperado_por_componente") != [[3, 1]]
+        or descomposicion.get("pseudoinversa_valida") is not True
+        or descomposicion.get("simetria_pseudoinversa") is not True
+        or descomposicion.get("filas_nulas_pseudoinversa") is not True
+        or descomposicion.get("potencial_reconstruye_gradiente") is not True
+        or descomposicion.get("desigualdad_triangular") is not True
+        or descomposicion.get("identidad_arista") is not True
+        or descomposicion.get("indice_kirchhoff_cerrado") is not True
+        or descomposicion.get("bosques_totales") != 16
+        or descomposicion.get("bosques_por_componente") != [16]
+        or descomposicion.get("tau_borrada") != [8, 8, 8, 8, 8, 8]
+        or descomposicion.get("tau_contraida") != [8, 8, 8, 8, 8, 8]
+        or descomposicion.get("es_puente") != [False] * 6
+        or descomposicion.get("cirugia_cierra") is not True
+        or descomposicion.get("identidad_resistencia") is not True
+        or descomposicion.get("cofactores_nodales") != [[16, 16, 16, 16]]
+        or descomposicion.get("determinantes_gram_dualidad") != [16]
+        or descomposicion.get("cofactores_uniformes") is not True
+        or descomposicion.get("equivalencia_nodal_ciclica") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 25 no es exacto en K4")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red nodal no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        **banderas,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("indice_kirchhoff") != [2, 1]
+        or triangulo_datos.get("bosques_totales") != 3
+        or triangulo_datos.get("tau_borrada") != [1, 1, 1]
+        or triangulo_datos.get("tau_contraida") != [2, 2, 2]
+        or triangulo_datos.get("cofactores_nodales") != [[3, 3, 3]]
+        or triangulo_datos.get("determinantes_gram_dualidad") != [3]
+    ):
+        print("AUTOTEST | fallo | el anillo 25 no es exacto en K3")
+        return 1
+    for base, argumentos, mensaje in (
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+            ),
+            dict(laplaciano_foster_global=True),
+            "el laplaciano acepto no tener cotas de potencia",
+        ),
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+            ),
+            dict(cirugia_kirchhoff=True),
+            "la cirugia acepto no tener laplaciano global",
+        ),
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+            ),
+            dict(dualidad_matrix_tree=True),
+            "la dualidad acepto no tener cirugia",
+        ),
+    ):
+        try:
+            FlujoTipado(
+                partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+                **base,
+                **argumentos,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print("AUTOTEST | fallo | %s" % mensaje)
+            return 1
+    sin_anillo = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+    )
+    publicada = a_dict_red(sin_anillo)["descomposiciones_mobius"][0]
+    if (
+        "laplaciano_nodos" in publicada
+        or "bosques_totales" in publicada
+        or "cofactores_nodales" in publicada
+        or publicada.get("lambda_min_cuad") != [16, 17]
+    ):
+        print("AUTOTEST | fallo | el anillo 25 cambio el anillo 24 apagado")
+        return 1
+    destino = os.path.join(directorio, "autotest-anillo25-nodal")
+    generar(datos, destino)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != (0 if red.conservado else 1):
+        print("AUTOTEST | fallo | el paquete nodal devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta = os.path.join(destino, "recibo.json")
+    with open(ruta, encoding="utf-8") as flujo:
+        manipulado = json.load(flujo)
+    manipulado["descomposiciones_mobius"][0]["indice_kirchhoff"] = [2, 1]
+    with open(ruta, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el indice manipulado no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -4778,7 +4997,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # de Foster y gauge unimodular) pasan por el mismo verificador.
         if _auto_test_anillo24(segundo) != 0:
             return 1
-        print("AUTOTEST | 23 comprobaciones | conforme")
+        # 24 · los casos sinteticos del anillo 25 (laplaciano nodal, cirugia
+        # de Kirchhoff y dualidad nodal-ciclica) pasan por el verificador.
+        if _auto_test_anillo25(segundo) != 0:
+            return 1
+        print("AUTOTEST | 24 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

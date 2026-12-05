@@ -2192,6 +2192,16 @@ class FlujoTipado:
     #: Anillo 24c: publica la invariancia de gauge y el refinamiento
     #: cuadratico del espectro. Exige `proyector_hodge_foster`.
     cotas_potencia_gram: bool = False
+    #: Anillo 25a: publica el laplaciano nodal `L = D D^T`, su pseudoinversa
+    #: exacta, el potencial armonico y la matriz de resistencia nodal con el
+    #: indice de Kirchhoff. Exige `cotas_potencia_gram`; apagado por defecto.
+    laplaciano_foster_global: bool = False
+    #: Anillo 25b: publica la cirugia de borrado-contraccion de aristas y el
+    #: conteo exacto de arboles. Exige `laplaciano_foster_global`.
+    cirugia_kirchhoff: bool = False
+    #: Anillo 25c: certifica la dualidad nodal-ciclica por cofactores
+    #: uniformes frente a `det(G~)`. Exige `cirugia_kirchhoff`.
+    dualidad_matrix_tree: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2419,6 +2429,21 @@ class FlujoTipado:
                 "cotas_potencia_gram",
                 self.cotas_potencia_gram,
                 self.proyector_hodge_foster,
+            ),
+            (
+                "laplaciano_foster_global",
+                self.laplaciano_foster_global,
+                self.cotas_potencia_gram,
+            ),
+            (
+                "cirugia_kirchhoff",
+                self.cirugia_kirchhoff,
+                self.laplaciano_foster_global,
+            ),
+            (
+                "dualidad_matrix_tree",
+                self.dualidad_matrix_tree,
+                self.cirugia_kirchhoff,
             ),
         ):
             if not isinstance(valor, bool):
@@ -3562,6 +3587,92 @@ class CotasPotenciaGram:
 
 
 @dataclass(frozen=True)
+class LaplacianoFosterGlobal:
+    """Laplaciano nodal, pseudoinversa exacta y metrica de resistencia (25a).
+
+    Sea `D` la incidencia nodo-arista orientada `(min, max)` del nervio. El
+    laplaciano nodal es `L = D D^T in Z^{|V| x |V|}`. Su pseudoinversa de
+    Moore-Penrose `L^+ in Q^{|V| x |V|}` se calcula por componente conexa con
+
+        L_C^+ = m (m L_C + J_m)^{-1} - (1/m) J_m,
+
+    que cumple `L L^+ L = L`, `L^+ L L^+ = L^+`, es simetrica y anula las
+    filas. El potencial armonico `phi = L^+ (D f)` reconstruye la parte
+    gradiente del flujo canonico: `D^T phi = f_grad` (anillo 24a). La matriz
+    de resistencia nodal `R_nodal(u, v) = (e_u - e_v)^T L^+ (e_u - e_v)` es una
+    metrica sobre cada componente, coincide con `R_eff(e)` en cada arista y su
+    indice de Kirchhoff cierra `Kf(C_r) = sum_{u<v} R_nodal(u, v) =
+    |C_r| tr(L^+_{C_r})`. Ningun campo usa `float`: enteros y `Fraction`.
+    """
+
+    laplaciano_nodos: Tuple[Tuple[int, ...], ...] = ()
+    pseudoinversa_laplaciana: Tuple[Tuple[Fraction, ...], ...] = ()
+    divergencia_nodal: Tuple[int, ...] = ()
+    potencial_armonico: Tuple[Fraction, ...] = ()
+    flujo_gradiente_reconstruido: Tuple[Fraction, ...] = ()
+    matriz_resistencia_nodal: Tuple[Tuple[Fraction, ...], ...] = ()
+    kirchhoff_por_componente: Tuple[Fraction, ...] = ()
+    kirchhoff_esperado_por_componente: Tuple[Fraction, ...] = ()
+    indice_kirchhoff: Fraction = Fraction(0)
+    pseudoinversa_valida: bool = True
+    simetria_pseudoinversa: bool = True
+    filas_nulas_pseudoinversa: bool = True
+    potencial_reconstruye_gradiente: bool = True
+    desigualdad_triangular: bool = True
+    identidad_arista: bool = True
+    indice_kirchhoff_cerrado: bool = True
+
+
+@dataclass(frozen=True)
+class CirugiaKirchhoff:
+    """Borrado-contraccion de aristas y conteo exacto de arboles (25b).
+
+    Para cada arista `e` de la componente `C_e`, con `F_e` el producto de los
+    arboles de las demas componentes, se publican
+
+        tau(borrada)  = F_e * tau(C_e \\ e)     (0 si `e` es puente),
+        tau(contraida)= F_e * tau(C_e / e)     (>= 1 siempre),
+        tau(total)    = F_e * tau(C_e),
+
+    de modo que la identidad de borrado-contraccion cierra
+    `tau(borrada) + tau(contraida) = tau(total)` y la ley de resistencia
+    exacta da `tau(contraida) = tau(total) * R_eff(e)`. En K4 se obtiene
+    `16 = 8 + 8` en las seis aristas; en un puente, `1 = 0 + 1`. `es_puente`
+    marca las aristas cuya supresion desconecta su componente.
+    """
+
+    aristas: Tuple[Tuple[int, ...], ...] = ()
+    bosques_totales: int = 1
+    bosques_por_componente: Tuple[int, ...] = ()
+    tau_borrada: Tuple[int, ...] = ()
+    tau_contraida: Tuple[int, ...] = ()
+    es_puente: Tuple[bool, ...] = ()
+    resistencias_efectivas: Tuple[Fraction, ...] = ()
+    cirugia_cierra: bool = True
+    identidad_resistencia: bool = True
+
+
+@dataclass(frozen=True)
+class DualidadMatrixTree:
+    """Dualidad nodal-ciclica: cofactores uniformes y `det(G~)` (25c).
+
+    Para cada componente conexa `C_r`, todo cofactor del laplaciano nodal
+    `L_{C_r} = D_{C_r} D_{C_r}^T` (borrando una fila y su misma columna) vale
+    el numero de arboles `tau(C_r)`; y el Gram orientado de los ciclos de esa
+    componente cumple `det(G~_{C_r}) = tau(C_r)`. La igualdad se comprueba en
+    enteros puros, sin `float`: `cofactores_uniformes` afirma que todos los
+    cofactores de una componente coinciden y `equivalencia_nodal_ciclica` que
+    ese valor comun es `det(G~_{C_r})`.
+    """
+
+    componentes: Tuple[int, ...] = ()
+    cofactores: Tuple[Tuple[int, ...], ...] = ()
+    determinantes_gram: Tuple[int, ...] = ()
+    cofactores_uniformes: bool = True
+    equivalencia_nodal_ciclica: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -3636,6 +3747,15 @@ class DescomposicionMobius:
     #: Anillo 24c: invariancia de gauge y refinamiento cuadratico del
     #: espectro. Exige `cotas_potencia_gram`.
     cotas_potencia_gram: Optional[CotasPotenciaGram] = None
+    #: Anillo 25a: laplaciano nodal, pseudoinversa exacta, potencial armonico
+    #: y metrica de resistencia. Exige `laplaciano_foster_global`.
+    laplaciano_foster_global: Optional[LaplacianoFosterGlobal] = None
+    #: Anillo 25b: borrado-contraccion de aristas y conteo exacto de arboles.
+    #: Exige `cirugia_kirchhoff`.
+    cirugia_kirchhoff: Optional[CirugiaKirchhoff] = None
+    #: Anillo 25c: cofactores nodales uniformes frente a `det(G~)`.
+    #: Exige `dualidad_matrix_tree`.
+    dualidad_matrix_tree: Optional[DualidadMatrixTree] = None
 
 
 def _granularidad_de_conversiones(
@@ -9339,6 +9459,629 @@ def _cotas_potencia_gram(
     )
 
 
+def _componentes_del_nervio(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> Tuple[Tuple[int, ...], ...]:
+    """Particion determinista del nervio en componentes conexas (25a)."""
+
+    if k < 1:
+        raise ContratoViolado("el nervio no tiene modulos", valor=k)
+    adyacencia: List[set] = [set() for _ in range(k)]
+    for primero, segundo in aristas:
+        if primero == segundo:
+            raise ContratoViolado(
+                "la arista del nervio es un lazo", valor=(primero, segundo)
+            )
+        if not (0 <= primero < k) or not (0 <= segundo < k):
+            raise ContratoViolado(
+                "la arista del nervio sale del grafo", valor=(primero, segundo)
+            )
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    vistos: set = set()
+    componentes: List[Tuple[int, ...]] = []
+    for inicio in range(k):
+        if inicio in vistos:
+            continue
+        pila = [inicio]
+        vistos.add(inicio)
+        miembros: List[int] = []
+        while pila:
+            nodo = pila.pop()
+            miembros.append(nodo)
+            for vecino in sorted(adyacencia[nodo]):
+                if vecino not in vistos:
+                    vistos.add(vecino)
+                    pila.append(vecino)
+        componentes.append(tuple(sorted(miembros)))
+    return tuple(componentes)
+
+
+def _inversa_racional(
+    matriz: Sequence[Sequence[Fraction]],
+) -> List[List[Fraction]]:
+    """Inversa exacta de una matriz cuadrada por Gauss-Jordan (25a)."""
+
+    n = len(matriz)
+    if n == 0:
+        return []
+    if any(len(fila) != n for fila in matriz):
+        raise ContratoViolado("la matriz de la inversa no es cuadrada")
+    trabajo = [
+        [Fraction(valor) for valor in fila]
+        + [Fraction(1 if i == j else 0) for j in range(n)]
+        for i, fila in enumerate(matriz)
+    ]
+    for columna in range(n):
+        pivote = None
+        for fila in range(columna, n):
+            if trabajo[fila][columna] != 0:
+                pivote = fila
+                break
+        if pivote is None:
+            raise ContratoViolado(
+                "la matriz de la inversa es singular", valor=columna
+            )
+        if pivote != columna:
+            trabajo[columna], trabajo[pivote] = (
+                trabajo[pivote],
+                trabajo[columna],
+            )
+        pivote_valor = trabajo[columna][columna]
+        trabajo[columna] = [
+            valor / pivote_valor for valor in trabajo[columna]
+        ]
+        for fila in range(n):
+            if fila == columna:
+                continue
+            factor = trabajo[fila][columna]
+            if factor == 0:
+                continue
+            trabajo[fila] = [
+                trabajo[fila][j] - factor * trabajo[columna][j]
+                for j in range(2 * n)
+            ]
+    return [fila[n:] for fila in trabajo]
+
+
+def _pseudoinversa_laplaciana(
+    laplaciano: Sequence[Sequence[int]],
+    componentes: Sequence[Sequence[int]],
+) -> List[List[Fraction]]:
+    """Pseudoinversa de Moore-Penrose exacta de `L = D D^T` (25a).
+
+    Por componente conexa de `m >= 2` vertices usa la identidad
+
+        L_C^+ = (L_C + J_m / m)^{-1} - J_m / m,
+
+    donde `J_m` es la matriz de unos. Un vertice aislado aporta el bloque
+    `0` de tamano `1`. La pseudoinversa global es la suma directa de bloques.
+    """
+
+    n = len(laplaciano)
+    if any(len(fila) != n for fila in laplaciano):
+        raise ContratoViolado("el laplaciano nodal no es cuadrado")
+    cubiertos: List[int] = []
+    pseudo = [[Fraction(0)] * n for _ in range(n)]
+    for componente in componentes:
+        miembros = tuple(componente)
+        if any(not (0 <= vertice < n) for vertice in miembros):
+            raise ContratoViolado(
+                "la componente nodal sale del laplaciano", valor=miembros
+            )
+        cubiertos.extend(miembros)
+        m = len(miembros)
+        if m <= 1:
+            continue
+        bloque = [
+            [
+                Fraction(laplaciano[miembros[i]][miembros[j]])
+                + Fraction(1, m)
+                for j in range(m)
+            ]
+            for i in range(m)
+        ]
+        inversa = _inversa_racional(bloque)
+        for i in range(m):
+            for j in range(m):
+                pseudo[miembros[i]][miembros[j]] = (
+                    inversa[i][j] - Fraction(1, m)
+                )
+    if sorted(cubiertos) != list(range(n)):
+        raise ContratoViolado(
+            "las componentes nodales no cubren el laplaciano",
+            cubiertos=sorted(cubiertos),
+        )
+    return pseudo
+
+
+def _laplaciano_foster_global(
+    incidencia_nodos: Sequence[Sequence[int]],
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    componentes: Sequence[Sequence[int]],
+    hodge: HodgeHelmholtz,
+    proyector: ProyectorHodgeFoster,
+) -> LaplacianoFosterGlobal:
+    """Laplaciano nodal, pseudoinversa exacta y metrica de resistencia (25a).
+
+    Construye `L = D D^T`, su pseudoinversa de Moore-Penrose `L^+`, el
+    potencial armonico `phi = L^+ (D f)` con `f = (1, ..., 1)` y la matriz de
+    resistencia nodal `R_nodal(u, v) = (e_u - e_v)^T L^+ (e_u - e_v)`. Exige
+    las cuatro identidades de `L^+`, la reconstruccion `D^T phi = f_grad` del
+    anillo 24a, la desigualdad triangular en cada componente, la identidad
+    `R_nodal(u_e, v_e) = R_eff(e)` en cada arista y el cierre del indice de
+    Kirchhoff `Kf(C_r) = |C_r| tr(L^+_{C_r})`.
+    """
+
+    aristas_orden = tuple(sorted(set(aristas)))
+    num_aristas = len(aristas_orden)
+    if len(incidencia_nodos) != num_vertices:
+        raise ContratoViolado(
+            "la incidencia nodal no cubre los vertices",
+            filas=len(incidencia_nodos),
+            vertices=num_vertices,
+        )
+    for fila in incidencia_nodos:
+        if len(fila) != num_aristas:
+            raise ContratoViolado("la incidencia nodal no cubre las aristas")
+    laplaciano = [
+        [
+            sum(
+                incidencia_nodos[i][columna]
+                * incidencia_nodos[j][columna]
+                for columna in range(num_aristas)
+            )
+            for j in range(num_vertices)
+        ]
+        for i in range(num_vertices)
+    ]
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+
+    def producto_entero(
+        izquierda: Sequence[Sequence[object]],
+        derecha: Sequence[Sequence[object]],
+    ) -> List[List[object]]:
+        filas = len(izquierda)
+        columnas = len(derecha[0]) if derecha else 0
+        comun = len(derecha)
+        return [
+            [
+                sum(
+                    izquierda[i][t] * derecha[t][j]  # type: ignore[operator]
+                    for t in range(comun)
+                )
+                for j in range(columnas)
+            ]
+            for i in range(filas)
+        ]
+
+    doble = producto_entero(producto_entero(laplaciano, pseudo), laplaciano)
+    pseudoinversa_valida = all(
+        doble[i][j] == laplaciano[i][j]
+        for i in range(num_vertices)
+        for j in range(num_vertices)
+    ) and all(
+        producto_entero(producto_entero(pseudo, laplaciano), pseudo)[i][j]
+        == pseudo[i][j]
+        for i in range(num_vertices)
+        for j in range(num_vertices)
+    )
+    simetria = all(
+        pseudo[i][j] == pseudo[j][i]
+        for i in range(num_vertices)
+        for j in range(num_vertices)
+    )
+    filas_nulas = all(
+        sum(pseudo[i][j] for j in range(num_vertices)) == 0
+        for i in range(num_vertices)
+    )
+    divergencia = tuple(
+        sum(incidencia_nodos[vertice][columna] for columna in range(num_aristas))
+        for vertice in range(num_vertices)
+    )
+    potencial = tuple(
+        sum(
+            pseudo[i][j] * divergencia[j] for j in range(num_vertices)
+        )
+        for i in range(num_vertices)
+    )
+    reconstruido = tuple(
+        sum(
+            incidencia_nodos[vertice][columna] * potencial[vertice]
+            for vertice in range(num_vertices)
+        )
+        for columna in range(num_aristas)
+    )
+    reconstruye = reconstruido == tuple(hodge.flujo_gradiente)
+    resistencia_nodal = [
+        [
+            pseudo[i][i] + pseudo[j][j] - 2 * pseudo[i][j]
+            for j in range(num_vertices)
+        ]
+        for i in range(num_vertices)
+    ]
+    identidad_arista = all(
+        resistencia_nodal[primero][segundo]
+        == proyector.resistencias_efectivas[columna]
+        for columna, (primero, segundo) in enumerate(aristas_orden)
+    )
+    triangular = True
+    for componente in componentes:
+        miembros = tuple(componente)
+        for i in miembros:
+            for j in miembros:
+                for l in miembros:
+                    if len({i, j, l}) < 3:
+                        continue
+                    if resistencia_nodal[i][j] > (
+                        resistencia_nodal[i][l] + resistencia_nodal[l][j]
+                    ):
+                        triangular = False
+    kirchhoff: List[Fraction] = []
+    esperado: List[Fraction] = []
+    for componente in componentes:
+        miembros = tuple(componente)
+        suma = sum(
+            (
+                resistencia_nodal[miembros[i]][miembros[j]]
+                for i in range(len(miembros))
+                for j in range(i + 1, len(miembros))
+            ),
+            Fraction(0),
+        )
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in miembros), Fraction(0)
+        )
+        kirchhoff.append(suma)
+        esperado.append(Fraction(len(miembros)) * traza)
+    indice = sum(kirchhoff, Fraction(0))
+    cierra = tuple(kirchhoff) == tuple(esperado)
+    if not (
+        pseudoinversa_valida
+        and simetria
+        and filas_nulas
+        and reconstruye
+        and identidad_arista
+        and triangular
+        and cierra
+    ):
+        raise ContratoViolado(
+            "el laplaciano nodal no cierra",
+            pseudoinversa=pseudoinversa_valida,
+            simetria=simetria,
+            filas_nulas=filas_nulas,
+            reconstruye=reconstruye,
+            identidad_arista=identidad_arista,
+            triangular=triangular,
+            kirchhoff=cierra,
+        )
+    return LaplacianoFosterGlobal(
+        laplaciano_nodos=tuple(tuple(fila) for fila in laplaciano),
+        pseudoinversa_laplaciana=tuple(tuple(fila) for fila in pseudo),
+        divergencia_nodal=divergencia,
+        potencial_armonico=potencial,
+        flujo_gradiente_reconstruido=reconstruido,
+        matriz_resistencia_nodal=tuple(
+            tuple(fila) for fila in resistencia_nodal
+        ),
+        kirchhoff_por_componente=tuple(kirchhoff),
+        kirchhoff_esperado_por_componente=tuple(esperado),
+        indice_kirchhoff=indice,
+        pseudoinversa_valida=pseudoinversa_valida,
+        simetria_pseudoinversa=simetria,
+        filas_nulas_pseudoinversa=filas_nulas,
+        potencial_reconstruye_gradiente=reconstruye,
+        desigualdad_triangular=triangular,
+        identidad_arista=identidad_arista,
+        indice_kirchhoff_cerrado=cierra,
+    )
+
+
+def _conteo_de_arboles_conexo(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> int:
+    """Numero de arboles de expansion de un grafo, `0` si desconecta (25b).
+
+    A diferencia del conteo de bosques generadores, que vale `1` por vertice
+    aislado, aqui se cuenta un unico arbol que cubra **todos** los vertices:
+    si el grafo tiene mas de una componente el resultado es `0`. Las aristas
+    paralelas se conservan (cada una multiplica el laplaciano), los lazos se
+    ignoran.
+    """
+
+    if k < 1:
+        raise ContratoViolado("el grafo no tiene vertices", valor=k)
+    aristas_validas: List[Tuple[int, int]] = []
+    adyacencia: List[set] = [set() for _ in range(k)]
+    for primero, segundo in aristas:
+        if primero == segundo:
+            continue
+        if not (0 <= primero < k) or not (0 <= segundo < k):
+            raise ContratoViolado(
+                "la arista del grafo sale del grafo", valor=(primero, segundo)
+            )
+        arista = (
+            (primero, segundo) if primero < segundo else (segundo, primero)
+        )
+        aristas_validas.append(arista)
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    vistos: set = set()
+    componentes: List[List[int]] = []
+    for inicio in range(k):
+        if inicio in vistos:
+            continue
+        pila = [inicio]
+        vistos.add(inicio)
+        miembros: List[int] = []
+        while pila:
+            nodo = pila.pop()
+            miembros.append(nodo)
+            for vecino in adyacencia[nodo]:
+                if vecino not in vistos:
+                    vistos.add(vecino)
+                    pila.append(vecino)
+        componentes.append(miembros)
+    if len(componentes) > 1:
+        return 0
+    if k == 1:
+        return 1
+    indice = {vertice: posicion for posicion, vertice in enumerate(range(k))}
+    laplaciano = [[0] * k for _ in range(k)]
+    for primero, segundo in aristas_validas:
+        fila = indice[primero]
+        columna = indice[segundo]
+        laplaciano[fila][fila] += 1
+        laplaciano[columna][columna] += 1
+        laplaciano[fila][columna] -= 1
+        laplaciano[columna][fila] -= 1
+    menor = [fila[:-1] for fila in laplaciano[:-1]]
+    return _determinante_entero(menor)
+
+
+def _contraer_arista(
+    aristas: Sequence[Tuple[int, int]], arista: Tuple[int, int], k: int
+) -> Tuple[Tuple[Tuple[int, int], ...], int]:
+    """Contrae una arista y devuelve el multigrafo reetiquetado (25b)."""
+
+    primero, segundo = arista
+    if primero == segundo:
+        raise ContratoViolado("no se contrae un lazo", valor=arista)
+    if not (0 <= primero < k) or not (0 <= segundo < k):
+        raise ContratoViolado("la arista a contraer sale del grafo", valor=arista)
+    raiz = min(primero, segundo)
+    absorbido = max(primero, segundo)
+
+    def destino(vertice: int) -> int:
+        return raiz if vertice == absorbido else vertice
+
+    contraidas: List[Tuple[int, int]] = []
+    for actual in aristas:
+        if (
+            (min(actual), max(actual))
+            == (min(arista), max(arista))
+        ):
+            continue
+        izquierda = destino(actual[0])
+        derecha = destino(actual[1])
+        if izquierda == derecha:
+            continue
+        contraidas.append(
+            (izquierda, derecha)
+            if izquierda < derecha
+            else (derecha, izquierda)
+        )
+    remapeo: Dict[int, int] = {}
+    siguiente = 0
+    for vertice in range(k):
+        if vertice == absorbido:
+            continue
+        remapeo[vertice] = siguiente
+        siguiente += 1
+    return (
+        tuple(
+            (remapeo[izquierda], remapeo[derecha])
+            for izquierda, derecha in contraidas
+        ),
+        k - 1,
+    )
+
+
+def _cirugia_kirchhoff(
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    componentes: Sequence[Sequence[int]],
+    tau: int,
+    proyector: ProyectorHodgeFoster,
+) -> CirugiaKirchhoff:
+    """Borrado-contraccion de aristas con conteo exacto de arboles (25b).
+
+    Para cada arista `e` de la componente `C_e`, con `F_e` el producto de los
+    arboles de las demas componentes, publica `tau(borrada) = F_e
+    tau(C_e \\ e)`, `tau(contraida) = F_e tau(C_e / e)` y `tau(total) = F_e
+    tau(C_e)`. La identidad de borrado-contraccion y la ley de resistencia
+    exacta `tau(contraida) = tau(total) R_eff(e)` se comprueban en enteros.
+    Un puente tiene `tau(borrada) = 0`.
+    """
+
+    aristas_orden = tuple(sorted(set(aristas)))
+    if num_vertices < 1:
+        raise ContratoViolado("el nervio no tiene vertices", valor=num_vertices)
+    local_de: List[Tuple[int, ...]] = []
+    arboles_componente: List[int] = []
+    for componente in componentes:
+        miembros = tuple(componente)
+        conjunto = set(miembros)
+        posicion = {vertice: indice for indice, vertice in enumerate(miembros)}
+        locales = tuple(
+            sorted(
+                (posicion[primero], posicion[segundo])
+                for primero, segundo in aristas_orden
+                if primero in conjunto and segundo in conjunto
+            )
+        )
+        local_de.append(locales)
+        arboles_componente.append(
+            _conteo_de_arboles_conexo(locales, len(miembros))
+        )
+    producto_total = 1
+    for arboles in arboles_componente:
+        producto_total *= arboles
+    if producto_total != tau:
+        raise ContratoViolado(
+            "el conteo de arboles no coincide con el determinante del Gram",
+            contado=producto_total,
+            gram=tau,
+        )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    tau_borrada: List[int] = []
+    tau_contraida: List[int] = []
+    puentes: List[bool] = []
+    for arista in aristas_orden:
+        indice_componente = componente_de[arista[0]]
+        locales = local_de[indice_componente]
+        tamano = len(componentes[indice_componente])
+        posicion = {
+            vertice: indice
+            for indice, vertice in enumerate(componentes[indice_componente])
+        }
+        local = (
+            posicion[arista[0]],
+            posicion[arista[1]],
+        )
+        resto = tuple(
+            actual for actual in locales if actual != local
+        )
+        borrada = _conteo_de_arboles_conexo(resto, tamano)
+        contraido, tamano_contraido = _contraer_arista(locales, local, tamano)
+        contraida = _conteo_de_arboles_conexo(contraido, tamano_contraido)
+        factor = 1
+        for indice, arboles in enumerate(arboles_componente):
+            if indice == indice_componente:
+                continue
+            factor *= arboles
+        tau_borrada.append(factor * borrada)
+        tau_contraida.append(factor * contraida)
+        puentes.append(borrada == 0)
+    total_borrada_mas_contraida = all(
+        tau_borrada[indice] + tau_contraida[indice] == producto_total
+        for indice in range(len(aristas_orden))
+    )
+    ley_resistencia = True
+    for indice in range(len(aristas_orden)):
+        esperado = Fraction(producto_total) * proyector.resistencias_efectivas[
+            indice
+        ]
+        if esperado.denominator != 1 or int(esperado) != tau_contraida[indice]:
+            ley_resistencia = False
+    if not (total_borrada_mas_contraida and ley_resistencia):
+        raise ContratoViolado(
+            "la cirugia de Kirchhoff no cierra",
+            borrada_mas_contraida=total_borrada_mas_contraida,
+            ley_resistencia=ley_resistencia,
+        )
+    return CirugiaKirchhoff(
+        aristas=aristas_orden,
+        bosques_totales=producto_total,
+        bosques_por_componente=tuple(arboles_componente),
+        tau_borrada=tuple(tau_borrada),
+        tau_contraida=tuple(tau_contraida),
+        es_puente=tuple(puentes),
+        resistencias_efectivas=tuple(proyector.resistencias_efectivas),
+        cirugia_cierra=total_borrada_mas_contraida,
+        identidad_resistencia=ley_resistencia,
+    )
+
+
+def _dualidad_matrix_tree(
+    incidencia_nodos: Sequence[Sequence[int]],
+    incidencia_ciclos: Sequence[Sequence[int]],
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    componentes: Sequence[Sequence[int]],
+) -> DualidadMatrixTree:
+    """Cofactores uniformes del laplaciano nodal frente a `det(G~)` (25c).
+
+    En cada componente conexa `C_r` se calculan **todos** los cofactores
+    principales del laplaciano nodal `L_{C_r}` (borrando la fila y la columna
+    del mismo vertice) y se comprueba en enteros que valen `tau(C_r)`. Se
+    calcula ademas `det(G~_{C_r})` con la incidencia orientada de ciclos
+    restringida a las aristas de la componente y se certifica la igualdad.
+    """
+
+    aristas_orden = tuple(sorted(set(aristas)))
+    num_aristas = len(aristas_orden)
+    cofactores: List[Tuple[int, ...]] = []
+    determinantes: List[int] = []
+    uniformes = True
+    equivalencia = True
+    for componente in componentes:
+        miembros = tuple(componente)
+        m = len(miembros)
+        laplaciano = [
+            [
+                sum(
+                    incidencia_nodos[miembros[i]][columna]
+                    * incidencia_nodos[miembros[j]][columna]
+                    for columna in range(num_aristas)
+                )
+                for j in range(m)
+            ]
+            for i in range(m)
+        ]
+        valores: List[int] = []
+        for removido in range(m):
+            menor = [
+                [laplaciano[i][j] for j in range(m) if j != removido]
+                for i in range(m)
+                if i != removido
+            ]
+            valores.append(_determinante_entero(menor))
+        conjunto = set(miembros)
+        columnas = [
+            columna
+            for columna, (primero, segundo) in enumerate(aristas_orden)
+            if primero in conjunto and segundo in conjunto
+        ]
+        filas_ciclo = [
+            fila
+            for fila in incidencia_ciclos
+            if any(fila[columna] != 0 for columna in columnas)
+        ]
+        gram = [
+            [
+                sum(filas_ciclo[i][columna] * filas_ciclo[j][columna]
+                    for columna in columnas)
+                for j in range(len(filas_ciclo))
+            ]
+            for i in range(len(filas_ciclo))
+        ]
+        determinante = _determinante_entero(gram)
+        if len(set(valores)) != 1:
+            uniformes = False
+        if valores and (valores[0] != determinante):
+            equivalencia = False
+        cofactores.append(tuple(valores))
+        determinantes.append(determinante)
+    if not (uniformes and equivalencia):
+        raise ContratoViolado(
+            "la dualidad nodal-ciclica no cierra",
+            uniformes=uniformes,
+            equivalencia=equivalencia,
+        )
+    return DualidadMatrixTree(
+        componentes=tuple(len(componente) for componente in componentes),
+        cofactores=tuple(cofactores),
+        determinantes_gram=tuple(determinantes),
+        cofactores_uniformes=uniformes,
+        equivalencia_nodal_ciclica=equivalencia,
+    )
+
+
 def _determinante_entero(matriz: Sequence[Sequence[int]]) -> int:
     """Determinante exacto por eliminacion de Gauss sobre `Fraction`."""
 
@@ -9930,6 +10673,9 @@ def _descomposicion_mobius_de_corte(
     con_helmholtz: bool = False,
     con_proyector: bool = False,
     con_potencias: bool = False,
+    con_laplaciano: bool = False,
+    con_cirugia: bool = False,
+    con_dualidad: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -10031,6 +10777,9 @@ def _descomposicion_mobius_de_corte(
     hodge_helmholtz = None
     proyector_hodge_foster = None
     cotas_potencia_gram = None
+    laplaciano_foster = None
+    cirugia_kirchhoff = None
+    dualidad_matrix_tree = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -10093,6 +10842,39 @@ def _descomposicion_mobius_de_corte(
                             cotas_espectrales.lambda_min_cota,
                             cotas_espectrales.lambda_max_cota,
                         )
+                if (
+                    con_laplaciano
+                    and con_potencias
+                    and hodge_helmholtz is not None
+                    and proyector_hodge_foster is not None
+                ):
+                    componentes_nervio = _componentes_del_nervio(
+                        aristas_nervio, k
+                    )
+                    laplaciano_foster = _laplaciano_foster_global(
+                        incidencia_nodos,
+                        aristas_nervio,
+                        k,
+                        componentes_nervio,
+                        hodge_helmholtz,
+                        proyector_hodge_foster,
+                    )
+                    if con_cirugia:
+                        cirugia_kirchhoff = _cirugia_kirchhoff(
+                            aristas_nervio,
+                            k,
+                            componentes_nervio,
+                            gram_orientado.bosques_generadores,
+                            proyector_hodge_foster,
+                        )
+                        if con_dualidad:
+                            dualidad_matrix_tree = _dualidad_matrix_tree(
+                                incidencia_nodos,
+                                incidencia_orientada,
+                                aristas_nervio,
+                                k,
+                                componentes_nervio,
+                            )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -10139,6 +10921,9 @@ def _descomposicion_mobius_de_corte(
         hodge_helmholtz=hodge_helmholtz,
         proyector_hodge_foster=proyector_hodge_foster,
         cotas_potencia_gram=cotas_potencia_gram,
+        laplaciano_foster_global=laplaciano_foster,
+        cirugia_kirchhoff=cirugia_kirchhoff,
+        dualidad_matrix_tree=dualidad_matrix_tree,
     )
 
 
@@ -11171,6 +11956,9 @@ def _descomposicion_mobius_dict(
     hodge_helmholtz: bool = False,
     proyector_hodge_foster: bool = False,
     cotas_potencia_gram: bool = False,
+    laplaciano_foster_global: bool = False,
+    cirugia_kirchhoff: bool = False,
+    dualidad_matrix_tree: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -11372,6 +12160,92 @@ def _descomposicion_mobius_dict(
         ]
         cuerpo["signo_bajo_positivo"] = potencias.signo_bajo_positivo
         cuerpo["signo_alto_positivo"] = potencias.signo_alto_positivo
+    laplaciano = descomposicion.laplaciano_foster_global
+    if laplaciano_foster_global and laplaciano is not None:
+        cuerpo["laplaciano_nodos"] = [
+            list(fila) for fila in laplaciano.laplaciano_nodos
+        ]
+        cuerpo["pseudoinversa_laplaciana"] = [
+            [
+                [valor.numerator, valor.denominator] for valor in fila
+            ]
+            for fila in laplaciano.pseudoinversa_laplaciana
+        ]
+        cuerpo["divergencia_nodal"] = list(laplaciano.divergencia_nodal)
+        cuerpo["potencial_armonico"] = [
+            [valor.numerator, valor.denominator]
+            for valor in laplaciano.potencial_armonico
+        ]
+        cuerpo["flujo_gradiente_reconstruido"] = [
+            [valor.numerator, valor.denominator]
+            for valor in laplaciano.flujo_gradiente_reconstruido
+        ]
+        cuerpo["matriz_resistencia_nodal"] = [
+            [
+                [valor.numerator, valor.denominator] for valor in fila
+            ]
+            for fila in laplaciano.matriz_resistencia_nodal
+        ]
+        cuerpo["kirchhoff_por_componente"] = [
+            [valor.numerator, valor.denominator]
+            for valor in laplaciano.kirchhoff_por_componente
+        ]
+        cuerpo["kirchhoff_esperado_por_componente"] = [
+            [valor.numerator, valor.denominator]
+            for valor in laplaciano.kirchhoff_esperado_por_componente
+        ]
+        cuerpo["indice_kirchhoff"] = [
+            laplaciano.indice_kirchhoff.numerator,
+            laplaciano.indice_kirchhoff.denominator,
+        ]
+        cuerpo["pseudoinversa_valida"] = laplaciano.pseudoinversa_valida
+        cuerpo["simetria_pseudoinversa"] = (
+            laplaciano.simetria_pseudoinversa
+        )
+        cuerpo["filas_nulas_pseudoinversa"] = (
+            laplaciano.filas_nulas_pseudoinversa
+        )
+        cuerpo["potencial_reconstruye_gradiente"] = (
+            laplaciano.potencial_reconstruye_gradiente
+        )
+        cuerpo["desigualdad_triangular"] = (
+            laplaciano.desigualdad_triangular
+        )
+        cuerpo["identidad_arista"] = laplaciano.identidad_arista
+        cuerpo["indice_kirchhoff_cerrado"] = (
+            laplaciano.indice_kirchhoff_cerrado
+        )
+    cirugia = descomposicion.cirugia_kirchhoff
+    if cirugia_kirchhoff and cirugia is not None:
+        cuerpo["aristas_cirugia"] = [
+            list(arista) for arista in cirugia.aristas
+        ]
+        cuerpo["bosques_totales"] = cirugia.bosques_totales
+        cuerpo["bosques_por_componente"] = list(
+            cirugia.bosques_por_componente
+        )
+        cuerpo["tau_borrada"] = list(cirugia.tau_borrada)
+        cuerpo["tau_contraida"] = list(cirugia.tau_contraida)
+        cuerpo["es_puente"] = list(cirugia.es_puente)
+        cuerpo["resistencias_efectivas_cirugia"] = [
+            [valor.numerator, valor.denominator]
+            for valor in cirugia.resistencias_efectivas
+        ]
+        cuerpo["cirugia_cierra"] = cirugia.cirugia_cierra
+        cuerpo["identidad_resistencia"] = cirugia.identidad_resistencia
+    dualidad = descomposicion.dualidad_matrix_tree
+    if dualidad_matrix_tree and dualidad is not None:
+        cuerpo["componentes_dualidad"] = list(dualidad.componentes)
+        cuerpo["cofactores_nodales"] = [
+            list(valores) for valores in dualidad.cofactores
+        ]
+        cuerpo["determinantes_gram_dualidad"] = list(
+            dualidad.determinantes_gram
+        )
+        cuerpo["cofactores_uniformes"] = dualidad.cofactores_uniformes
+        cuerpo["equivalencia_nodal_ciclica"] = (
+            dualidad.equivalencia_nodal_ciclica
+        )
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -12313,6 +13187,9 @@ def _analisis_cortes(
                         con_helmholtz=flujo_tipado.hodge_helmholtz,
                         con_proyector=flujo_tipado.proyector_hodge_foster,
                         con_potencias=flujo_tipado.cotas_potencia_gram,
+                        con_laplaciano=flujo_tipado.laplaciano_foster_global,
+                        con_cirugia=flujo_tipado.cirugia_kirchhoff,
+                        con_dualidad=flujo_tipado.dualidad_matrix_tree,
                     )
                     if descomposicion is not None:
                         descomposiciones.append(descomposicion)
@@ -13892,6 +14769,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["proyector_hodge_foster"] = True
             if self.flujo_tipado.cotas_potencia_gram:
                 cuerpo["flujo_tipado"]["cotas_potencia_gram"] = True
+            if self.flujo_tipado.laplaciano_foster_global:
+                cuerpo["flujo_tipado"]["laplaciano_foster_global"] = True
+            if self.flujo_tipado.cirugia_kirchhoff:
+                cuerpo["flujo_tipado"]["cirugia_kirchhoff"] = True
+            if self.flujo_tipado.dualidad_matrix_tree:
+                cuerpo["flujo_tipado"]["dualidad_matrix_tree"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -14114,6 +14997,15 @@ class ReciboRed:
                         ),
                         cotas_potencia_gram=(
                             self.flujo_tipado.cotas_potencia_gram
+                        ),
+                        laplaciano_foster_global=(
+                            self.flujo_tipado.laplaciano_foster_global
+                        ),
+                        cirugia_kirchhoff=(
+                            self.flujo_tipado.cirugia_kirchhoff
+                        ),
+                        dualidad_matrix_tree=(
+                            self.flujo_tipado.dualidad_matrix_tree
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -14612,6 +15504,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "las cotas de potencia del caudal no son un booleano"
             )
+        crudo_laplaciano_foster_global = crudo_tipado.get(
+            "laplaciano_foster_global", False
+        )
+        if not isinstance(crudo_laplaciano_foster_global, bool):
+            raise ContratoViolado(
+                "el laplaciano global del caudal no es un booleano"
+            )
+        crudo_cirugia_kirchhoff = crudo_tipado.get(
+            "cirugia_kirchhoff", False
+        )
+        if not isinstance(crudo_cirugia_kirchhoff, bool):
+            raise ContratoViolado(
+                "la cirugia de Kirchhoff del caudal no es un booleano"
+            )
+        crudo_dualidad_matrix_tree = crudo_tipado.get(
+            "dualidad_matrix_tree", False
+        )
+        if not isinstance(crudo_dualidad_matrix_tree, bool):
+            raise ContratoViolado(
+                "la dualidad nodal-ciclica del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -14698,6 +15611,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_hodge_helmholtz,
             crudo_proyector_hodge_foster,
             crudo_cotas_potencia_gram,
+            crudo_laplaciano_foster_global,
+            crudo_cirugia_kirchhoff,
+            crudo_dualidad_matrix_tree,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

@@ -1772,6 +1772,53 @@ resistencias, el gauge y las cotas cuadráticas, y refuta cada campo movido a
 mano, una bandera sin su dependencia o un booleano falso (P-241d, P-241e,
 P-241g, P-241h, P-241i).
 
+### Laplaciano nodal, cirugía de Kirchhoff y dualidad nodal–cíclica
+
+El anillo 25 cierra la dualidad entre el laplaciano nodal `L = D D^T` y el
+Gram orientado de ciclos `G̃ = B̃_C B̃_C^T`. Tres banderas opt-in siguen la
+cascada del 24: `laplaciano_foster_global` (exige `cotas_potencia_gram`),
+`cirugia_kirchhoff` (exige `laplaciano_foster_global`) y
+`dualidad_matrix_tree` (exige `cirugia_kirchhoff`).
+
+**25a — laplaciano nodal y pseudoinversa exacta.** Con
+`laplaciano_foster_global = True` se publica `L = D D^T ∈ Z^{|V|×|V|}` y su
+pseudoinversa de Moore–Penrose `L^+ ∈ Q^{|V|×|V|}`, calculada por componente
+con `L_C^+ = (L_C + J_m/m)^{-1} − J_m/m` (el vértice aislado aporta el bloque
+`0`). Se certifican `L L^+ L = L`, `L^+ L L^+ = L^+`, la simetría y las filas
+nulas. El potencial armónico `φ = L^+(D f)` reconstruye exactamente la parte
+gradiente del anillo 24: `D^T φ = f_grad`. La matriz de resistencia nodal
+`R_nodal(u,v) = (e_u − e_v)^T L^+ (e_u − e_v)` cumple la desigualdad triangular
+sobre cada componente, coincide con `R_eff(e)` en cada arista y su índice de
+Kirchhoff cierra `Kf(C_r) = Σ_{u<v} R_nodal(u,v) = |C_r| tr(L^+_{C_r})`. Para
+K4, `L^+` tiene `3/16` en la diagonal y `−1/16` fuera, `φ = (−3/4,−1/4,1/4,3/4)`
+y `Kf = 3`; para el triángulo, `Kf = 2`; para una sola arista, `Kf = 1`
+(P-251a, P-251b, P-251c).
+
+**25b — cirugía de borrado–contracción.** Con `cirugia_kirchhoff = True` se
+publican, por arista `e` de la componente `C_e`, los conteos exactos
+`τ(Γ\e)` (borrar la arista conservando vértices; `0` si es puente) y
+`τ(Γ/e)` (contraer sus extremos, preservando aristas paralelas y descartando
+lazos), con el factor `F_e` de las demás componentes. Se certifica
+`τ(Γ\e) + τ(Γ/e) = τ(Γ)`, la ley de resistencia `τ(Γ/e) = τ(Γ)·R_eff(e)` y la
+marca `es_puente`. En K4 las seis aristas dan `16 = 8 + 8`; en K3, `3 = 1 + 2`;
+en un puente, `1 = 0 + 1` (P-251d).
+
+**25c — dualidad nodal–cíclica.** Con `dualidad_matrix_tree = True` se
+comprueba en enteros puros que **todo** cofactor del laplaciano nodal
+`L_{C_r} = D_{C_r}D_{C_r}^T` vale `τ(C_r)` y que ese valor coincide con
+`det(G̃_{C_r})`, el determinante del Gram orientado restringido a las aristas de
+la componente. Se publican `cofactores_uniformes = True` y
+`equivalencia_nodal_ciclica = True`. En K4 los cuatro cofactores valen
+`16 = det(G̃)`; en K3, `3 = det(G̃)` (P-251e).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 25 y el cuerpo serializado
+y el digest de los anillos 5 a 24 son idénticos byte a byte (P-251j). El
+verificador autónomo recompone la pseudoinversa, el potencial, las
+resistencias, la cirugía y los cofactores, y refuta cada campo movido a mano,
+una bandera sin su dependencia o un booleano falso (P-251f, P-251g, P-251h,
+P-251i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2148,3 +2195,13 @@ P-241g, P-241h, P-241i).
 | cada campo del anillo 24 refuta su mutación | P-241h |
 | el verificador autónomo recomputa Helmholtz, Foster y gauge | P-241i |
 | sin banderas el anillo 23 no cambia | P-241j |
+| la pseudoinversa de K4 vale `3/16` y `−1/16` y cumple Penrose | P-251a |
+| el potencial armónico reconstruye el gradiente del anillo 24 | P-251b |
+| la resistencia nodal coincide con `R_eff` y `Kf = 3` | P-251c |
+| la cirugía cierra `16 = 8 + 8`, `3 = 1 + 2` y `1 = 0 + 1` | P-251d |
+| todo cofactor nodal es uniforme e igual a `det(G̃)` | P-251e |
+| las banderas del anillo 25 publican solo su lectura en cascada | P-251f |
+| las banderas del anillo 25 exigen su lectura previa | P-251g |
+| cada campo del anillo 25 refuta su mutación | P-251h |
+| el verificador autónomo recomputa laplaciano, cirugía y dualidad | P-251i |
+| sin banderas el anillo 24 no cambia | P-251j |
