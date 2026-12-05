@@ -75,3 +75,11 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=39c19513478a052919ca227bc503ef2ecc1518c3
 ruta=examples/predicado-censo.json
+#
+# 2026-12-05, noveno acto: el anillo 30 anade la sensibilidad Rayleigh N-1, la
+# centralidad de informacion de Stephenson-Zelen y la particion de autonomia
+# dual con el flujo de Gauss; la pagina del censo cambia de digest
+# (bf94719d… -> db67f27e…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=e884cf0fe8128a888798874f0c66f96b274de3dc
+ruta=examples/predicado-censo.json
