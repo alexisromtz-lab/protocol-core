@@ -2019,6 +2019,9 @@ class PerturbacionCapacidadBalance:
     #: acumulada, identidad telescopica y excedentes). Exige la geometria y,
     #: por tanto, el detalle de celdas; apagado por defecto.
     energia_malla: bool = False
+    #: Anillo 21b: publica el regimen global de curvatura y los saltos de la
+    #: frontera de Pareto. Exige la energia de malla; apagado por defecto.
+    regimen_malla: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.detalle_celdas, bool):
@@ -2036,6 +2039,11 @@ class PerturbacionCapacidadBalance:
                 "la activacion de la energia de malla no es un booleano",
                 valor=self.energia_malla,
             )
+        if not isinstance(self.regimen_malla, bool):
+            raise ContratoViolado(
+                "la activacion del regimen de malla no es un booleano",
+                valor=self.regimen_malla,
+            )
         if self.geometria_malla and not self.detalle_celdas:
             raise ContratoViolado(
                 "la geometria de malla exige el detalle de celdas"
@@ -2043,6 +2051,10 @@ class PerturbacionCapacidadBalance:
         if self.energia_malla and not self.geometria_malla:
             raise ContratoViolado(
                 "la energia de malla exige la geometria de malla"
+            )
+        if self.regimen_malla and not self.energia_malla:
+            raise ContratoViolado(
+                "el regimen de malla exige la energia de malla"
             )
         for nombre, valor in (("vertice", self.vertice), ("borde", self.borde)):
             if not isinstance(valor, str) or not valor.strip():
@@ -2144,6 +2156,13 @@ class FlujoTipado:
     #: distancia. Apagado por defecto: sin el, el certificado conserva el
     #: metodo de los anillos 16 a 19.
     rango_cg_minimal: bool = False
+    #: Anillo 21a: descompone exactamente la brecha `d_Z - d_Q` en la parte
+    #: racional y los saltos de rango 1, rango 2 y residuo superior. Exige
+    #: `rango_cg_minimal`; apagado por defecto.
+    descomposicion_brecha_cg: bool = False
+    #: Anillo 21c: publica la matriz de Gram de los ciclos fundamentales y su
+    #: rango sobre `F_2`. Exige `descomposicion_mobius`; apagado por defecto.
+    gram_ciclos: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2316,6 +2335,24 @@ class FlujoTipado:
             raise ContratoViolado(
                 "la activacion del rango CG minimal no es un booleano",
                 valor=self.rango_cg_minimal,
+            )
+        if not isinstance(self.descomposicion_brecha_cg, bool):
+            raise ContratoViolado(
+                "la descomposicion de brecha CG no es un booleano",
+                valor=self.descomposicion_brecha_cg,
+            )
+        if self.descomposicion_brecha_cg and not self.rango_cg_minimal:
+            raise ContratoViolado(
+                "la descomposicion de brecha CG exige el rango CG minimal"
+            )
+        if not isinstance(self.gram_ciclos, bool):
+            raise ContratoViolado(
+                "la activacion del gram de ciclos no es un booleano",
+                valor=self.gram_ciclos,
+            )
+        if self.gram_ciclos and not self.descomposicion_mobius:
+            raise ContratoViolado(
+                "el gram de ciclos exige la descomposicion de Mobius"
             )
         claves_empaque = [
             (empaque.etiqueta, empaque.sku, empaque.unidad) for empaque in empaques
@@ -2926,6 +2963,17 @@ class CertificadoMinimalidad:
     cota_rango_2: int = 0
     #: Anillo 20a: el rango minimal supera estrictamente toda cota inferior.
     irreducible_a_rango_inferior: bool = False
+    #: Anillo 21a: brecha racional exacta `ceil(d_Q) - d_Q`, en `[0, 1)`.
+    delta_rango_0: Fraction = Fraction(0)
+    #: Anillo 21a: salto entero que anade el rango 1 sobre el rango 0.
+    delta_rango_1: int = 0
+    #: Anillo 21a: salto entero que anade el rango 2 sobre el rango 1.
+    delta_rango_2: int = 0
+    #: Anillo 21a: residuo `d_Z - max(c_0, c_1, c_2)` que ningun rango <= 2
+    #: explica; cero cuando el certificado cierra.
+    delta_residual_superior: int = 0
+    #: Anillo 21a: numero de filas que agrega la cota que firma el rango.
+    filas_activas_cg: int = 0
 
 
 @dataclass(frozen=True)
@@ -3122,6 +3170,9 @@ class EstabilidadCapacidadBalance:
     #: Anillo 20b: energia discreta de la malla (curvatura acumulada y
     #: identidad telescopica) cuando se pide.
     energia: Optional["EnergiaMalla"] = None
+    #: Anillo 21b: regimen global de curvatura y saltos de la frontera de
+    #: Pareto cuando se pide.
+    regimen: Optional["RegimenMalla"] = None
 
 
 @dataclass(frozen=True)
@@ -3192,6 +3243,38 @@ class EnergiaMalla:
 
 
 @dataclass(frozen=True)
+class RegimenMalla:
+    """Regimen global de curvatura de una malla exacta (anillo 21b).
+
+    La energia del 20b separa la curvatura positiva de la negativa. El 21b
+    lee esa separacion como un **regimen** de la superficie de costo entero
+    `C(t, s)`:
+
+    - `aditivo_separable` si `kappa(t, s) = 0` en todo bloque completo: el
+      costo se escribe como suma de una funcion de capacidad y otra de
+      balance;
+    - `supermodular_global` si toda curvatura no nula es positiva: apretar
+      capacidad y mover balance a la vez nunca abarata el corte;
+    - `submodular_global` si toda curvatura no nula es negativa: los dos
+      ejes se sustituyen entre si;
+    - `mixto` cuando conviven choques positivos y negativos.
+
+    `flujo_superaditivo = sum_{kappa > 0} kappa >= 0` y
+    `flujo_subaditivo = sum_{kappa < 0} kappa <= 0`; su suma es la curvatura
+    acumulada del 20b. `saltos_frontera_pareto` mide, para cada celda de la
+    envolvente, el menor incremento entero de costo al pisar un vecino
+    inmediato `(t+1, s)` o `(t, s+1)` que ya cae fuera de la envolvente: el
+    precio minimo de romper la frontera hacia arriba. Un vecino fuera de la
+    envolvente cuyo costo baja no es un salto y no se publica.
+    """
+
+    regimen_curvatura: str
+    flujo_superaditivo: int
+    flujo_subaditivo: int
+    saltos_frontera_pareto: Tuple[Tuple[int, int, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -3235,6 +3318,15 @@ class DescomposicionMobius:
     ciclos_fundamentales: Tuple[Tuple[int, ...], ...] = ()
     #: Anillo 20c: mascaras con dividendo no nulo localizadas en algun ciclo.
     soporte_en_ciclos: Tuple[int, ...] = ()
+    #: Anillo 21c: matriz de Gram de los ciclos fundamentales,
+    #: `G = B_C B_C^T` con `B_C` la incidencia ciclo-arista en `{0,1}`.
+    matriz_gram_ciclos: Tuple[Tuple[int, ...], ...] = ()
+    #: Anillo 21c: rango de `B_C` sobre `F_2`; debe igualar `betti_1`.
+    rango_ciclos_f2: int = 0
+    #: Anillo 21c: ningun par de ciclos comparte una arista (`G` diagonal).
+    ciclos_disjuntos_en_aristas: bool = False
+    #: Anillo 21c: maximo solapamiento de aristas entre dos ciclos.
+    solapamiento_maximo_aristas: int = 0
 
 
 def _granularidad_de_conversiones(
@@ -5954,6 +6046,7 @@ def _rango_cg_minimal(
     limite_duales: int = LIMITE_DUALES,
     limite_fuerte: int = LIMITE_FUERTE,
     limite_rango2: int = LIMITE_RANGO2,
+    descomposicion_brecha_cg: bool = False,
 ) -> Optional[CertificadoMinimalidad]:
     """Certifica el menor rango CG que alcanza la distancia (anillo 20a).
 
@@ -6078,6 +6171,44 @@ def _rango_cg_minimal(
         "cota_rango_2": cota_rango_2,
         "irreducible_a_rango_inferior": rango > 0,
     }
+    if descomposicion_brecha_cg and racional is not None:
+        cota_0 = cota_rango_0
+        cota_1 = max(cota_0, mejor_rango_1)
+        cota_2 = max(cota_1, cota_rango_2)
+        delta_0 = Fraction(cota_0) - racional
+        delta_1 = cota_1 - cota_0
+        delta_2 = cota_2 - cota_1
+        delta_residual = objetivo - cota_2
+        if (
+            delta_0 + delta_1 + delta_2 + delta_residual
+            != Fraction(objetivo) - racional
+        ):  # pragma: no cover - la identidad es algebraica
+            raise ContratoViolado(
+                "la descomposicion de brecha CG no cierra",
+                distancia=objetivo,
+                racional=str(racional),
+            )
+        if rango == 0:
+            filas_activas = 0
+        elif rango == 1 and fuerte is not None and fuerte[0] == objetivo:
+            filas_activas = len(fuerte[1])
+        elif rango == 1 and dual is not None:
+            filas_activas = sum(
+                1 for multiplicador in dual[1] if multiplicador != 0
+            )
+        elif rango2 is not None:
+            filas_activas = sum(len(grupo) for grupo in rango2[1])
+        else:  # pragma: no cover - rango 2 siempre mide su testigo
+            filas_activas = 0
+        campos.update(
+            {
+                "delta_rango_0": delta_0,
+                "delta_rango_1": delta_1,
+                "delta_rango_2": delta_2,
+                "delta_residual_superior": delta_residual,
+                "filas_activas_cg": filas_activas,
+            }
+        )
     if rango == 0:
         campos.update(
             {
@@ -6184,6 +6315,7 @@ def _certificado_minimalidad(
     dualidad_fuerte_rango2: bool = False,
     limite_rango2: int = LIMITE_RANGO2,
     rango_cg_minimal: bool = False,
+    descomposicion_brecha_cg: bool = False,
 ) -> Optional[CertificadoMinimalidad]:
     """Certifica que ningun punto de la caja mejora la reparacion ponderada.
 
@@ -6242,6 +6374,7 @@ def _certificado_minimalidad(
             limite_duales=limite_duales,
             limite_fuerte=limite_fuerte,
             limite_rango2=limite_rango2,
+            descomposicion_brecha_cg=descomposicion_brecha_cg,
         )
         if minimal is not None:
             return minimal
@@ -7170,6 +7303,91 @@ def _energia_de_malla(
     )
 
 
+def _regimen_de_malla(
+    detalles: Sequence[DetalleCelda],
+    limite_balance: int,
+    limite_capacidad: int,
+    energia: EnergiaMalla,
+) -> RegimenMalla:
+    """Regimen global de curvatura y saltos de la frontera (anillo 21b).
+
+    Reutiliza la particion de la curvatura del 20b —`excedente_marginal` y
+    `deficit_marginal`— para clasificar la superficie entera como aditiva,
+    supermodular, submodular o mixta. Recorre ademas la envolvente de Pareto
+    y, en cada celda suya, mide el menor incremento entero no negativo al
+    pisar un vecino inmediato `(t+1, s)` o `(t, s+1)` que ya cae fuera de la
+    envolvente. Un vecino mas barato no es una ruptura y no se publica.
+    """
+
+    costos: Dict[Tuple[int, int], int] = {}
+    pares: Dict[Tuple[int, int], Tuple[int, Fraction]] = {}
+    for detalle in detalles:
+        if detalle.costo_entero is None:
+            continue
+        celda = (detalle.capacidad, detalle.balance)
+        costos[celda] = int(detalle.costo_entero)
+        if detalle.costo_racional is not None:
+            pares[celda] = (int(detalle.costo_entero), detalle.costo_racional)
+
+    excedente = energia.excedente_marginal
+    deficit = energia.deficit_marginal
+    if excedente + deficit != energia.curvatura_acumulada:
+        raise ContratoViolado(
+            "el regimen de malla no separa la curvatura acumulada",
+            excedente=excedente,
+            deficit=deficit,
+        )
+    if excedente == 0 and deficit == 0:
+        regimen = "aditivo_separable"
+    elif deficit == 0:
+        regimen = "supermodular_global"
+    elif excedente == 0:
+        regimen = "submodular_global"
+    else:
+        regimen = "mixto"
+
+    def domina(
+        primero: Tuple[int, Fraction], segundo: Tuple[int, Fraction]
+    ) -> bool:
+        return (
+            primero[0] <= segundo[0]
+            and primero[1] <= segundo[1]
+            and (primero[0] < segundo[0] or primero[1] < segundo[1])
+        )
+
+    pares_unicos = set(pares.values())
+    frontera_pares = {
+        par
+        for par in pares_unicos
+        if not any(otro != par and domina(otro, par) for otro in pares_unicos)
+    }
+    celdas_frontera = sorted(
+        celda for celda, par in pares.items() if par in frontera_pares
+    )
+    en_frontera = set(celdas_frontera)
+    saltos: List[Tuple[int, int, int]] = []
+    for celda in celdas_frontera:
+        capacidad, balance = celda
+        incrementos: List[int] = []
+        for vecino in (
+            (capacidad + 1, balance),
+            (capacidad, balance + 1),
+        ):
+            if vecino not in costos or vecino in en_frontera:
+                continue
+            incremento = costos[vecino] - costos[celda]
+            if incremento >= 0:
+                incrementos.append(incremento)
+        if incrementos:
+            saltos.append((capacidad, balance, min(incrementos)))
+    return RegimenMalla(
+        regimen_curvatura=regimen,
+        flujo_superaditivo=excedente,
+        flujo_subaditivo=deficit,
+        saltos_frontera_pareto=tuple(saltos),
+    )
+
+
 def _radio_capacidad_balance(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -7185,6 +7403,7 @@ def _radio_capacidad_balance(
     detalle_celdas: bool = False,
     geometria_malla: bool = False,
     energia_malla: bool = False,
+    regimen_malla: bool = False,
 ) -> Optional[Tuple[object, ...]]:
     """Malla exacta de una perturbacion capacidad-balance (anillo 17b).
 
@@ -7230,6 +7449,8 @@ def _radio_capacidad_balance(
     if _volumen_de_caja(lows, highs) > limite_puntos:
         return None
     if energia_malla and not geometria_malla:
+        return None
+    if regimen_malla and not energia_malla:
         return None
 
     def terminos_en(balance: int) -> List[int]:
@@ -7357,15 +7578,20 @@ def _radio_capacidad_balance(
             _geometria_de_malla(detalle, limite_balance, limite_capacidad),
         )
     if energia_malla:
-        resultado = resultado + (
-            _energia_de_malla(
-                detalle,
-                limite_balance,
-                limite_capacidad,
-                radio_capacidad_seguro if seguro else -1,
-                radio_balance_seguro if seguro else -1,
-            ),
+        energia = _energia_de_malla(
+            detalle,
+            limite_balance,
+            limite_capacidad,
+            radio_capacidad_seguro if seguro else -1,
+            radio_balance_seguro if seguro else -1,
         )
+        resultado = resultado + (energia,)
+        if regimen_malla:
+            resultado = resultado + (
+                _regimen_de_malla(
+                    detalle, limite_balance, limite_capacidad, energia
+                ),
+            )
     return resultado
 
 
@@ -7728,8 +7954,109 @@ def _bosque_y_ciclos_del_nervio(
     return tuple(bosque), tuple(ciclos)
 
 
+def _gram_de_ciclos(
+    ciclos: Sequence[Tuple[int, ...]],
+    aristas: Sequence[Tuple[int, int]],
+    betti_1: int,
+) -> Tuple[Tuple[Tuple[int, ...], ...], int, bool, int]:
+    """Matriz de Gram ciclo-arista y su rango sobre `F_2` (anillo 21c).
+
+    Con la incidencia `B_C[i, e] = 1` si la arista `e` pertenece al ciclo
+    fundamental `i` (camino del bosque mas arista de cierre), la matriz de
+    Gram no orientada es `G = B_C B_C^T`. Su diagonal cuenta las aristas de
+    cada ciclo y su entrada `i, j` cuenta las aristas compartidas. El rango
+    de `B_C` sobre `F_2` se calcula por eliminacion gaussiana y **debe**
+    igualar `betti_1`: los ciclos fundamentales son una base del espacio de
+    ciclos. `ciclos_disjuntos_en_aristas` es cierto si toda entrada fuera de
+    la diagonal es cero; `solapamiento_maximo_aristas` es el mayor solape con
+    la convencion `0` cuando hay a lo sumo un ciclo.
+    """
+
+    aristas_orden = tuple(sorted(set(aristas)))
+    posicion = {arista: indice for indice, arista in enumerate(aristas_orden)}
+    filas: List[List[int]] = []
+    for ciclo in ciclos:
+        if len(ciclo) < 3:
+            raise ContratoViolado(
+                "el ciclo fundamental no tiene tres vertices", valor=ciclo
+            )
+        fila = [0] * len(aristas_orden)
+        for izquierda, derecha in zip(ciclo, tuple(ciclo[1:]) + (ciclo[0],)):
+            arista = (
+                (izquierda, derecha)
+                if izquierda < derecha
+                else (derecha, izquierda)
+            )
+            if arista not in posicion:
+                raise ContratoViolado(
+                    "el ciclo fundamental usa una arista del nervio",
+                    valor=arista,
+                )
+            fila[posicion[arista]] = 1
+        filas.append(fila)
+    if len(filas) != betti_1:
+        raise ContratoViolado(
+            "los ciclos fundamentales no son una base",
+            ciclos=len(filas),
+            betti_1=betti_1,
+        )
+    gram = tuple(
+        tuple(
+            sum(filas[i][columna] * filas[j][columna] for columna in range(len(aristas_orden)))
+            for j in range(len(filas))
+        )
+        for i in range(len(filas))
+    )
+    for i, fila in enumerate(gram):
+        if fila[i] < 1:
+            raise ContratoViolado(
+                "un ciclo fundamental no tiene aristas", valor=i
+            )
+        for j in range(i + 1, len(gram)):
+            if fila[j] != gram[j][i]:
+                raise ContratoViolado(
+                    "la matriz de Gram de ciclos no es simetrica",
+                    valor=(i, j),
+                )
+    solapamiento = 0
+    if betti_1 > 1:
+        solapamiento = max(
+            gram[i][j] for i in range(betti_1) for j in range(betti_1) if i != j
+        )
+    disjuntos = all(
+        gram[i][j] == 0
+        for i in range(betti_1)
+        for j in range(betti_1)
+        if i != j
+    )
+    # Rango sobre F_2 por eliminacion gaussiana de las filas de B_C.
+    pivotes: Dict[int, int] = {}
+    rango = 0
+    for fila in filas:
+        patron = 0
+        for columna, valor in enumerate(fila):
+            if valor & 1:
+                patron |= 1 << columna
+        while patron:
+            posicion_pivote = patron.bit_length() - 1
+            if posicion_pivote in pivotes:
+                patron ^= pivotes[posicion_pivote]
+                continue
+            pivotes[posicion_pivote] = patron
+            rango += 1
+            break
+    if rango != betti_1:
+        raise ContratoViolado(
+            "la incidencia de ciclos pierde rango sobre F_2",
+            rango=rango,
+            betti_1=betti_1,
+        )
+    return gram, rango, disjuntos, solapamiento
+
+
 def _homologia_del_nervio(
-    aristas: Sequence[Tuple[int, int]], k: int, con_ciclos: bool = False
+    aristas: Sequence[Tuple[int, int]], k: int, con_ciclos: bool = False,
+    con_gram: bool = False,
 ) -> Tuple[object, ...]:
     """Primer numero de Betti del nervio de acoplamiento (anillo 19c).
 
@@ -7790,8 +8117,28 @@ def _homologia_del_nervio(
                     pila.append(vecino)
     betti_1 = len(unicas) - k + componentes
     es_bosque = betti_1 == 0
+    if con_gram:
+        con_ciclos = True
     if con_ciclos:
         bosque, ciclos = _bosque_y_ciclos_del_nervio(tuple(sorted(unicas)), k)
+        if con_gram:
+            gram, rango_f2, disjuntos, solapamiento = _gram_de_ciclos(
+                ciclos, tuple(sorted(unicas)), betti_1
+            )
+            return (
+                k,
+                tuple(sorted(unicas)),
+                componentes,
+                betti_1,
+                es_bosque,
+                es_bosque,
+                bosque,
+                ciclos,
+                gram,
+                rango_f2,
+                disjuntos,
+                solapamiento,
+            )
         return (
             k,
             tuple(sorted(unicas)),
@@ -7865,6 +8212,7 @@ def _descomposicion_mobius_de_corte(
     modulos: Sequence[Tuple[str, int]],
     acopladas: Sequence[Tuple[Tuple[str, int], Tuple[str, int]]],
     limite_puntos: int = 200000,
+    con_gram: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -7937,7 +8285,20 @@ def _descomposicion_mobius_de_corte(
         _anulamiento_esperado,
         bosque_generador,
         ciclos_fundamentales,
-    ) = _homologia_del_nervio(aristas, k, con_ciclos=True)
+        *gram,
+    ) = _homologia_del_nervio(aristas, k, con_ciclos=True, con_gram=con_gram)
+    if con_gram:
+        (
+            matriz_gram_ciclos,
+            rango_ciclos_f2,
+            ciclos_disjuntos_en_aristas,
+            solapamiento_maximo_aristas,
+        ) = gram
+    else:
+        matriz_gram_ciclos = ()
+        rango_ciclos_f2 = 0
+        ciclos_disjuntos_en_aristas = False
+        solapamiento_maximo_aristas = 0
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -7973,6 +8334,10 @@ def _descomposicion_mobius_de_corte(
         bosque_generador=bosque_generador,
         ciclos_fundamentales=ciclos_fundamentales,
         soporte_en_ciclos=soporte_en_ciclos,
+        matriz_gram_ciclos=matriz_gram_ciclos,
+        rango_ciclos_f2=rango_ciclos_f2,
+        ciclos_disjuntos_en_aristas=ciclos_disjuntos_en_aristas,
+        solapamiento_maximo_aristas=solapamiento_maximo_aristas,
     )
 
 
@@ -8751,6 +9116,7 @@ def _brecha_integralidad_dict(
 
 def _reparacion_entera_dict(
     reparacion: ReparacionEntera,
+    descomposicion_brecha_cg: bool = False,
 ) -> Dict[str, object]:
     """Serializa la reparacion L1 minima de un corte sin plan entero.
 
@@ -8859,6 +9225,22 @@ def _reparacion_entera_dict(
                         certificado.irreducible_a_rango_inferior
                     ),
                     "cota_dual": certificado.cota_dual,
+                    **(
+                        {
+                            "delta_rango_0": [
+                                certificado.delta_rango_0.numerator,
+                                certificado.delta_rango_0.denominator,
+                            ],
+                            "delta_rango_1": certificado.delta_rango_1,
+                            "delta_rango_2": certificado.delta_rango_2,
+                            "delta_residual_superior": (
+                                certificado.delta_residual_superior
+                            ),
+                            "filas_activas_cg": certificado.filas_activas_cg,
+                        }
+                        if descomposicion_brecha_cg
+                        else {}
+                    ),
                     **(
                         {"multiplicadores": list(certificado.multiplicadores)}
                         if certificado.multiplicadores
@@ -8978,6 +9360,7 @@ def _estabilidad_bidireccional_dict(
 
 def _descomposicion_mobius_dict(
     descomposicion: DescomposicionMobius,
+    gram_ciclos: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -9020,6 +9403,22 @@ def _descomposicion_mobius_dict(
             list(ciclo) for ciclo in descomposicion.ciclos_fundamentales
         ],
         "soporte_en_ciclos": list(descomposicion.soporte_en_ciclos),
+        **(
+            {
+                "matriz_gram_ciclos": [
+                    list(fila) for fila in descomposicion.matriz_gram_ciclos
+                ],
+                "rango_ciclos_f2": descomposicion.rango_ciclos_f2,
+                "ciclos_disjuntos_en_aristas": (
+                    descomposicion.ciclos_disjuntos_en_aristas
+                ),
+                "solapamiento_maximo_aristas": (
+                    descomposicion.solapamiento_maximo_aristas
+                ),
+            }
+            if gram_ciclos
+            else {}
+        ),
     }
 
 
@@ -9114,6 +9513,16 @@ def _estabilidad_capacidad_balance_dict(
                 list(celda) for celda in energia.celdas_envolvente_pareto
             ],
             "excedente_pareto_vs_caja": energia.excedente_pareto_vs_caja,
+        }
+    if estabilidad.regimen is not None:
+        regimen = estabilidad.regimen
+        cuerpo["regimen_malla"] = {
+            "regimen_curvatura": regimen.regimen_curvatura,
+            "flujo_superaditivo": regimen.flujo_superaditivo,
+            "flujo_subaditivo": regimen.flujo_subaditivo,
+            "saltos_frontera_pareto": [
+                list(salto) for salto in regimen.saltos_frontera_pareto
+            ],
         }
     return cuerpo
 
@@ -9664,6 +10073,9 @@ def _analisis_cortes(
                             dualidad_fuerte=flujo_tipado.dualidad_fuerte,
                             dualidad_fuerte_rango2=flujo_tipado.dualidad_fuerte_rango2,
                             rango_cg_minimal=flujo_tipado.rango_cg_minimal,
+                            descomposicion_brecha_cg=(
+                                flujo_tipado.descomposicion_brecha_cg
+                            ),
                         )
                     reparaciones.append(
                         ReparacionEntera(
@@ -9820,6 +10232,7 @@ def _analisis_cortes(
                     detalle_celdas=conjunta.detalle_celdas,
                     geometria_malla=conjunta.geometria_malla,
                     energia_malla=conjunta.energia_malla,
+                    regimen_malla=conjunta.regimen_malla,
                 )
                 if radio_conjunto is None:
                     continue
@@ -9842,6 +10255,9 @@ def _analisis_cortes(
                 )
                 energia_malla = (
                     radio_conjunto[11] if len(radio_conjunto) > 11 else None
+                )
+                regimen_malla = (
+                    radio_conjunto[12] if len(radio_conjunto) > 12 else None
                 )
                 estabilidades_capacidad.append(
                     EstabilidadCapacidadBalance(
@@ -9867,6 +10283,7 @@ def _analisis_cortes(
                         detalle_celdas=detalle_malla,
                         geometria=geometria_malla,
                         energia=energia_malla,
+                        regimen=regimen_malla,
                     )
                 )
 
@@ -9904,6 +10321,7 @@ def _analisis_cortes(
                         variables,
                         modulos,
                         acopladas,
+                        con_gram=flujo_tipado.gram_ciclos,
                     )
                     if descomposicion is not None:
                         descomposiciones.append(descomposicion)
@@ -11461,6 +11879,10 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["dualidad_fuerte_rango2"] = True
             if self.flujo_tipado.rango_cg_minimal:
                 cuerpo["flujo_tipado"]["rango_cg_minimal"] = True
+            if self.flujo_tipado.descomposicion_brecha_cg:
+                cuerpo["flujo_tipado"]["descomposicion_brecha_cg"] = True
+            if self.flujo_tipado.gram_ciclos:
+                cuerpo["flujo_tipado"]["gram_ciclos"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -11497,6 +11919,11 @@ class ReciboRed:
                         **(
                             {"energia_malla": True}
                             if perturbacion.energia_malla
+                            else {}
+                        ),
+                        **(
+                            {"regimen_malla": True}
+                            if perturbacion.regimen_malla
                             else {}
                         ),
                     }
@@ -11628,7 +12055,12 @@ class ReciboRed:
             reparaciones = self.reparaciones_enteras
             if reparaciones:
                 cuerpo["reparaciones_enteras"] = [
-                    _reparacion_entera_dict(reparacion)
+                    _reparacion_entera_dict(
+                        reparacion,
+                        descomposicion_brecha_cg=(
+                            self.flujo_tipado.descomposicion_brecha_cg
+                        ),
+                    )
                     for reparacion in reparaciones
                 ]
             margenes = self.margenes_enteros
@@ -11656,7 +12088,10 @@ class ReciboRed:
             descomposiciones = self.descomposiciones_mobius
             if descomposiciones:
                 cuerpo["descomposiciones_mobius"] = [
-                    _descomposicion_mobius_dict(descomposicion)
+                    _descomposicion_mobius_dict(
+                        descomposicion,
+                        gram_ciclos=self.flujo_tipado.gram_ciclos,
+                    )
                     for descomposicion in descomposiciones
                 ]
         return cuerpo
@@ -12090,6 +12525,18 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "el rango CG minimal del caudal no es un booleano"
             )
+        crudo_descomposicion_brecha_cg = crudo_tipado.get(
+            "descomposicion_brecha_cg", False
+        )
+        if not isinstance(crudo_descomposicion_brecha_cg, bool):
+            raise ContratoViolado(
+                "la descomposicion de brecha CG del caudal no es un booleano"
+            )
+        crudo_gram_ciclos = crudo_tipado.get("gram_ciclos", False)
+        if not isinstance(crudo_gram_ciclos, bool):
+            raise ContratoViolado(
+                "el gram de ciclos del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -12145,6 +12592,7 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
                     detalle_celdas=crudo.get("detalle_celdas", False),
                     geometria_malla=crudo.get("geometria_malla", False),
                     energia_malla=crudo.get("energia_malla", False),
+                    regimen_malla=crudo.get("regimen_malla", False),
                 )
             )
         flujo_tipado = FlujoTipado(
@@ -12164,6 +12612,8 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_descomposicion_mobius,
             crudo_dualidad_fuerte_rango2,
             crudo_rango_cg_minimal,
+            crudo_descomposicion_brecha_cg,
+            crudo_gram_ciclos,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

@@ -1543,6 +1543,79 @@ por defecto; solo la descomposición de Möbius pide `con_ciclos = True`. El
 verificador autónomo recompone el rango, la energía y los ciclos y refuta
 cualquier bandera, curvatura o ciclo movido a mano (P-201g, P-201i, P-201j).
 
+### Brecha CG exacta, régimen de curvatura y Gram de ciclos
+
+El anillo 21 lee los objetos del 20 como invariantes **globales**: el 21a
+descompone la brecha entera en partes exactas, el 21b clasifica la superficie de
+costo como régimen y mide el precio de romper su frontera, y el 21c ata los
+ciclos a su incidencia arista a arista con la matriz de Gram y el rango sobre
+`F₂`.
+
+**21a — descomposición de la brecha CG.** Los anillos 17 a 20 certifican el
+rango que cierra la distancia; el 21a publica **de dónde viene cada unidad** de
+esa brecha. Con `FlujoTipado.descomposicion_brecha_cg = True` —que exige
+`rango_cg_minimal = True`— `_rango_cg_minimal` añade al certificado
+`delta_rango_0 = ceil(d_Q) − d_Q ∈ [0,1)` (la parte puramente racional),
+`delta_rango_1 = c_1 − c_0` (el salto entero del rango 1 sobre el 0),
+`delta_rango_2 = c_2 − c_1` (el salto del rango 2 sobre el 1),
+`delta_residual_superior = d_Z − c_2` (lo que ningún rango `≤ 2` explica) y
+`filas_activas_cg` (las filas que agrega la cota que firma). La identidad exacta
+`delta_0 + delta_1 + delta_2 + delta_residual = d_Z − d_Q` cierra por
+construcción. Para `M = [[2]]`, `b = [-1]` el rango 0 ya es entero y todos los
+saltos valen `0`; para `M = [[-2],[-1]]`, `b = (-1,-1)` la relajación cae en
+`1/2` y `delta_rango_0 = 1/2`. La pareja fuerte `[[-3],[-3]]` con
+`b = (-2,-2)` aporta `delta_rango_1 = 2` y `filas_activas_cg = 2` (P-211b); la
+clausura dual de tres filas idénticas aporta `delta_rango_1 = 3` y
+`filas_activas_cg = 3` (P-211d); la partición con `b = (-2,-2,1)` aporta
+`delta_rango_2 = 2` y `filas_activas_cg = 3` (P-211c). La bandera viaja, se
+revalida, un no booleano o una descomposición sin rango CG levantan
+`ContratoViolado`, y un salto movido rompe el digest (P-211e).
+
+**21b — régimen de curvatura y saltos de frontera.** La energía del 20b separa
+la curvatura positiva de la negativa; el 21b la lee como un **régimen** de la
+superficie entera. Con `PerturbacionCapacidadBalance(..., regimen_malla = True)`
+—que exige `energia_malla = True` y, por tanto, `geometria_malla = True` y
+`detalle_celdas = True`— la malla añade `RegimenMalla`:
+`regimen_curvatura ∈ {aditivo_separable, supermodular_global, submodular_global,
+mixto}` es aditivo si `excedente_marginal = deficit_marginal = 0`, supermodular
+si solo hay excedente, submodular si solo déficit y mixto si conviven;
+`flujo_superaditivo = excedente_marginal ≥ 0` y
+`flujo_subaditivo = deficit_marginal ≤ 0` suman la curvatura acumulada.
+`saltos_frontera_pareto` recorre la envolvente de Pareto de pares
+`(costo_entero, costo_racional)` y, por cada celda suya, publica
+`(t, s, min Δ)` con el menor incremento entero no negativo al pisar un vecino
+inmediato `(t+1,s)` o `(t,s+1)` que ya cae fuera de la envolvente; un vecino más
+barato no es una ruptura y no se publica. Un plano da `aditivo_separable`;
+`C = [[0,1],[1,5]]` da `supermodular_global` con salto `(0,0,1)`; y
+`C = [[0,2],[2,1]]` da `submodular_global` con salto `(0,0,2)` (P-211f). La
+malla real `2x₁ + 3x₂ = 5` con caja `[0,2]²` y malla `4 × 4` da `mixto`,
+`flujo_superaditivo = 3`, `flujo_subaditivo = −2` y cinco saltos
+`(1,2,1), (2,1,1), (2,4,1), (3,0,1), (3,3,1)` (P-211g). El régimen viaja, se
+recomputa, exige la energía y un flujo movido levanta `ContratoViolado`
+(P-211h).
+
+**21c — Gram de ciclos y rango sobre `F₂`.** El 20c publica qué ciclos generan
+`b₁`; el 21c mide cómo se solapan. Con `FlujoTipado.gram_ciclos = True` —que
+exige `descomposicion_mobius = True`— y `B_C` la incidencia ciclo-arista en
+`{0,1}` de los ciclos fundamentales, `DescomposicionMobius` publica
+`matriz_gram_ciclos = B_C B_C^T` (simétrica, con diagonal positiva),
+`rango_ciclos_f2 = rango_{F₂}(B_C)`, que debe igualar `betti_1`,
+`ciclos_disjuntos_en_aristas` (`G` diagonal) y `solapamiento_maximo_aristas`
+(el mayor `G_ij` fuera de la diagonal). Para el triángulo `(0,1),(0,2),(1,2)` el
+Gram es `((3,),)`, rango `1`, disjunto y solapamiento `0`; dos triángulos que
+comparten solo el vértice `2` dan `((3,0),(0,3))`, rango `2`, disjuntos; y dos
+triángulos que comparten la arista `(0,1)` dan `((3,1),(1,3))`, rango `2` y
+solapamiento `1` (P-211i). La matriz viaja, se recomputa, exige Möbius y una
+matriz movida a mano rompe el digest (P-211j).
+
+**La forma vieja no se rompe.** `descomposicion_brecha_cg`, `regimen_malla` y
+`gram_ciclos` son opt-in y solo se emiten cuando el flujo los declara. Sin
+anillo 21 el cuerpo serializado y el digest de los anillos 5 a 20 son idénticos
+byte a byte (P-211e, P-211h, P-211j). `_homologia_del_nervio` conserva sus
+tuplas de 6 y 8 elementos; solo `con_gram = True` devuelve los 12. El
+verificador autónomo recompone las tres piezas y refuta cualquier bandera,
+salto, régimen o matriz movida a mano (P-211e, P-211h, P-211j).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1879,3 +1952,13 @@ cualquier bandera, curvatura o ciclo movido a mano (P-201g, P-201i, P-201j).
 | la curvatura `1` telescopa contra el borde y la malla vacía se anula | P-201h |
 | la energía exige geometría, viaja y se recomputa | P-201i |
 | el bosque y el ciclo fundamental se publican y el ciclo movido rompe | P-201j |
+| la brecha CG separa la parte racional `1/2` del salto entero | P-211a |
+| la pareja fuerte firma su salto de rango 1 con dos filas activas | P-211b |
+| la partición de rango 2 firma su salto sin pareja que cierre | P-211c |
+| la clausura dual aporta el salto del rango 1 con tres filas | P-211d |
+| la brecha viaja, se revalida y un salto movido rompe el digest | P-211e |
+| el régimen clasifica la curvatura como aditiva, super o submodular | P-211f |
+| el régimen mixto publica los saltos de frontera de Pareto | P-211g |
+| el régimen exige energía, viaja y se recomputa | P-211h |
+| el Gram de ciclos mide solapamiento y rango sobre `F₂` | P-211i |
+| el Gram viaja, exige Möbius y una matriz movida rompe | P-211j |

@@ -96,6 +96,7 @@ from protocol.composicion import (  # noqa: E402
     PerturbacionDeclarada,
     PonderacionDeVertice,
     Recibo,
+    RegimenMalla,
     ReparacionEntera,
     RestriccionCompartida,
     Tramo,
@@ -133,6 +134,7 @@ from protocol.composicion import (  # noqa: E402
     _radio_capacidad_balance,
     _radio_estabilidad,
     _rango_cg_minimal,
+    _regimen_de_malla,
     _reparacion_entera,
     _reparacion_entera_dict,
     _resolver_exacto,
@@ -9599,4 +9601,542 @@ class TestRedAnillo20(_unittest.TestCase):
             desde_dict_red(alterado)
         _sys.stderr.write(
             "MEDICION | P-201j | bosque y ciclo fundamental publicados | exacto\n"
+        )
+
+
+class TestRedAnillo21(_unittest.TestCase):
+    """Falsadores del anillo 21: brecha CG, regimen de malla y Gram de ciclos."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
+        dual_cg: bool = False,
+        capacidad_balance=(),
+        dualidad_fuerte: bool = False,
+        descomposicion_mobius: bool = False,
+        dualidad_fuerte_rango2: bool = False,
+        rango_cg_minimal: bool = False,
+        descomposicion_brecha_cg: bool = False,
+        gram_ciclos: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=tuple(empaques),
+                capacidades=tuple(capacidades),
+                restricciones_compartidas=tuple(compartidas),
+                objetivo=objetivo,
+                ponderaciones=tuple(ponderaciones),
+                perturbaciones=tuple(perturbaciones),
+                dual_entero=dual_entero,
+                perturbaciones_acopladas=tuple(perturbaciones_acopladas),
+                dual_cg=dual_cg,
+                perturbaciones_capacidad_balance=tuple(capacidad_balance),
+                dualidad_fuerte=dualidad_fuerte,
+                descomposicion_mobius=descomposicion_mobius,
+                dualidad_fuerte_rango2=dualidad_fuerte_rango2,
+                rango_cg_minimal=rango_cg_minimal,
+                descomposicion_brecha_cg=descomposicion_brecha_cg,
+                gram_ciclos=gram_ciclos,
+            ),
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo21", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def _detalle(self, capacidad: int, balance: int, costo_entero: int):
+        return DetalleCelda(
+            capacidad,
+            balance,
+            "entera" if costo_entero == 0 else "vacia",
+            _Fraction(costo_entero),
+            costo_entero,
+            _Fraction(0),
+        )
+
+    def _energia(
+        self, curvatura: int, excedente: int, deficit: int
+    ) -> "EnergiaMalla":
+        return EnergiaMalla(
+            curvatura, curvatura, True, excedente, deficit, excedente + deficit
+        )
+
+    def test_p211a_la_brecha_cg_separa_racional_y_salto(self) -> None:
+        # La relajacion ya es entera: la brecha racional es cero y no hay
+        # salto de rango. Con b = (-1, -1) la relajacion cae en 1/2 y la
+        # unica parte no entera de la brecha es el techo racional.
+        optimo = _rango_cg_minimal(
+            [[2]],
+            [-1],
+            [0],
+            [1],
+            [1],
+            1,
+            (0,),
+            descomposicion_brecha_cg=True,
+        )
+        self.assertIsNotNone(optimo)
+        assert optimo is not None
+        self.assertEqual(optimo.rango_cg_minimal, 0)
+        self.assertEqual(optimo.delta_rango_0, _Fraction(0))
+        self.assertEqual(optimo.delta_rango_1, 0)
+        self.assertEqual(optimo.delta_rango_2, 0)
+        self.assertEqual(optimo.delta_residual_superior, 0)
+        self.assertEqual(optimo.filas_activas_cg, 0)
+        self.assertEqual(
+            optimo.delta_rango_0
+            + optimo.delta_rango_1
+            + optimo.delta_rango_2
+            + optimo.delta_residual_superior,
+            _Fraction(optimo.distancia)
+            - _costo_racional_l1([[2]], [-1], [0], [1]),
+        )
+        fraccion = _rango_cg_minimal(
+            [[-2], [-1]],
+            (-1, -1),
+            [0],
+            [1],
+            [1, 1],
+            1,
+            (1,),
+            descomposicion_brecha_cg=True,
+        )
+        self.assertIsNotNone(fraccion)
+        assert fraccion is not None
+        self.assertEqual(fraccion.rango_cg_minimal, 0)
+        self.assertEqual(fraccion.delta_rango_0, _Fraction(1, 2))
+        self.assertEqual(fraccion.delta_rango_1, 0)
+        self.assertEqual(fraccion.delta_rango_2, 0)
+        self.assertEqual(fraccion.filas_activas_cg, 0)
+        plantilla = self._plantilla()
+        espejo = plantilla._rango_cg_minimal(
+            [[-2], [-1]],
+            (-1, -1),
+            [0],
+            [1],
+            [1, 1],
+            1,
+            (1,),
+            descomposicion_brecha_cg=True,
+        )
+        self.assertEqual(espejo["delta_rango_0"], [1, 2])
+        self.assertEqual(espejo["filas_activas_cg"], 0)
+        _sys.stderr.write(
+            "MEDICION | P-211a | brecha racional 1/2 aislada | exacta\n"
+        )
+
+    def test_p211b_el_rango_1_fuerte_firma_su_salto(self) -> None:
+        # Dos filas iguales: la pareja fuerte sube la cota de 0 a 2. El salto
+        # entero es 2 y las filas activas son las dos filas de la pareja.
+        certificado = _rango_cg_minimal(
+            [[-3], [-3]],
+            [-2, -2],
+            [0],
+            [1],
+            [1, 1],
+            2,
+            (1,),
+            descomposicion_brecha_cg=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.rango_cg_minimal, 1)
+        self.assertEqual(certificado.delta_rango_0, _Fraction(0))
+        self.assertEqual(certificado.delta_rango_1, 2)
+        self.assertEqual(certificado.delta_rango_2, 0)
+        self.assertEqual(certificado.delta_residual_superior, 0)
+        self.assertEqual(certificado.filas_activas_cg, 2)
+        self.assertEqual(
+            certificado.delta_rango_0
+            + certificado.delta_rango_1
+            + certificado.delta_rango_2
+            + certificado.delta_residual_superior,
+            _Fraction(certificado.distancia),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-211b | pareja fuerte aporta salto 2 | exacto\n"
+        )
+
+    def test_p211c_el_rango_2_firma_su_salto_sin_pareja(self) -> None:
+        # La particion en dos grupos sube la cota de 3 a 5: el salto de rango
+        # 1 es nulo y el de rango 2 vale 2. Las filas activas suman los dos
+        # grupos de la particion.
+        certificado = _rango_cg_minimal(
+            [[-3, -3], [-3, -3], [-3, -3]],
+            [-2, -2, 1],
+            [0, 0],
+            [1, 1],
+            [1, 1, 1],
+            5,
+            (0, 0),
+            descomposicion_brecha_cg=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.rango_cg_minimal, 2)
+        self.assertEqual(certificado.delta_rango_0, _Fraction(0))
+        self.assertEqual(certificado.delta_rango_1, 0)
+        self.assertEqual(certificado.delta_rango_2, 2)
+        self.assertEqual(certificado.delta_residual_superior, 0)
+        self.assertEqual(certificado.filas_activas_cg, 3)
+        self.assertEqual(
+            certificado.delta_rango_0
+            + certificado.delta_rango_1
+            + certificado.delta_rango_2
+            + certificado.delta_residual_superior,
+            _Fraction(certificado.distancia)
+            - _costo_racional_l1(
+                [[-3, -3], [-3, -3], [-3, -3]], [-2, -2, 1], [0, 0], [1, 1]
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-211c | particion rango 2 aporta salto 2 | exacto\n"
+        )
+
+    def test_p211d_la_clausura_dual_aporta_el_salto_del_rango_1(self) -> None:
+        # Tres filas identicas: ninguna pareja cierra 3, pero la clausura CG
+        # de una fila lo alcanza. El salto de rango 1 vale 3 y las filas
+        # activas son los multiplicadores no nulos del dual.
+        certificado = _rango_cg_minimal(
+            [[-3, -3], [-3, -3], [-3, -3]],
+            [-2, -2, -2],
+            [0, 0],
+            [1, 1],
+            [1, 1, 1],
+            3,
+            (0, 1),
+            descomposicion_brecha_cg=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.rango_cg_minimal, 1)
+        self.assertEqual(certificado.delta_rango_0, _Fraction(0))
+        self.assertEqual(certificado.delta_rango_1, 3)
+        self.assertEqual(certificado.delta_rango_2, 0)
+        self.assertEqual(certificado.filas_activas_cg, 3)
+        _sys.stderr.write(
+            "MEDICION | P-211d | dual CG aporta salto 3 | exacto\n"
+        )
+
+    def test_p211e_la_brecha_viaja_y_se_recomputa(self) -> None:
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+            rango_cg_minimal=True,
+            descomposicion_brecha_cg=True,
+        )
+        certificado = red.reparaciones_enteras[0].certificado
+        assert certificado is not None
+        self.assertEqual(certificado.delta_rango_0, _Fraction(0))
+        self.assertEqual(certificado.delta_rango_1, 6)
+        self.assertEqual(certificado.delta_rango_2, 0)
+        self.assertEqual(certificado.filas_activas_cg, 1)
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["descomposicion_brecha_cg"], True)
+        publicada = datos["reparaciones_enteras"][0]["certificado"]
+        self.assertEqual(
+            (
+                publicada["delta_rango_0"],
+                publicada["delta_rango_1"],
+                publicada["delta_rango_2"],
+                publicada["delta_residual_superior"],
+                publicada["filas_activas_cg"],
+            ),
+            ([0, 1], 6, 0, 0, 1),
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["reparaciones_enteras"][0]["certificado"]["delta_rango_1"] = 5
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                partidas=(PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1),),
+                descomposicion_brecha_cg=True,
+            )
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["reparaciones_enteras"][0]["certificado"]["delta_rango_1"] = 5
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(mutado, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-211e | brecha fiel, exigida y recomputada | guarda\n"
+        )
+
+    def test_p211f_el_regimen_clasifica_la_curvatura(self) -> None:
+        # Una superficie plana es aditiva; una con un solo choque positivo es
+        # supermodular; una con un solo choque negativo es submodular.
+        plano = (
+            self._detalle(0, 0, 0),
+            self._detalle(1, 0, 0),
+            self._detalle(0, 1, 0),
+            self._detalle(1, 1, 0),
+        )
+        self.assertEqual(
+            _regimen_de_malla(plano, 1, 1, self._energia(0, 0, 0)),
+            RegimenMalla("aditivo_separable", 0, 0, ()),
+        )
+        supermodular = (
+            self._detalle(0, 0, 0),
+            self._detalle(1, 0, 1),
+            self._detalle(0, 1, 1),
+            self._detalle(1, 1, 5),
+        )
+        self.assertEqual(
+            _regimen_de_malla(supermodular, 1, 1, self._energia(3, 3, 0)),
+            RegimenMalla("supermodular_global", 3, 0, ((0, 0, 1),)),
+        )
+        submodular = (
+            self._detalle(0, 0, 0),
+            self._detalle(1, 0, 2),
+            self._detalle(0, 1, 2),
+            self._detalle(1, 1, 1),
+        )
+        self.assertEqual(
+            _regimen_de_malla(submodular, 1, 1, self._energia(-3, 0, -3)),
+            RegimenMalla("submodular_global", 0, -3, ((0, 0, 2),)),
+        )
+        with self.assertRaises(ContratoViolado):
+            _regimen_de_malla(plano, 1, 1, self._energia(5, 3, -1))
+        _sys.stderr.write(
+            "MEDICION | P-211f | regimen aditivo/super/sub | exacto\n"
+        )
+
+    def test_p211g_el_regimen_mixto_publica_los_saltos_de_frontera(self) -> None:
+        # La malla real mezcla choques positivos y negativos: regimen mixto,
+        # flujo superaditivo 3 y subaditivo -2. Cada celda de la envolvente
+        # publica el menor incremento no negativo al salir hacia arriba.
+        conjunto = PerturbacionCapacidadBalance(
+            "V",
+            "A->V",
+            1,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+            geometria_malla=True,
+            energia_malla=True,
+            regimen_malla=True,
+        )
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunto,),
+        )
+        regimen = red.estabilidades_capacidad_balance[0].regimen
+        assert regimen is not None
+        self.assertEqual(regimen.regimen_curvatura, "mixto")
+        self.assertEqual(regimen.flujo_superaditivo, 3)
+        self.assertEqual(regimen.flujo_subaditivo, -2)
+        self.assertEqual(
+            regimen.saltos_frontera_pareto,
+            ((1, 2, 1), (2, 1, 1), (2, 4, 1), (3, 0, 1), (3, 3, 1)),
+        )
+        datos = a_dict_red(red)
+        publicada = datos["estabilidades_capacidad_balance"][0]["regimen_malla"]
+        self.assertEqual(publicada["regimen_curvatura"], "mixto")
+        self.assertEqual(
+            publicada["saltos_frontera_pareto"],
+            [[1, 2, 1], [2, 1, 1], [2, 4, 1], [3, 0, 1], [3, 3, 1]],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-211g | regimen mixto y 5 saltos | exacto\n"
+        )
+
+    def test_p211h_el_regimen_exige_energia_y_viaja_recomputado(self) -> None:
+        conjunto = PerturbacionCapacidadBalance(
+            "V",
+            "A->V",
+            1,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+            geometria_malla=True,
+            energia_malla=True,
+            regimen_malla=True,
+        )
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunto,),
+        )
+        datos = a_dict_red(red)
+        print_flags = datos["flujo_tipado"]["perturbaciones_capacidad_balance"][0]
+        self.assertIs(print_flags["regimen_malla"], True)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["estabilidades_capacidad_balance"][0]["regimen_malla"][
+            "flujo_superaditivo"
+        ] = 99
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        with self.assertRaises(ContratoViolado):
+            PerturbacionCapacidadBalance(
+                "V", "A->V", 1, 1, 4, 4, regimen_malla=True
+            )
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["estabilidades_capacidad_balance"][0]["regimen_malla"][
+            "flujo_subaditivo"
+        ] = 0
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(mutado, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-211h | regimen fiel, exigido y recomputado | guarda\n"
+        )
+
+    def test_p211i_el_gram_de_ciclos_mide_solapamiento_y_rango(self) -> None:
+        # El triangulo tiene un ciclo de 3 aristas: Gram (3), rango F_2 1.
+        self.assertEqual(
+            _homologia_del_nervio([(0, 1), (0, 2), (1, 2)], 3, con_gram=True),
+            (
+                3,
+                ((0, 1), (0, 2), (1, 2)),
+                1,
+                1,
+                False,
+                False,
+                ((0, 1), (0, 2)),
+                ((1, 0, 2),),
+                ((3,),),
+                1,
+                True,
+                0,
+            ),
+        )
+        # Dos triangulos que comparten solo el vertice 2: Gram diagonal.
+        self.assertEqual(
+            _homologia_del_nervio(
+                [(0, 1), (0, 2), (1, 2), (2, 3), (2, 4), (3, 4)],
+                5,
+                con_gram=True,
+            )[8:],
+            (((3, 0), (0, 3)), 2, True, 0),
+        )
+        # Dos triangulos que comparten la arista (0, 1): Gram con 1 fuera de
+        # la diagonal y rango F_2 todavia 2.
+        self.assertEqual(
+            _homologia_del_nervio(
+                [(0, 1), (1, 2), (2, 0), (0, 3), (3, 1)], 4, con_gram=True
+            )[8:],
+            (((3, 1), (1, 3)), 2, False, 1),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-211i | Gram de ciclos y rango F_2 | exacto\n"
+        )
+
+    def test_p211j_el_gram_viaja_y_exige_la_descomposicion(self) -> None:
+        p1 = PerturbacionDeclarada("V", 1)
+        p2 = PerturbacionDeclarada("V", 2)
+        p3 = PerturbacionDeclarada("V", 3)
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(p1, p2, p3),
+            perturbaciones_acopladas=(
+                PerturbacionBidireccional(p1, p2),
+                PerturbacionBidireccional(p2, p3),
+                PerturbacionBidireccional(p1, p3),
+            ),
+            descomposicion_mobius=True,
+            gram_ciclos=True,
+        )
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertEqual(descomposicion.matriz_gram_ciclos, ((3,),))
+        self.assertEqual(descomposicion.rango_ciclos_f2, 1)
+        self.assertTrue(descomposicion.ciclos_disjuntos_en_aristas)
+        self.assertEqual(descomposicion.solapamiento_maximo_aristas, 0)
+        self.assertEqual(descomposicion.rango_ciclos_f2, descomposicion.betti_1)
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["gram_ciclos"], True)
+        publicada = datos["descomposiciones_mobius"][0]
+        self.assertEqual(publicada["matriz_gram_ciclos"], [[3]])
+        self.assertEqual(publicada["rango_ciclos_f2"], 1)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["descomposiciones_mobius"][0]["matriz_gram_ciclos"] = [[9]]
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                partidas=(PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1),),
+                gram_ciclos=True,
+            )
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        mutado = _json.loads(_json.dumps(datos))
+        mutado["descomposiciones_mobius"][0]["matriz_gram_ciclos"] = [[9]]
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(mutado, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-211j | Gram fiel, exigido y recomputado | guarda\n"
         )

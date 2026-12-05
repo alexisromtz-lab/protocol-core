@@ -86,6 +86,7 @@ from protocol.composicion import (  # noqa: E402
     Recibo,
     ReciboDag,
     ReciboRed,
+    RegimenMalla,
     RestriccionCompartida,
     Tramo,
     VeredictoDeComposicion,
@@ -3535,6 +3536,8 @@ def _auto_test_anillo20(directorio: str) -> int:
         capacidad_balance=(),
         descomposicion_mobius: bool = False,
         rango_cg_minimal: bool = False,
+        descomposicion_brecha_cg: bool = False,
+        gram_ciclos: bool = False,
     ) -> ReciboRed:
         v = etapa("v", ("a", "u"))
         z = etapa("z", ("v", "zz"))
@@ -3560,6 +3563,8 @@ def _auto_test_anillo20(directorio: str) -> int:
                 descomposicion_mobius,
                 False,
                 rango_cg_minimal,
+                descomposicion_brecha_cg,
+                gram_ciclos,
             ),
         )
 
@@ -3856,6 +3861,344 @@ def _auto_test_anillo20(directorio: str) -> int:
     return 0
 
 
+def _red_de_prueba(
+    cantidad: int,
+    empaques,
+    capacidades=(),
+    ponderaciones=(),
+    perturbaciones=(),
+    acopladas=(),
+    capacidad_balance=(),
+    descomposicion_mobius: bool = False,
+    rango_cg_minimal: bool = False,
+    descomposicion_brecha_cg: bool = False,
+    gram_ciclos: bool = False,
+) -> ReciboRed:
+    """La red de dos etapas que el autotest usa para ejercitar las banderas."""
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    v = etapa("v", ("a", "u"))
+    z = etapa("z", ("v", "zz"))
+    return componer_red_dag(
+        (v, z),
+        flujo_tipado=FlujoTipado(
+            (
+                PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+            ),
+            (),
+            tuple(empaques),
+            tuple(capacidades),
+            (),
+            None,
+            tuple(ponderaciones),
+            tuple(perturbaciones),
+            False,
+            tuple(acopladas),
+            False,
+            tuple(capacidad_balance),
+            False,
+            descomposicion_mobius,
+            False,
+            rango_cg_minimal,
+            descomposicion_brecha_cg,
+            gram_ciclos,
+        ),
+    )
+
+
+def _auto_test_anillo21(directorio: str) -> int:
+    """Ejercita la brecha CG, el regimen de malla y el Gram de ciclos.
+
+    El 21a descompone la brecha entera en su parte racional y sus saltos de
+    rango; el 21b clasifica la superficie de costo y publica el precio de
+    romper su frontera; el 21c mide el solapamiento de los ciclos con la matriz
+    de Gram y su rango sobre F_2. El verificador autonomo recomputa las tres
+    piezas y refuta su manipulacion.
+    """
+
+    # 1 · el 21a aisla la parte racional y el salto de rango 1.
+    fraccion = _rango_cg_minimal(
+        [[-2], [-1]],
+        (-1, -1),
+        [0],
+        [1],
+        [1, 1],
+        1,
+        (1,),
+        descomposicion_brecha_cg=True,
+    )
+    if (
+        fraccion is None
+        or fraccion.delta_rango_0 != Fraction(1, 2)
+        or fraccion.delta_rango_1 != 0
+        or fraccion.filas_activas_cg != 0
+    ):
+        print("AUTOTEST | fallo | la brecha racional 1/2 no se aisla")
+        return 1
+    pareja = _rango_cg_minimal(
+        [[-3], [-3]],
+        [-2, -2],
+        [0],
+        [1],
+        [1, 1],
+        2,
+        (1,),
+        descomposicion_brecha_cg=True,
+    )
+    if (
+        pareja is None
+        or pareja.delta_rango_1 != 2
+        or pareja.delta_rango_2 != 0
+        or pareja.filas_activas_cg != 2
+    ):
+        print("AUTOTEST | fallo | la pareja fuerte no firma su salto")
+        return 1
+
+    # 2 · el 21b publica el regimen mixto y sus cinco saltos de frontera.
+    malla = _radio_capacidad_balance(
+        [[2, 3]],
+        [5],
+        [0, 0],
+        [2, 2],
+        0,
+        1,
+        0,
+        1,
+        4,
+        4,
+        detalle_celdas=True,
+        geometria_malla=True,
+        energia_malla=True,
+        regimen_malla=True,
+    )
+    if malla is None or len(malla) != 13 or not isinstance(malla[12], RegimenMalla):
+        print("AUTOTEST | fallo | el regimen de malla no se publica")
+        return 1
+    regimen = malla[12]
+    if (
+        regimen.regimen_curvatura,
+        regimen.flujo_superaditivo,
+        regimen.flujo_subaditivo,
+        regimen.saltos_frontera_pareto,
+    ) != (
+        "mixto",
+        3,
+        -2,
+        ((0, 2, 1), (0, 3, 1), (1, 0, 1), (1, 1, 1), (1, 3, 1), (2, 1, 1)),
+    ):
+        print("AUTOTEST | fallo | el regimen mixto no publica sus saltos")
+        return 1
+
+    # 3 · el 21c publica el Gram del triangulo y su rango sobre F_2.
+    if _homologia_del_nervio([(0, 1), (0, 2), (1, 2)], 3, con_gram=True)[8:] != (
+        ((3,),),
+        1,
+        True,
+        0,
+    ):
+        print("AUTOTEST | fallo | el Gram del triangulo no es exacto")
+        return 1
+    if _homologia_del_nervio(
+        [(0, 1), (1, 2), (2, 0), (0, 3), (3, 1)], 4, con_gram=True
+    )[8:] != (((3, 1), (1, 3)), 2, False, 1):
+        print("AUTOTEST | fallo | el Gram compartido no mide el solapamiento")
+        return 1
+
+    # 4 · la brecha viaja en la red, revalida y un salto movido refuta.
+    red_brecha = _red_de_prueba(
+        24,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        ponderaciones=(PonderacionDeVertice("v", 3),),
+        rango_cg_minimal=True,
+        descomposicion_brecha_cg=True,
+    )
+    datos_brecha = a_dict_red(red_brecha)
+    certificado = datos_brecha["reparaciones_enteras"][0]["certificado"]
+    if (
+        datos_brecha["flujo_tipado"].get("descomposicion_brecha_cg") is not True
+        or (certificado.get("delta_rango_0"), certificado.get("delta_rango_1"))
+        != ([0, 1], 6)
+        or certificado.get("filas_activas_cg") != 1
+    ):
+        print("AUTOTEST | fallo | la brecha CG no viaja en la red")
+        return 1
+    if desde_dict_red(datos_brecha).digest() != red_brecha.digest():
+        print("AUTOTEST | fallo | la red con brecha no revalida")
+        return 1
+    destino_brecha = os.path.join(directorio, "autotest-anillo21-brecha")
+    generar(datos_brecha, destino_brecha)
+    codigo, salida = _correr_verificador(destino_brecha)
+    if codigo != (0 if red_brecha.conservado else 1) or "red |" not in salida:
+        print("AUTOTEST | fallo | el paquete de brecha devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta_brecha = os.path.join(destino_brecha, "recibo.json")
+    with open(ruta_brecha, encoding="utf-8") as flujo:
+        manipulado_brecha = json.load(flujo)
+    manipulado_brecha["reparaciones_enteras"][0]["certificado"]["delta_rango_1"] = 5
+    with open(ruta_brecha, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_brecha, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_brecha)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el salto de brecha manipulado no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+
+    # 5 · el regimen viaja en la red, revalida y un flujo movido refuta.
+    conjunta = PerturbacionCapacidadBalance(
+        "v",
+        "a->v",
+        1,
+        1,
+        4,
+        4,
+        detalle_celdas=True,
+        geometria_malla=True,
+        energia_malla=True,
+        regimen_malla=True,
+    )
+    red_regimen = _red_de_prueba(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        capacidad_balance=(conjunta,),
+    )
+    datos_regimen = a_dict_red(red_regimen)
+    if (
+        datos_regimen["flujo_tipado"]["perturbaciones_capacidad_balance"][0].get(
+            "regimen_malla"
+        )
+        is not True
+        or datos_regimen["estabilidades_capacidad_balance"][0]
+        .get("regimen_malla", {})
+        .get("regimen_curvatura")
+        != "mixto"
+    ):
+        print("AUTOTEST | fallo | el regimen de malla no viaja en la red")
+        return 1
+    if desde_dict_red(datos_regimen).digest() != red_regimen.digest():
+        print("AUTOTEST | fallo | la red con regimen no revalida")
+        return 1
+    destino_regimen = os.path.join(directorio, "autotest-anillo21-regimen")
+    generar(datos_regimen, destino_regimen)
+    codigo, salida = _correr_verificador(destino_regimen)
+    if codigo != (0 if red_regimen.conservado else 1):
+        print("AUTOTEST | fallo | el paquete de regimen devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta_regimen = os.path.join(destino_regimen, "recibo.json")
+    with open(ruta_regimen, encoding="utf-8") as flujo:
+        manipulado_regimen = json.load(flujo)
+    manipulado_regimen["estabilidades_capacidad_balance"][0]["regimen_malla"][
+        "flujo_superaditivo"
+    ] = 99
+    with open(ruta_regimen, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_regimen, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_regimen)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el flujo de regimen manipulado no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+
+    # 6 · el Gram viaja en la red, revalida y una matriz movida refuta.
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    red_gram = _red_de_prueba(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        perturbaciones=(p1, p2, p3),
+        acopladas=(
+            PerturbacionBidireccional(p1, p2),
+            PerturbacionBidireccional(p2, p3),
+            PerturbacionBidireccional(p1, p3),
+        ),
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+    )
+    datos_gram = a_dict_red(red_gram)
+    descomposicion = datos_gram["descomposiciones_mobius"][0]
+    if (
+        datos_gram["flujo_tipado"].get("gram_ciclos") is not True
+        or descomposicion.get("matriz_gram_ciclos") != [[3]]
+        or descomposicion.get("rango_ciclos_f2") != descomposicion.get("betti_1")
+    ):
+        print("AUTOTEST | fallo | el Gram de ciclos no viaja en la red")
+        return 1
+    if desde_dict_red(datos_gram).digest() != red_gram.digest():
+        print("AUTOTEST | fallo | la red con Gram no revalida")
+        return 1
+    destino_gram = os.path.join(directorio, "autotest-anillo21-gram")
+    generar(datos_gram, destino_gram)
+    codigo, salida = _correr_verificador(destino_gram)
+    if codigo != (0 if red_gram.conservado else 1):
+        print("AUTOTEST | fallo | el paquete de Gram devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta_gram = os.path.join(destino_gram, "recibo.json")
+    with open(ruta_gram, encoding="utf-8") as flujo:
+        manipulado_gram = json.load(flujo)
+    manipulado_gram["descomposiciones_mobius"][0]["matriz_gram_ciclos"] = [[9]]
+    with open(ruta_gram, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_gram, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_gram)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el Gram manipulado no refuto (RC %d)" % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -3953,7 +4296,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # de malla y ciclos fundamentales) pasan por el verificador.
         if _auto_test_anillo20(segundo) != 0:
             return 1
-        print("AUTOTEST | 19 comprobaciones | conforme")
+        # 20 · los casos sinteticos del anillo 21 (brecha CG, regimen de
+        # malla y Gram de ciclos) pasan por el verificador.
+        if _auto_test_anillo21(segundo) != 0:
+            return 1
+        print("AUTOTEST | 20 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

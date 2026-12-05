@@ -3581,6 +3581,7 @@ def _rango_cg_minimal(
     limite_duales: int = LIMITE_DUALES,
     limite_fuerte: int = LIMITE_FUERTE,
     limite_rango2: int = LIMITE_RANGO2,
+    descomposicion_brecha_cg: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Certifica el menor rango CG que alcanza la distancia (anillo 20a)."""
 
@@ -3679,6 +3680,40 @@ def _rango_cg_minimal(
         "cota_rango_2": cota_rango_2,
         "irreducible_a_rango_inferior": rango > 0,
     }
+    if descomposicion_brecha_cg and racional is not None:
+        cota_0 = cota_rango_0
+        cota_1 = max(cota_0, mejor_rango_1)
+        cota_2 = max(cota_1, cota_rango_2)
+        delta_0 = Fraction(cota_0) - racional
+        delta_1 = cota_1 - cota_0
+        delta_2 = cota_2 - cota_1
+        delta_residual = objetivo - cota_2
+        if (
+            delta_0 + delta_1 + delta_2 + delta_residual
+            != Fraction(objetivo) - racional
+        ):
+            raise ValueError("la descomposicion de brecha CG no cierra")
+        if rango == 0:
+            filas_activas = 0
+        elif rango == 1 and fuerte is not None and fuerte[0] == objetivo:
+            filas_activas = len(fuerte[1])
+        elif rango == 1 and dual is not None:
+            filas_activas = sum(
+                1 for multiplicador in dual[1] if multiplicador != 0
+            )
+        elif rango2 is not None:
+            filas_activas = sum(len(grupo) for grupo in rango2[1])
+        else:
+            filas_activas = 0
+        cuerpo.update(
+            {
+                "delta_rango_0": [delta_0.numerator, delta_0.denominator],
+                "delta_rango_1": delta_1,
+                "delta_rango_2": delta_2,
+                "delta_residual_superior": delta_residual,
+                "filas_activas_cg": filas_activas,
+            }
+        )
     if rango == 0:
         cuerpo["puntos_explorados"] = 1
         cuerpo["limite_puntos"] = 0
@@ -3779,6 +3814,7 @@ def _certificado_minimalidad(
     dualidad_fuerte_rango2: bool = False,
     limite_rango2: int = LIMITE_RANGO2,
     rango_cg_minimal: bool = False,
+    descomposicion_brecha_cg: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Certifica que ningun punto de la caja mejora la reparacion (15a/16a/17a/18a).
 
@@ -3816,6 +3852,7 @@ def _certificado_minimalidad(
             limite_duales=limite_duales,
             limite_fuerte=limite_fuerte,
             limite_rango2=limite_rango2,
+            descomposicion_brecha_cg=descomposicion_brecha_cg,
         )
         if minimal is not None:
             return minimal
@@ -4498,6 +4535,84 @@ def _energia_de_malla(
     }
 
 
+def _regimen_de_malla(
+    detalles: Sequence[Dict[str, object]],
+    limite_balance: int,
+    limite_capacidad: int,
+    energia: Dict[str, object],
+) -> Dict[str, object]:
+    """Regimen global de curvatura y saltos de la frontera (anillo 21b)."""
+
+    costos: Dict[Tuple[int, int], int] = {}
+    pares: Dict[Tuple[int, int], Tuple[int, Fraction]] = {}
+    for detalle in detalles:
+        costo_entero = detalle.get("costo_entero")
+        if costo_entero is None:
+            continue
+        celda = (int(detalle["capacidad"]), int(detalle["balance"]))
+        costos[celda] = int(costo_entero)
+        crudo_racional = detalle.get("costo_racional")
+        if crudo_racional is not None:
+            pares[celda] = (
+                int(costo_entero),
+                Fraction(int(crudo_racional[0]), int(crudo_racional[1])),
+            )
+
+    excedente = int(energia["excedente_marginal"])
+    deficit = int(energia["deficit_marginal"])
+    if excedente + deficit != int(energia["curvatura_acumulada"]):
+        raise ValueError("el regimen de malla no separa la curvatura acumulada")
+    if excedente == 0 and deficit == 0:
+        regimen = "aditivo_separable"
+    elif deficit == 0:
+        regimen = "supermodular_global"
+    elif excedente == 0:
+        regimen = "submodular_global"
+    else:
+        regimen = "mixto"
+
+    def domina(
+        primero: Tuple[int, Fraction], segundo: Tuple[int, Fraction]
+    ) -> bool:
+        return (
+            primero[0] <= segundo[0]
+            and primero[1] <= segundo[1]
+            and (primero[0] < segundo[0] or primero[1] < segundo[1])
+        )
+
+    pares_unicos = set(pares.values())
+    frontera_pares = {
+        par
+        for par in pares_unicos
+        if not any(otro != par and domina(otro, par) for otro in pares_unicos)
+    }
+    celdas_frontera = sorted(
+        celda for celda, par in pares.items() if par in frontera_pares
+    )
+    en_frontera = set(celdas_frontera)
+    saltos: List[List[int]] = []
+    for celda in celdas_frontera:
+        capacidad, balance = celda
+        incrementos: List[int] = []
+        for vecino in (
+            (capacidad + 1, balance),
+            (capacidad, balance + 1),
+        ):
+            if vecino not in costos or vecino in en_frontera:
+                continue
+            incremento = costos[vecino] - costos[celda]
+            if incremento >= 0:
+                incrementos.append(incremento)
+        if incrementos:
+            saltos.append([capacidad, balance, min(incrementos)])
+    return {
+        "regimen_curvatura": regimen,
+        "flujo_superaditivo": excedente,
+        "flujo_subaditivo": deficit,
+        "saltos_frontera_pareto": saltos,
+    }
+
+
 def _radio_capacidad_balance(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -4513,6 +4628,7 @@ def _radio_capacidad_balance(
     detalle_celdas: bool = False,
     geometria_malla: bool = False,
     energia_malla: bool = False,
+    regimen_malla: bool = False,
 ) -> Optional[Tuple[object, ...]]:
     """Malla exacta de capacidad y balance (anillo 17b/18b/19b)."""
 
@@ -4547,6 +4663,8 @@ def _radio_capacidad_balance(
     if _volumen_de_caja(lows, highs) > limite_puntos:
         return None
     if energia_malla and not geometria_malla:
+        return None
+    if regimen_malla and not energia_malla:
         return None
 
     def terminos_en(balance: int) -> List[int]:
@@ -4674,15 +4792,20 @@ def _radio_capacidad_balance(
             _geometria_de_malla(detalle, limite_balance, limite_capacidad),
         )
     if energia_malla:
-        cuerpo = cuerpo + (
-            _energia_de_malla(
-                detalle,
-                limite_balance,
-                limite_capacidad,
-                radio_capacidad_seguro if seguro else -1,
-                radio_balance_seguro if seguro else -1,
-            ),
+        energia = _energia_de_malla(
+            detalle,
+            limite_balance,
+            limite_capacidad,
+            radio_capacidad_seguro if seguro else -1,
+            radio_balance_seguro if seguro else -1,
         )
+        cuerpo = cuerpo + (energia,)
+        if regimen_malla:
+            cuerpo = cuerpo + (
+                _regimen_de_malla(
+                    detalle, limite_balance, limite_capacidad, energia
+                ),
+            )
     return cuerpo
 
 
@@ -5451,8 +5574,87 @@ def _bosque_y_ciclos_del_nervio(
     return tuple(bosque), tuple(ciclos)
 
 
+def _gram_de_ciclos(
+    ciclos: Sequence[Tuple[int, ...]],
+    aristas: Sequence[Tuple[int, int]],
+    betti_1: int,
+) -> Tuple[Tuple[Tuple[int, ...], ...], int, bool, int]:
+    """Matriz de Gram ciclo-arista y su rango sobre `F_2` (anillo 21c)."""
+
+    aristas_orden = tuple(sorted(set(aristas)))
+    posicion = {arista: indice for indice, arista in enumerate(aristas_orden)}
+    filas: List[List[int]] = []
+    for ciclo in ciclos:
+        if len(ciclo) < 3:
+            raise ValueError("el ciclo fundamental no tiene tres vertices")
+        fila = [0] * len(aristas_orden)
+        for izquierda, derecha in zip(ciclo, tuple(ciclo[1:]) + (ciclo[0],)):
+            arista = (
+                (izquierda, derecha)
+                if izquierda < derecha
+                else (derecha, izquierda)
+            )
+            if arista not in posicion:
+                raise ValueError("el ciclo fundamental usa una arista del nervio")
+            fila[posicion[arista]] = 1
+        filas.append(fila)
+    if len(filas) != betti_1:
+        raise ValueError("los ciclos fundamentales no son una base")
+    gram = tuple(
+        tuple(
+            sum(
+                filas[i][columna] * filas[j][columna]
+                for columna in range(len(aristas_orden))
+            )
+            for j in range(len(filas))
+        )
+        for i in range(len(filas))
+    )
+    for i, fila in enumerate(gram):
+        if fila[i] < 1:
+            raise ValueError("un ciclo fundamental no tiene aristas")
+        for j in range(i + 1, len(gram)):
+            if fila[j] != gram[j][i]:
+                raise ValueError("la matriz de Gram de ciclos no es simetrica")
+    solapamiento = 0
+    if betti_1 > 1:
+        solapamiento = max(
+            gram[i][j]
+            for i in range(betti_1)
+            for j in range(betti_1)
+            if i != j
+        )
+    disjuntos = all(
+        gram[i][j] == 0
+        for i in range(betti_1)
+        for j in range(betti_1)
+        if i != j
+    )
+    pivotes: Dict[int, int] = {}
+    rango = 0
+    for fila in filas:
+        patron = 0
+        for columna, valor in enumerate(fila):
+            if valor & 1:
+                patron |= 1 << columna
+        while patron:
+            posicion_pivote = patron.bit_length() - 1
+            if posicion_pivote in pivotes:
+                patron ^= pivotes[posicion_pivote]
+                continue
+            pivotes[posicion_pivote] = patron
+            rango += 1
+            break
+    if rango != betti_1:
+        raise ValueError("la incidencia de ciclos pierde rango sobre F_2")
+    return gram, rango, disjuntos, solapamiento
+
+
 def _homologia_del_nervio(
-    aristas: Sequence[Tuple[int, int]], k: int, con_ciclos: bool = False
+    aristas: Sequence[Tuple[int, int]],
+    k: int,
+    con_ciclos: bool = False,
+    con_gram: bool = False,
 ) -> Tuple[object, ...]:
     """Primer numero de Betti del nervio de acoplamiento (anillo 19c/20c)."""
 
@@ -5488,8 +5690,28 @@ def _homologia_del_nervio(
                     pila.append(vecino)
     betti_1 = len(unicas) - k + componentes
     es_bosque = betti_1 == 0
+    if con_gram:
+        con_ciclos = True
     if con_ciclos:
         bosque, ciclos = _bosque_y_ciclos_del_nervio(tuple(sorted(unicas)), k)
+        if con_gram:
+            gram, rango_f2, disjuntos, solapamiento = _gram_de_ciclos(
+                ciclos, tuple(sorted(unicas)), betti_1
+            )
+            return (
+                k,
+                tuple(sorted(unicas)),
+                componentes,
+                betti_1,
+                es_bosque,
+                es_bosque,
+                bosque,
+                ciclos,
+                gram,
+                rango_f2,
+                disjuntos,
+                solapamiento,
+            )
         return (
             k,
             tuple(sorted(unicas)),
@@ -5553,6 +5775,7 @@ def _descomposicion_mobius_de_corte(
     modulos: Sequence[Tuple[str, int]],
     acopladas: Sequence[Tuple[Tuple[str, int], Tuple[str, int]]],
     limite_puntos: int = 200000,
+    con_gram: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -5612,7 +5835,20 @@ def _descomposicion_mobius_de_corte(
         _anulamiento_esperado,
         bosque_generador,
         ciclos_fundamentales,
-    ) = _homologia_del_nervio(aristas, k, con_ciclos=True)
+        *gram,
+    ) = _homologia_del_nervio(aristas, k, con_ciclos=True, con_gram=con_gram)
+    if con_gram:
+        (
+            matriz_gram_ciclos,
+            rango_ciclos_f2,
+            ciclos_disjuntos_en_aristas,
+            solapamiento_maximo_aristas,
+        ) = gram
+    else:
+        matriz_gram_ciclos = ()
+        rango_ciclos_f2 = 0
+        ciclos_disjuntos_en_aristas = False
+        solapamiento_maximo_aristas = 0
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -5665,6 +5901,18 @@ def _descomposicion_mobius_de_corte(
             list(ciclo) for ciclo in ciclos_fundamentales
         ],
         "soporte_en_ciclos": list(soporte_en_ciclos),
+        **(
+            {
+                "matriz_gram_ciclos": [
+                    list(fila) for fila in matriz_gram_ciclos
+                ],
+                "rango_ciclos_f2": rango_ciclos_f2,
+                "ciclos_disjuntos_en_aristas": ciclos_disjuntos_en_aristas,
+                "solapamiento_maximo_aristas": solapamiento_maximo_aristas,
+            }
+            if con_gram
+            else {}
+        ),
     }
 
 
@@ -5686,6 +5934,8 @@ def _analisis_cortes_red(
     descomposicion_mobius: bool = False,
     dualidad_fuerte_rango2: bool = False,
     rango_cg_minimal: bool = False,
+    descomposicion_brecha_cg: bool = False,
+    gram_ciclos: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -6186,6 +6436,7 @@ def _analisis_cortes_red(
                             dualidad_fuerte=dualidad_fuerte,
                             dualidad_fuerte_rango2=dualidad_fuerte_rango2,
                             rango_cg_minimal=rango_cg_minimal,
+                            descomposicion_brecha_cg=descomposicion_brecha_cg,
                         )
                         if certificado is not None:
                             entrada_reparacion["certificado"] = certificado
@@ -6326,6 +6577,7 @@ def _analisis_cortes_red(
                     detalle_celdas=bool(conjunta.get("detalle_celdas", False)),
                     geometria_malla=bool(conjunta.get("geometria_malla", False)),
                     energia_malla=bool(conjunta.get("energia_malla", False)),
+                    regimen_malla=bool(conjunta.get("regimen_malla", False)),
                 )
                 if radio_conjunto is None:
                     continue
@@ -6348,6 +6600,9 @@ def _analisis_cortes_red(
                 )
                 energia_malla = (
                     radio_conjunto[11] if len(radio_conjunto) > 11 else None
+                )
+                regimen_malla = (
+                    radio_conjunto[12] if len(radio_conjunto) > 12 else None
                 )
                 entrada_malla: Dict[str, object] = {
                     "vertices": list(vertices),
@@ -6378,6 +6633,8 @@ def _analisis_cortes_red(
                     entrada_malla["geometria_malla"] = geometria_malla
                 if energia_malla is not None:
                     entrada_malla["energia_malla"] = energia_malla
+                if regimen_malla is not None:
+                    entrada_malla["regimen_malla"] = regimen_malla
                 estabilidades_capacidad.append(entrada_malla)
 
             # 18c: descomposicion de Mobius del defecto de las perturbaciones
@@ -6424,6 +6681,7 @@ def _analisis_cortes_red(
                         variables,
                         modulos,
                         acopladas,
+                        con_gram=gram_ciclos,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -7245,6 +7503,8 @@ def verificar_red(
             "descomposicion_mobius",
             "dualidad_fuerte_rango2",
             "rango_cg_minimal",
+            "descomposicion_brecha_cg",
+            "gram_ciclos",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -7765,6 +8025,26 @@ def verificar_red(
                 "el rango CG minimal del caudal no es un booleano"
             )
 
+        descomposicion_brecha_cg_red = flujo_tipado.get(
+            "descomposicion_brecha_cg", False
+        )
+        if not isinstance(descomposicion_brecha_cg_red, bool):
+            raise ValueError(
+                "la descomposicion de brecha CG del caudal no es un booleano"
+            )
+        if descomposicion_brecha_cg_red and not rango_cg_minimal_red:
+            raise ValueError(
+                "la descomposicion de brecha CG exige el rango CG minimal"
+            )
+
+        gram_ciclos_red = flujo_tipado.get("gram_ciclos", False)
+        if not isinstance(gram_ciclos_red, bool):
+            raise ValueError("el gram de ciclos del caudal no es un booleano")
+        if gram_ciclos_red and not descomposicion_mobius_red:
+            raise ValueError(
+                "el gram de ciclos exige la descomposicion de Mobius"
+            )
+
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
             crudas_cb = flujo_tipado["perturbaciones_capacidad_balance"]
@@ -7784,6 +8064,7 @@ def verificar_red(
                     "detalle_celdas",
                     "geometria_malla",
                     "energia_malla",
+                    "regimen_malla",
                 }
                 if not isinstance(crudo, dict):
                     raise ValueError(
@@ -7818,6 +8099,12 @@ def verificar_red(
                     raise ValueError(
                         "la bandera de energia de la malla no es un booleano"
                     )
+                if "regimen_malla" in crudo and not isinstance(
+                    crudo["regimen_malla"], bool
+                ):
+                    raise ValueError(
+                        "la bandera de regimen de la malla no es un booleano"
+                    )
                 if crudo.get("geometria_malla", False) and not crudo.get(
                     "detalle_celdas", False
                 ):
@@ -7829,6 +8116,12 @@ def verificar_red(
                 ):
                     raise ValueError(
                         "la energia de malla exige la geometria de malla"
+                    )
+                if crudo.get("regimen_malla", False) and not crudo.get(
+                    "energia_malla", False
+                ):
+                    raise ValueError(
+                        "el regimen de malla exige la energia de malla"
                     )
                 vertice_cb = crudo["vertice"]
                 borde_cb = crudo["borde"]
@@ -7904,6 +8197,8 @@ def verificar_red(
                     entrada_cb["geometria_malla"] = True
                 if crudo.get("energia_malla", False):
                     entrada_cb["energia_malla"] = True
+                if crudo.get("regimen_malla", False):
+                    entrada_cb["regimen_malla"] = True
                 capacidad_balance_red.append(entrada_cb)
             if len(set(claves_cb)) != len(claves_cb):
                 raise ValueError(
@@ -7956,6 +8251,8 @@ def verificar_red(
             descomposicion_mobius_red,
             dualidad_fuerte_rango2_red,
             rango_cg_minimal_red,
+            descomposicion_brecha_cg_red,
+            gram_ciclos_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
