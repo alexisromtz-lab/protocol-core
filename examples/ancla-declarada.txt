@@ -51,3 +51,11 @@
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=cb347dccfb11741a7ae588dfcdbf7c9b9c4789e1
 ruta=examples/predicado-censo.json
+#
+# 2026-12-05, sexto acto: el anillo 27 anade el operador de Hashimoto, la
+# formula explicita de Ihara y la curvatura de Gauss-Bonnet 2D; la pagina del
+# censo cambia de digest (a95a8b00… -> 0881375d…). Se reancla en el commit que
+# publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=351eb41a7689334c94410e102bdef18bbc44e1a1
+ruta=examples/predicado-censo.json
