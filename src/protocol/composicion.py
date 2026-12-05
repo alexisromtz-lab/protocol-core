@@ -1988,6 +1988,74 @@ class PerturbacionBidireccional:
 
 
 @dataclass(frozen=True)
+class PerturbacionCapacidadBalance:
+    """Una perturbacion conjunta de capacidad y balance (anillo 17b).
+
+    El eje de balance desplaza el termino independiente de la fila `vertice`:
+    `b_i(t) = b_i + t * delta_balance`. El eje de capacidad recorta la cota
+    superior del borde `borde`: `u_j(s) = u_j - s * delta_capacidad`. Los dos
+    pasos se evaluan sobre la malla `[0, limite_capacidad] x [0, limite_balance]`.
+
+    `delta_balance` no puede ser cero (no perturbaria nada) y
+    `delta_capacidad` es un entero positivo: recortar capacidad es restar, no
+    sumar. Un borde que no pertenece al corte o un vertice que no esta en el
+    se ignoran al publicar, igual que en los anillos 15 y 16.
+    """
+
+    vertice: str
+    borde: str
+    delta_balance: int
+    delta_capacidad: int
+    limite_balance: int
+    limite_capacidad: int
+
+    def __post_init__(self) -> None:
+        for nombre, valor in (("vertice", self.vertice), ("borde", self.borde)):
+            if not isinstance(valor, str) or not valor.strip():
+                raise ContratoViolado(
+                    "la perturbacion capacidad-balance no nombra su %s" % nombre,
+                    valor=valor,
+                )
+            if valor != valor.strip():
+                raise ContratoViolado(
+                    "el %s de la perturbacion capacidad-balance no esta canonizado"
+                    % nombre,
+                    valor=valor,
+                )
+        if (
+            isinstance(self.delta_balance, bool)
+            or not isinstance(self.delta_balance, int)
+            or self.delta_balance == 0
+        ):
+            raise ContratoViolado(
+                "el delta de balance no es un entero no nulo",
+                valor=self.delta_balance,
+            )
+        if (
+            isinstance(self.delta_capacidad, bool)
+            or not isinstance(self.delta_capacidad, int)
+            or self.delta_capacidad < 1
+        ):
+            raise ContratoViolado(
+                "el delta de capacidad no es un entero positivo",
+                valor=self.delta_capacidad,
+            )
+        for nombre, valor in (
+            ("limite_balance", self.limite_balance),
+            ("limite_capacidad", self.limite_capacidad),
+        ):
+            if (
+                isinstance(valor, bool)
+                or not isinstance(valor, int)
+                or valor < 0
+            ):
+                raise ContratoViolado(
+                    "el %s de la malla no es un entero no negativo" % nombre,
+                    valor=valor,
+                )
+
+
+@dataclass(frozen=True)
 class FlujoTipado:
     """El caudal descompuesto por `(sku, unidad)`: una fibra, no un promedio.
 
@@ -2021,6 +2089,13 @@ class FlujoTipado:
     #: Anillo 16b: pares de perturbaciones aplicadas juntas. Vacio conserva
     #: el radio direccional del anillo 15 sin publicar interferencia.
     perturbaciones_acopladas: Tuple[PerturbacionBidireccional, ...] = ()
+    #: Anillo 17a: busca la cota exacta de la clausura de Chvatal-Gomory de una
+    #: fila. Independiente de `dual_entero`: sin el, el certificado conserva el
+    #: metodo del anillo 16.
+    dual_cg: bool = False
+    #: Anillo 17b: perturbaciones conjuntas de capacidad y balance. Vacio
+    #: conserva el cuerpo del anillo 16 sin publicar malla.
+    perturbaciones_capacidad_balance: Tuple[PerturbacionCapacidadBalance, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2135,6 +2210,45 @@ class FlujoTipado:
             raise ContratoViolado(
                 "el flujo tipado declara dos perturbaciones acopladas iguales"
             )
+        if not isinstance(self.dual_cg, bool):
+            raise ContratoViolado(
+                "la activacion del dual CG no es un booleano",
+                valor=self.dual_cg,
+            )
+        capacidad_balance = tuple(
+            sorted(
+                self.perturbaciones_capacidad_balance,
+                key=lambda perturbacion: (
+                    perturbacion.vertice,
+                    perturbacion.borde,
+                    perturbacion.delta_balance,
+                    perturbacion.delta_capacidad,
+                    perturbacion.limite_balance,
+                    perturbacion.limite_capacidad,
+                ),
+            )
+        )
+        for perturbacion in capacidad_balance:
+            if not isinstance(perturbacion, PerturbacionCapacidadBalance):
+                raise ContratoViolado(
+                    "la perturbacion capacidad-balance del flujo no es de ese tipo",
+                    valor=type(perturbacion),
+                )
+        claves_capacidad_balance = [
+            (
+                perturbacion.vertice,
+                perturbacion.borde,
+                perturbacion.delta_balance,
+                perturbacion.delta_capacidad,
+                perturbacion.limite_balance,
+                perturbacion.limite_capacidad,
+            )
+            for perturbacion in capacidad_balance
+        ]
+        if len(set(claves_capacidad_balance)) != len(claves_capacidad_balance):
+            raise ContratoViolado(
+                "el flujo tipado declara dos perturbaciones capacidad-balance iguales"
+            )
         claves_empaque = [
             (empaque.etiqueta, empaque.sku, empaque.unidad) for empaque in empaques
         ]
@@ -2173,6 +2287,9 @@ class FlujoTipado:
         object.__setattr__(self, "ponderaciones", ponderaciones)
         object.__setattr__(self, "perturbaciones", perturbaciones)
         object.__setattr__(self, "perturbaciones_acopladas", acopladas)
+        object.__setattr__(
+            self, "perturbaciones_capacidad_balance", capacidad_balance
+        )
         object.__setattr__(
             self,
             "partidas",
@@ -2705,6 +2822,13 @@ class CertificadoMinimalidad:
     multiplicadores: Tuple[int, ...] = ()
     cota_dual: int = 0
     rango_dual: Tuple[int, int] = ()
+    #: Anillo 17a: valor alcanzable que realiza la cota de Chvatal-Gomory
+    #: (el mas cercano al objetivo dual; el menor si hay empate).
+    base_cg: int = 0
+    #: Anillo 17a: rango exacto de `lambda^T M x` sobre la caja entera.
+    rango_cg: Tuple[int, int] = ()
+    #: Anillo 17a: conjunto alcanzable exacto, solo si es pequeno.
+    alcanzables_cg: Tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2827,6 +2951,47 @@ class EstabilidadBidireccional:
     distancia_diagonal: int = 0
     testigo_diagonal: Tuple[int, ...] = ()
     residuo_diagonal: Tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class EstabilidadCapacidadBalance:
+    """Malla exacta de una perturbacion conjunta capacidad-balance (17b).
+
+    Para cada celda `(t, s)` de la malla se separan dos preguntas: si la
+    relajacion racional `M x = b(t)`, `l <= x <= u(s)` tiene solucion y si la
+    tiene **entera**. Las celdas racionales sin entero son la interferencia
+    reticular: el recorte de capacidad y el desplazamiento de balance no
+    rompen la igualdad, pero dejan fuera la congruencia.
+
+    `radio_balance` y `radio_capacidad` son los primeros cortes por eje (mayor
+    prefijo con plan entero). `radio_capacidad_seguro` y
+    `radio_balance_seguro` son la caja `[0, r_c] x [0, r_b]` de mayor area
+    ancorada en el origen con **todas** sus celdas enteras; el desempate
+    prefiere el radio de capacidad y luego el de balance. `seguro` dice si esa
+    caja existe (la celda `(0, 0)` ya entera). `motivo` vale
+    `"sin_plan_entero_inicial"` si la celda inicial no es entera y
+    `"limite_de_malla"` si la caja segura toca el borde declarado.
+    """
+
+    vertices: Tuple[str, ...]
+    sku: str
+    unidad: str
+    bordes: Tuple[str, ...]
+    vertice: str
+    borde: str
+    delta_balance: int
+    delta_capacidad: int
+    limite_balance: int
+    limite_capacidad: int
+    radio_balance: int
+    radio_capacidad: int
+    radio_balance_seguro: int
+    radio_capacidad_seguro: int
+    seguro: bool
+    celdas_racionales: int
+    celdas_enteras: int
+    interferencias_reticulares: Tuple[Tuple[int, int], ...] = ()
+    motivo: str = ""
 
 
 def _granularidad_de_conversiones(
@@ -4721,6 +4886,190 @@ def _cota_dual_entera(
     return mejor[0], mejor[1], mejor[2], mejor[3], mejor[4], explorados
 
 
+#: Anillo 17a: ancho maximo de la caja de valores `lambda^T M x` que se recorre
+#: con la mochila acotada exacta. No es un techo de exactitud: por encima de el
+#: el multiplicador se descarta y el certificado cae al reticulado del anillo 16.
+LIMITE_CG = 20000
+
+#: Anillo 17a: cuantos valores alcanzables se publican. La cota y el rango se
+#: calculan siempre que quepan en `LIMITE_CG`; la lista solo viaja si es corta.
+LIMITE_ALCANZABLES_CG = 256
+
+
+def _alcanzables_cg(
+    coeficientes: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[int],
+    limite_cg: int = LIMITE_CG,
+) -> Optional[Tuple[int, int, Tuple[int, ...]]]:
+    """Conjunto exacto de `c . x` con `x` entero en la caja (anillo 17a).
+
+    La relajacion de rango 0 del anillo 16 solo retiene la congruencia
+    `c . x ≡ 0 (mod gcd(c))` y el rango `[bajo, alto]`. La clausura de
+    Chvatal-Gomory de una sola fila es el semigrupo **acotado** que la caja
+    permite: el conjunto finito de sumas alcanzables. Se calcula con una
+    mochila 0/1 exacta sobre los bits de un entero de Python, descomponiendo
+    cada cota en potencias de dos para no pagar `u_j - l_j` pasos.
+
+    Devuelve `(bajo, alto, valores)` con `valores` ordenado y sin repeticion,
+    o `None` si el ancho supera `limite_cg`. El sesgo `bajo` es el minimo
+    teorico, no el minimo observado, de modo que la caja de bits siempre
+    contiene todas las sumas parciales: ninguna se pierde por un recorte.
+    """
+
+    columnas = len(coeficientes)
+    if columnas == 0 or len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    pares = [
+        (int(coeficientes[j]), int(inferiores[j]), int(superiores[j]))
+        for j in range(columnas)
+    ]
+    if any(bajo > alto for _c, bajo, alto in pares):
+        return None
+    bajo = sum(c * (l if c >= 0 else u) for c, l, u in pares)
+    alto = sum(c * (u if c >= 0 else l) for c, l, u in pares)
+    ancho = alto - bajo
+    if ancho < 0 or ancho + 1 > limite_cg:
+        return None
+    cero = sum(c * l for c, l, u in pares)
+    bits = 1 << (cero - bajo)
+    mascara = (1 << (ancho + 1)) - 1
+    for c, l, u in pares:
+        restantes = u - l
+        if c == 0 or restantes == 0:
+            continue
+        paso = abs(c)
+        bloque = 1
+        while restantes > 0:
+            toma = min(bloque, restantes)
+            desplazamiento = paso * toma
+            if c > 0:
+                bits |= bits << desplazamiento
+            else:
+                bits |= bits >> desplazamiento
+            bits &= mascara
+            restantes -= toma
+            bloque <<= 1
+    valores: List[int] = []
+    posicion = 0
+    while bits:
+        if bits & 1:
+            valores.append(bajo + posicion)
+        bits >>= 1
+        posicion += 1
+    return bajo, alto, tuple(valores)
+
+
+def _cota_dual_cg(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    limite_duales: int = LIMITE_DUALES,
+    limite_cg: int = LIMITE_CG,
+) -> Optional[Tuple[int, Tuple[int, ...], int, int, int, int, int, Tuple[int, int], Tuple[int, ...]]]:
+    """Cota dual exacta por la clausura de Chvatal-Gomory (anillo 17a).
+
+    Para cada multiplicador `lambda` con `|lambda_i| <= w_i` se calcula el
+    conjunto **exacto** de valores `lambda^T M x` sobre la caja. La cota es la
+    distancia de `lambda . b` a ese conjunto; nunca supera la distancia minima
+    y, a diferencia del reticulado de 16a, no se conforma con la congruencia.
+    Se devuelve el primer multiplicador que alcanza `distancia`, en el mismo
+    orden lexicografico del anillo 16, o `None` si ninguno la alcanza dentro de
+    los limites declarados.
+
+    Tupla devuelta:
+    `(cota, lambda, bajo, alto, modulo, explorados, base, rango_cg, valores)`.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if len(pesos) != filas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if limite_duales < 1 or limite_cg < 1:
+        return None
+    tamano = 1
+    for peso in pesos:
+        tamano *= 2 * int(peso) + 1
+        if tamano > limite_duales:
+            break
+    if tamano <= limite_duales:
+        candidatos = (
+            lam
+            for lam in itertools.product(
+                *(range(-int(peso), int(peso) + 1) for peso in pesos)
+            )
+            if any(valor != 0 for valor in lam)
+        )
+    else:
+        candidatos = (
+            lam
+            for indice in range(filas)
+            for paso in range(1, int(pesos[indice]) + 1)
+            for lam in (
+                tuple(
+                    paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+                tuple(
+                    -paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+            )
+        )
+    explorados = 0
+    objetivo_buscado = int(distancia)
+    for lam in candidatos:
+        if any(isinstance(valor, bool) or not isinstance(valor, int) for valor in lam):
+            continue
+        explorados += 1
+        coeficientes = tuple(
+            sum(int(lam[i]) * int(matriz[i][j]) for i in range(filas))
+            for j in range(columnas)
+        )
+        conjunto = _alcanzables_cg(coeficientes, lows, highs, limite_cg)
+        if conjunto is None:
+            continue
+        bajo, alto, valores = conjunto
+        if not valores:
+            continue
+        objetivo = sum(int(lam[i]) * int(terminos[i]) for i in range(filas))
+        base = min(valores, key=lambda valor: (abs(objetivo - valor), valor))
+        cota = abs(objetivo - base)
+        if cota != objetivo_buscado:
+            continue
+        modulo = 0
+        for coeficiente in coeficientes:
+            modulo = gcd(modulo, abs(coeficiente))
+        return (
+            cota,
+            tuple(int(valor) for valor in lam),
+            bajo,
+            alto,
+            modulo,
+            explorados,
+            base,
+            (valores[0], valores[-1]),
+            valores,
+        )
+    return None
+
+
 def _certificado_minimalidad(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -4732,6 +5081,7 @@ def _certificado_minimalidad(
     limite_puntos: int = 200000,
     dual: bool = False,
     limite_duales: int = LIMITE_DUALES,
+    dual_cg: bool = False,
 ) -> Optional[CertificadoMinimalidad]:
     """Certifica que ningun punto de la caja mejora la reparacion ponderada.
 
@@ -4744,7 +5094,14 @@ def _certificado_minimalidad(
     El anillo 16a, cuando `dual` esta activo, intenta primero una cota dual
     entera multicelda. Si la cota iguala la distancia, el certificado es
     `dual_entero` y no hace falta barrer; si no alcanza, se conserva el
-    metodo del anillo 15 como respaldo.
+    metodo del anillo 15 como respaldo. El anillo 17a, cuando `dual_cg` esta
+    activo, intenta antes la clausura de Chvatal-Gomory de una fila: la cota
+    es la distancia al conjunto **exacto** de valores alcanzables, no al
+    reticulado de la congruencia. La cota iguala la distancia si y solo si el
+    semigrupo acotado certifica el minimo; entonces el metodo es `dual_cg` y
+    publica el valor testigo `base_cg`, el rango exacto `rango_cg` y, si es
+    corto, el conjunto `alcanzables_cg`. `dual` y `dual_cg` son interruptores
+    independientes: activar solo el segundo no promete el primero.
     """
 
     filas = len(matriz)
@@ -4763,6 +5120,55 @@ def _certificado_minimalidad(
     if any(alto is None for alto in highs):
         return None
     volumen = _volumen_de_caja(lows, highs)  # type: ignore[arg-type]
+    if dual_cg:
+        cota_cg = _cota_dual_cg(
+            matriz,
+            terminos,
+            inferiores,
+            superiores,
+            pesos,
+            int(distancia),
+            limite_duales=limite_duales,
+        )
+        if cota_cg is not None:
+            (
+                valor,
+                multiplicadores,
+                bajo,
+                alto,
+                modulo,
+                explorados,
+                base,
+                rango_cg,
+                valores,
+            ) = cota_cg
+            if valor > int(distancia):
+                raise ContratoViolado(
+                    "la cota CG excede la distancia minima",
+                    cota=valor,
+                    distancia=int(distancia),
+                )
+            if valor == int(distancia) and valor > 0:
+                publicados = (
+                    valores
+                    if len(valores) <= LIMITE_ALCANZABLES_CG
+                    else ()
+                )
+                return CertificadoMinimalidad(
+                    metodo="dual_cg",
+                    filas=filas,
+                    columnas=columnas,
+                    distancia=int(distancia),
+                    modulo=modulo,
+                    puntos_explorados=explorados,
+                    limite_puntos=limite_duales,
+                    multiplicadores=multiplicadores,
+                    cota_dual=valor,
+                    rango_dual=(bajo, alto),
+                    base_cg=base,
+                    rango_cg=rango_cg,
+                    alcanzables_cg=publicados,
+                )
     if dual:
         cota = _cota_dual_entera(
             matriz,
@@ -4853,6 +5259,14 @@ def _primer_punto_entero(
 #: Limite declarado del barrido direccional del anillo 15b. No es un techo de
 #: exactitud: al alcanzarlo el radio se publica con `motivo = "limite_de_radio"`.
 LIMITE_RADIO = 16
+
+#: Anillo 17b: lado de la malla capacidad-balance. Al alcanzarlo la caja segura
+#: se publica con `motivo = "limite_de_malla"`; no se extrapola fuera de el.
+LIMITE_MALLA = 8
+
+#: Anillo 17b: techo de combinaciones del test de factibilidad racional exacta.
+#: Por encima, la perturbacion no publica malla (`None`).
+LIMITE_RACIONAL = 200000
 
 
 def _radio_estabilidad(
@@ -5047,6 +5461,348 @@ def _radio_bidireccional(
     )
 
 
+def _resolver_exacto(
+    filas: Sequence[Sequence[Fraction]],
+    terminos: Sequence[Fraction],
+) -> Optional[Tuple[Fraction, ...]]:
+    """Solucion particular exacta de `A x = b` por eliminacion de Gauss.
+
+    `A` es una matriz de `Fraction`; el sistema puede estar sobredeterminado.
+    Se devuelve la solucion con las variables libres en cero, o `None` si el
+    sistema es incompatible. No se usa `float` en ningun paso.
+    """
+
+    m = len(filas)
+    if m == 0:
+        return ()
+    p = len(filas[0])
+    if any(len(fila) != p for fila in filas) or len(terminos) != m:
+        return None
+    aumentada = [
+        [Fraction(filas[i][j]) for j in range(p)] + [Fraction(terminos[i])]
+        for i in range(m)
+    ]
+    pivote_fila = 0
+    pivotes: List[int] = []
+    for columna in range(p):
+        eleccion = next(
+            (
+                fila
+                for fila in range(pivote_fila, m)
+                if aumentada[fila][columna] != 0
+            ),
+            None,
+        )
+        if eleccion is None:
+            continue
+        aumentada[pivote_fila], aumentada[eleccion] = (
+            aumentada[eleccion],
+            aumentada[pivote_fila],
+        )
+        pivote = aumentada[pivote_fila][columna]
+        aumentada[pivote_fila] = [valor / pivote for valor in aumentada[pivote_fila]]
+        for fila in range(m):
+            if fila == pivote_fila:
+                continue
+            factor = aumentada[fila][columna]
+            if factor != 0:
+                aumentada[fila] = [
+                    aumentada[fila][k] - factor * aumentada[pivote_fila][k]
+                    for k in range(p + 1)
+                ]
+        pivotes.append(columna)
+        pivote_fila += 1
+        if pivote_fila == m:
+            break
+    for fila in range(m):
+        if all(aumentada[fila][columna] == 0 for columna in range(p)):
+            if aumentada[fila][p] != 0:
+                return None
+    solucion = [Fraction(0) for _ in range(p)]
+    for fila, columna in enumerate(pivotes):
+        solucion[columna] = aumentada[fila][p]
+    return tuple(solucion)
+
+
+def _columnas_independientes(
+    matriz: Sequence[Sequence[int]], columnas: Sequence[int]
+) -> bool:
+    """¿Las columnas elegidas de `matriz` son linealmente independientes?"""
+
+    if not columnas:
+        return True
+    filas = len(matriz)
+    # El rango de columnas es el numero de columnas si y solo si no queda
+    # ninguna variable libre en la eliminacion.
+    rango = 0
+    copia = [
+        [Fraction(matriz[i][j]) for j in columnas] for i in range(filas)
+    ]
+    if not copia:
+        return False
+    fila_pivote = 0
+    for columna in range(len(columnas)):
+        eleccion = next(
+            (
+                fila
+                for fila in range(fila_pivote, filas)
+                if copia[fila][columna] != 0
+            ),
+            None,
+        )
+        if eleccion is None:
+            continue
+        copia[fila_pivote], copia[eleccion] = copia[eleccion], copia[fila_pivote]
+        pivote = copia[fila_pivote][columna]
+        copia[fila_pivote] = [valor / pivote for valor in copia[fila_pivote]]
+        for fila in range(filas):
+            if fila == fila_pivote:
+                continue
+            factor = copia[fila][columna]
+            if factor != 0:
+                copia[fila] = [
+                    copia[fila][k] - factor * copia[fila_pivote][k]
+                    for k in range(len(columnas))
+                ]
+        rango += 1
+        fila_pivote += 1
+        if fila_pivote == filas:
+            break
+    return rango == len(columnas)
+
+
+def _factible_racional(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[int],
+    limite_racional: int = LIMITE_RACIONAL,
+) -> Optional[bool]:
+    """¿Tiene solucion racional `M x = b`, `l <= x <= u`? Exacto (anillo 17b).
+
+    Si el poliedro acotado es no vacio, tiene un vertice: en el, a lo sumo
+    `rango(M)` variables no estan en una cota. Se enumeran todas las elecciones
+    de variables libres con columnas independientes y todas las asignaciones
+    de las restantes a una cota; cada sistema se resuelve con `Fraction` y se
+    comprueba dentro de la caja. Devuelve `None` si hay que explorar mas de
+    `limite_racional` combinaciones: no se publica una respuesta sin pagarla.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0:
+        return True if not filas else None
+    if len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    lows = [int(valor) for valor in inferiores]
+    highs = [int(valor) for valor in superiores]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return False
+    combinaciones = 0
+    tope = min(filas, columnas)
+    for tamano in range(0, tope + 1):
+        for libres in itertools.combinations(range(columnas), tamano):
+            if not _columnas_independientes(matriz, libres):
+                continue
+            fijas = [j for j in range(columnas) if j not in libres]
+            for eleccion in itertools.product((0, 1), repeat=len(fijas)):
+                combinaciones += 1
+                if combinaciones > limite_racional:
+                    return None
+                punto = [0] * columnas
+                for indice, j in enumerate(fijas):
+                    punto[j] = highs[j] if eleccion[indice] else lows[j]
+                derecho = [
+                    Fraction(int(terminos[i]))
+                    - sum(
+                        Fraction(int(matriz[i][j])) * punto[j] for j in fijas
+                    )
+                    for i in range(filas)
+                ]
+                submatriz = [
+                    [Fraction(int(matriz[i][j])) for j in libres]
+                    for i in range(filas)
+                ]
+                solucion = _resolver_exacto(submatriz, derecho)
+                if solucion is None:
+                    continue
+                if all(
+                    lows[j] <= solucion[indice] <= highs[j]
+                    for indice, j in enumerate(libres)
+                ):
+                    return True
+    return False
+
+
+def _radio_capacidad_balance(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    indice_vertice: int,
+    direccion_balance: int,
+    indice_borde: int,
+    paso_capacidad: int,
+    limite_balance: int = LIMITE_MALLA,
+    limite_capacidad: int = LIMITE_MALLA,
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[
+        int,
+        int,
+        int,
+        int,
+        bool,
+        int,
+        int,
+        Tuple[Tuple[int, int], ...],
+        str,
+    ]
+]:
+    """Malla exacta de una perturbacion capacidad-balance (anillo 17b).
+
+    Devuelve `(radio_balance, radio_capacidad, radio_balance_seguro,
+    radio_capacidad_seguro, seguro, celdas_racionales, celdas_enteras,
+    interferencias, motivo)`. Los radios por eje son primeros cortes; la caja
+    segura es la de mayor area ancorada en el origen con todas sus celdas
+    enteras. `interferencias` lista las celdas racionales sin entero.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if not (0 <= indice_vertice < filas) or not (0 <= indice_borde < columnas):
+        return None
+    if (
+        isinstance(direccion_balance, bool)
+        or not isinstance(direccion_balance, int)
+        or direccion_balance == 0
+    ):
+        return None
+    if (
+        isinstance(paso_capacidad, bool)
+        or not isinstance(paso_capacidad, int)
+        or paso_capacidad < 1
+    ):
+        return None
+    if limite_balance < 0 or limite_capacidad < 0:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if _volumen_de_caja(lows, highs) > limite_puntos:
+        return None
+
+    def terminos_en(balance: int) -> List[int]:
+        valores = [int(valor) for valor in terminos]
+        valores[indice_vertice] += balance * direccion_balance
+        return valores
+
+    def superiores_en(capacidad: int) -> Optional[Tuple[int, ...]]:
+        valores = list(highs)
+        valores[indice_borde] -= capacidad * paso_capacidad
+        if valores[indice_borde] < lows[indice_borde]:
+            return None
+        return tuple(valores)
+
+    def entero(balance: int, capacidad: int) -> bool:
+        techo = superiores_en(capacidad)
+        if techo is None:
+            return False
+        return (
+            _primer_punto_entero(
+                matriz, terminos_en(balance), lows, techo
+            )
+            is not None
+        )
+
+    def racional(balance: int, capacidad: int) -> bool:
+        techo = superiores_en(capacidad)
+        if techo is None:
+            return False
+        resultado = _factible_racional(
+            matriz, terminos_en(balance), lows, techo
+        )
+        return resultado is True
+
+    enteras = {
+        (balance, capacidad): entero(balance, capacidad)
+        for balance in range(limite_balance + 1)
+        for capacidad in range(limite_capacidad + 1)
+    }
+    celdas_enteras = sum(1 for valor in enteras.values() if valor)
+    interferencias: List[Tuple[int, int]] = []
+    celdas_racionales = 0
+    for (balance, capacidad), es_entera in enteras.items():
+        if es_entera:
+            celdas_racionales += 1
+        elif racional(balance, capacidad):
+            celdas_racionales += 1
+            interferencias.append((capacidad, balance))
+    interferencias.sort()
+
+    def prefijo_entero(crece_capacidad: bool) -> int:
+        ultimo = -1
+        for paso in range(0, (limite_capacidad if crece_capacidad else limite_balance) + 1):
+            celda = (0, paso) if crece_capacidad else (paso, 0)
+            if not enteras.get(celda, False):
+                break
+            ultimo = paso
+        return max(ultimo, 0)
+
+    radio_capacidad = prefijo_entero(True)
+    radio_balance = prefijo_entero(False)
+
+    mejor: Tuple[int, int, int] = (-1, -1, -1)
+    for capacidad in range(limite_capacidad + 1):
+        for balance in range(limite_balance + 1):
+            if not all(
+                enteras.get((t, s), False)
+                for t in range(balance + 1)
+                for s in range(capacidad + 1)
+            ):
+                continue
+            area = (capacidad + 1) * (balance + 1)
+            clave = (area, capacidad, balance)
+            if clave > mejor:
+                mejor = clave
+    seguro = mejor[0] > 0
+    if seguro:
+        radio_capacidad_seguro = mejor[1]
+        radio_balance_seguro = mejor[2]
+    else:
+        radio_capacidad_seguro = 0
+        radio_balance_seguro = 0
+
+    motivo = ""
+    if not enteras.get((0, 0), False):
+        motivo = "sin_plan_entero_inicial"
+    elif (
+        radio_capacidad_seguro >= limite_capacidad
+        and radio_balance_seguro >= limite_balance
+    ):
+        motivo = "limite_de_malla"
+    return (
+        radio_balance,
+        radio_capacidad,
+        radio_balance_seguro,
+        radio_capacidad_seguro,
+        seguro,
+        celdas_racionales,
+        celdas_enteras,
+        tuple(interferencias),
+        motivo,
+    )
+
+
 def _defecto_ternario(
     simple_a: BrechaIntegralidad,
     simple_b: BrechaIntegralidad,
@@ -5120,6 +5876,226 @@ def _defecto_ternario(
         - base
     )
     return delta_3, delta_ab, delta_ac, delta_bc
+
+
+def _mobius_de_defectos(
+    deficits: Mapping[int, Fraction],
+    k: int,
+    deficit_vacio: Fraction = Fraction(0),
+) -> Dict[int, Fraction]:
+    """Transformada de Mobius exacta sobre los subconjuntos de `k` modulos (17c).
+
+    `deficits` asocia a cada mascara no vacia `S` (bits 0..k-1) el deficit
+    firmado `mu(S)`. Devuelve `Delta(S) = sum_{T subconjunto de S}
+    (-1)^(|S|-|T|) mu(T)` para toda `S` no vacia, con `mu(vacio) =
+    deficit_vacio`. La identidad inversa es
+
+        mu(S) = sum_{T subconjunto de S} Delta(T),
+
+    de modo que la descomposicion no pierde ni inventa defecto. Solo se
+    admiten `k` en `{3, 4}` y valores `int` o `Fraction`: un `float` no es una
+    medida exacta y se rechaza.
+    """
+
+    if k not in (3, 4):
+        raise ContratoViolado(
+            "la transformada de Mobius solo cubre tres o cuatro modulos",
+            valor=k,
+        )
+    if isinstance(deficit_vacio, float) or not isinstance(
+        deficit_vacio, (int, Fraction)
+    ):
+        raise ContratoViolado(
+            "la linea base de Mobius no es exacta", valor=deficit_vacio
+        )
+    completo = (1 << k) - 1
+    valores: Dict[int, Fraction] = {0: Fraction(deficit_vacio)}
+    for mascara in range(1, completo + 1):
+        if mascara not in deficits:
+            raise ContratoViolado(
+                "la descomposicion de Mobius no declara un subconjunto",
+                valor=mascara,
+            )
+        crudo = deficits[mascara]
+        if isinstance(crudo, bool) or not isinstance(crudo, (int, Fraction)):
+            raise ContratoViolado(
+                "el deficit de Mobius no es exacto", valor=crudo
+            )
+        valores[mascara] = Fraction(crudo)
+    sobrantes = set(deficits) - set(range(1, completo + 1))
+    if sobrantes:
+        raise ContratoViolado(
+            "la descomposicion de Mobius declara una mascara fuera de rango",
+            valor=sorted(sobrantes),
+        )
+    resultado: Dict[int, Fraction] = {}
+    for mascara in range(1, completo + 1):
+        tamano = bin(mascara).count("1")
+        acumulado = Fraction(0)
+        subconjunto = mascara
+        while True:
+            signo = -1 if ((tamano - bin(subconjunto).count("1")) % 2) else 1
+            acumulado += signo * valores[subconjunto]
+            if subconjunto == 0:
+                break
+            subconjunto = (subconjunto - 1) & mascara
+        resultado[mascara] = acumulado
+    return resultado
+
+
+def _cliques_de_acoplamiento(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> Tuple[Tuple[int, ...], ...]:
+    """Cliques maximales del grafo de acoplamiento de `k` modulos (17c).
+
+    Un grafo no dirigido sobre `{0, ..., k-1}`. Si el defecto se descompone
+    como suma de interacciones soportadas en las aristas (modelo grafico), el
+    soporte de su transformada de Mobius queda contenido en los subconjuntos de
+    los cliques maximales. En un arbol los cliques maximales son aristas, asi
+    que solo sobreviven los pares. En un triangulo (el unico ciclo de tres
+    nodos) el clique maximal es el conjunto completo. Un ciclo de cuatro no es
+    un clique: sus cliques maximales siguen siendo aristas, y por eso el
+    conjunto completo no aparece en el soporte de un modelo puramente
+    arista-a-arista. Se enumeran los cliques por fuerza bruta porque `k` es 3 o
+    4.
+    """
+
+    if k not in (3, 4):
+        raise ContratoViolado(
+            "el acoplamiento solo cubre tres o cuatro modulos", valor=k
+        )
+    adyacencia = [[False] * k for _ in range(k)]
+    for arista in aristas:
+        if (
+            not isinstance(arista, (tuple, list))
+            or len(arista) != 2
+        ):
+            raise ContratoViolado(
+                "la arista de acoplamiento no es un par", valor=arista
+            )
+        primero, segundo = int(arista[0]), int(arista[1])
+        if (
+            primero == segundo
+            or not (0 <= primero < k)
+            or not (0 <= segundo < k)
+        ):
+            raise ContratoViolado(
+                "la arista de acoplamiento sale del grafo", valor=arista
+            )
+        adyacencia[primero][segundo] = True
+        adyacencia[segundo][primero] = True
+    cliques: List[Tuple[int, ...]] = []
+    for mascara in range(1, 1 << k):
+        miembros = tuple(
+            indice for indice in range(k) if mascara & (1 << indice)
+        )
+        if all(
+            adyacencia[miembros[i]][miembros[j]]
+            for i in range(len(miembros))
+            for j in range(i + 1, len(miembros))
+        ):
+            cliques.append(miembros)
+    maximales = tuple(
+        clique
+        for clique in cliques
+        if not any(
+            set(clique) < set(otro) for otro in cliques
+        )
+    )
+    return maximales
+
+
+def _soporte_de_mobius(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> Tuple[int, ...]:
+    """Mascaras que la estructura de acoplamiento permite no nulas (17c)."""
+
+    soporte: set[int] = set()
+    for clique in _cliques_de_acoplamiento(aristas, k):
+        mascara = 0
+        for indice in clique:
+            mascara |= 1 << indice
+        subconjunto = mascara
+        while True:
+            soporte.add(subconjunto)
+            if subconjunto == 0:
+                break
+            subconjunto = (subconjunto - 1) & mascara
+    soporte.discard(0)
+    return tuple(sorted(soporte))
+
+
+def _criterio_de_acoplamiento(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> Tuple[str, Tuple[int, ...], Tuple[int, ...]]:
+    """Clasifica el acoplamiento y predice el soporte de Mobius (anillo 17c).
+
+    Devuelve `(clase, soporte, violaciones)` donde `clase` es `"arbol"`,
+    `"un_ciclo"`, `"ciclo_parcial"` o `"otro"`, y `soporte` son las mascaras
+    que la estructura permite. La clase se decide por componentes y aristas:
+
+    - arbol: conexo con `k - 1` aristas; ningun `Delta_S` con `|S| >= 3`.
+    - un_ciclo: conexo con `k` aristas y todos los grados iguales a 2. Con
+      `k = 3` es un triangulo y el soporte incluye el conjunto completo; con
+      `k = 4` es un ciclo de cuatro, que no es clique, y el soporte sigue sin
+      subconjuntos de tres o mas. La clase no promete el conjunto completo.
+    - ciclo_parcial: conexo con `k` aristas pero algun grado distinto de 2; el
+      triangulo que contenga, si lo hay, aporta su clique.
+    - otro: cualquier otra forma; el soporte es el que el grafo permite y no se
+      promete nada mas.
+
+    `violaciones` queda vacia porque esta funcion solo predice; el contraste
+    con los `Delta` medidos lo hace quien la llama. El soporte es una
+    prediccion **condicionada al modelo grafico**: no afirma que un `Delta_S`
+    fuera del soporte sea cero para un defecto arbitrario, sino que una
+    descomposicion sobre las aristas no puede generarlo.
+    """
+
+    if k not in (3, 4):
+        raise ContratoViolado(
+            "el criterio de acoplamiento solo cubre tres o cuatro modulos",
+            valor=k,
+        )
+    adyacencia = [set() for _ in range(k)]
+    normalizadas: List[Tuple[int, int]] = []
+    for arista in aristas:
+        primero, segundo = int(arista[0]), int(arista[1])
+        if primero == segundo or not (0 <= primero < k) or not (0 <= segundo < k):
+            raise ContratoViolado(
+                "la arista de acoplamiento sale del grafo", valor=arista
+            )
+        if primero > segundo:
+            primero, segundo = segundo, primero
+        normalizadas.append((primero, segundo))
+    for primero, segundo in sorted(set(normalizadas)):
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    vistas = {0}
+    pila = [0]
+    while pila:
+        nodo = pila.pop()
+        for vecino in adyacencia[nodo]:
+            if vecino not in vistas:
+                vistas.add(vecino)
+                pila.append(vecino)
+    conexo = len(vistas) == k
+    aristas_unicas = set(normalizadas)
+    if not conexo:
+        clase = "otro"
+    elif len(aristas_unicas) == k - 1:
+        clase = "arbol"
+    elif len(aristas_unicas) == k:
+        # La unica componente ciclica es el grafo entero si y solo si todos
+        # los grados son 2 (un ciclo que cubre los k modulos).
+        clase = (
+            "un_ciclo"
+            if all(len(adyacencia[nodo]) == 2 for nodo in range(k))
+            else "ciclo_parcial"
+        )
+    else:
+        clase = "otro"
+    soporte = _soporte_de_mobius(tuple(sorted(aristas_unicas)), k)
+    return clase, soporte, ()
 
 
 def _defecto_de_frontera(
@@ -5950,6 +6926,22 @@ def _reparacion_entera_dict(
                 if certificado.metodo == "dual_entero"
                 else {}
             ),
+            **(
+                {
+                    "multiplicadores": list(certificado.multiplicadores),
+                    "cota_dual": certificado.cota_dual,
+                    "rango_dual": list(certificado.rango_dual),
+                    "base_cg": certificado.base_cg,
+                    "rango_cg": list(certificado.rango_cg),
+                    **(
+                        {"alcanzables_cg": list(certificado.alcanzables_cg)}
+                        if certificado.alcanzables_cg
+                        else {}
+                    ),
+                }
+                if certificado.metodo == "dual_cg"
+                else {}
+            ),
             "limite_puntos": certificado.limite_puntos,
         }
     return cuerpo
@@ -6003,6 +6995,36 @@ def _estabilidad_bidireccional_dict(
     }
 
 
+def _estabilidad_capacidad_balance_dict(
+    estabilidad: EstabilidadCapacidadBalance,
+) -> Dict[str, object]:
+    """Serializa la malla exacta de capacidad y balance (17b)."""
+
+    return {
+        "vertices": list(estabilidad.vertices),
+        "sku": estabilidad.sku,
+        "unidad": estabilidad.unidad,
+        "bordes": list(estabilidad.bordes),
+        "vertice": estabilidad.vertice,
+        "borde": estabilidad.borde,
+        "delta_balance": estabilidad.delta_balance,
+        "delta_capacidad": estabilidad.delta_capacidad,
+        "limite_balance": estabilidad.limite_balance,
+        "limite_capacidad": estabilidad.limite_capacidad,
+        "radio_balance": estabilidad.radio_balance,
+        "radio_capacidad": estabilidad.radio_capacidad,
+        "radio_balance_seguro": estabilidad.radio_balance_seguro,
+        "radio_capacidad_seguro": estabilidad.radio_capacidad_seguro,
+        "seguro": estabilidad.seguro,
+        "celdas_racionales": estabilidad.celdas_racionales,
+        "celdas_enteras": estabilidad.celdas_enteras,
+        "interferencias_reticulares": [
+            list(celda) for celda in estabilidad.interferencias_reticulares
+        ],
+        "motivo": estabilidad.motivo,
+    }
+
+
 def _margen_entero_dict(margen: MargenEntero) -> Dict[str, object]:
     """Serializa el margen entero de una capacidad compartida."""
 
@@ -6035,6 +7057,7 @@ def _analisis_cortes(
     Tuple[MargenEntero, ...],
     Tuple[RadioEstabilidad, ...],
     Tuple[EstabilidadBidireccional, ...],
+    Tuple[EstabilidadCapacidadBalance, ...],
 ]:
     """Contrae los cortes ciegos y decide que se puede deducir de ellos.
 
@@ -6061,7 +7084,7 @@ def _analisis_cortes(
     """
 
     if flujo_tipado is None:
-        return (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()
+        return (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()
     granularidades = _granularidad_de_conversiones(flujo_tipado.conversiones)
     empaques = {
         (empaque.etiqueta, empaque.sku, empaque.unidad): empaque.factor_entero
@@ -6137,6 +7160,7 @@ def _analisis_cortes(
     margenes: List[MargenEntero] = []
     radios: List[RadioEstabilidad] = []
     estabilidades: List[EstabilidadBidireccional] = []
+    estabilidades_capacidad: List[EstabilidadCapacidadBalance] = []
 
     for miembros in grupos.values():
         vertices = tuple(sorted(miembros))
@@ -6541,6 +7565,7 @@ def _analisis_cortes(
                             reparacion[0],
                             reparacion[1],
                             dual=flujo_tipado.dual_entero,
+                            dual_cg=flujo_tipado.dual_cg,
                         )
                     reparaciones.append(
                         ReparacionEntera(
@@ -6670,6 +7695,65 @@ def _analisis_cortes(
                         distancia_diagonal=distancia_diagonal,
                         testigo_diagonal=testigo_diagonal,
                         residuo_diagonal=residuo_diagonal,
+                    )
+                )
+
+            # 17b: perturbacion conjunta de capacidad y balance. La malla
+            # separa las celdas racionalmente factibles de las enteras y
+            # publica la caja segura maximal. Opt-in: sin declaracion el
+            # cuerpo del anillo 16 no cambia.
+            for conjunta in flujo_tipado.perturbaciones_capacidad_balance:
+                if (
+                    conjunta.vertice not in vertices
+                    or conjunta.borde not in variables
+                ):
+                    continue
+                radio_conjunto = _radio_capacidad_balance(
+                    matriz_lp,
+                    terminos,
+                    inferiores,
+                    superiores,
+                    vertices.index(conjunta.vertice),
+                    conjunta.delta_balance,
+                    variables.index(conjunta.borde),
+                    conjunta.delta_capacidad,
+                    limite_balance=conjunta.limite_balance,
+                    limite_capacidad=conjunta.limite_capacidad,
+                )
+                if radio_conjunto is None:
+                    continue
+                (
+                    radio_balance,
+                    radio_capacidad,
+                    radio_balance_seguro,
+                    radio_capacidad_seguro,
+                    seguro,
+                    celdas_racionales,
+                    celdas_enteras,
+                    interferencias,
+                    motivo_malla,
+                ) = radio_conjunto
+                estabilidades_capacidad.append(
+                    EstabilidadCapacidadBalance(
+                        vertices=vertices,
+                        sku=tipo[0],
+                        unidad=tipo[1],
+                        bordes=tuple(variables),
+                        vertice=conjunta.vertice,
+                        borde=conjunta.borde,
+                        delta_balance=conjunta.delta_balance,
+                        delta_capacidad=conjunta.delta_capacidad,
+                        limite_balance=conjunta.limite_balance,
+                        limite_capacidad=conjunta.limite_capacidad,
+                        radio_balance=radio_balance,
+                        radio_capacidad=radio_capacidad,
+                        radio_balance_seguro=radio_balance_seguro,
+                        radio_capacidad_seguro=radio_capacidad_seguro,
+                        seguro=seguro,
+                        celdas_racionales=celdas_racionales,
+                        celdas_enteras=celdas_enteras,
+                        interferencias_reticulares=interferencias,
+                        motivo=motivo_malla,
                     )
                 )
 
@@ -7155,6 +8239,7 @@ def _analisis_cortes(
         tuple(margenes),
         tuple(radios),
         tuple(estabilidades),
+        tuple(estabilidades_capacidad),
     )
 
 
@@ -7621,6 +8706,16 @@ class ReciboRed:
         if self.flujo_tipado is None:
             return ()
         return _analisis_cortes_cache(self.etapas, self.flujo_tipado)[14]
+
+    @property
+    def estabilidades_capacidad_balance(
+        self,
+    ) -> Tuple[EstabilidadCapacidadBalance, ...]:
+        """Malla exacta de cada perturbacion capacidad-balance (17b)."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes_cache(self.etapas, self.flujo_tipado)[15]
 
     @property
     def declarado(self) -> Optional[int]:
@@ -8188,6 +9283,8 @@ class ReciboRed:
                 ]
             if self.flujo_tipado.dual_entero:
                 cuerpo["flujo_tipado"]["dual_entero"] = True
+            if self.flujo_tipado.dual_cg:
+                cuerpo["flujo_tipado"]["dual_cg"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -8201,6 +9298,18 @@ class ReciboRed:
                         },
                     }
                     for acoplada in self.flujo_tipado.perturbaciones_acopladas
+                ]
+            if self.flujo_tipado.perturbaciones_capacidad_balance:
+                cuerpo["flujo_tipado"]["perturbaciones_capacidad_balance"] = [
+                    {
+                        "vertice": perturbacion.vertice,
+                        "borde": perturbacion.borde,
+                        "delta_balance": perturbacion.delta_balance,
+                        "delta_capacidad": perturbacion.delta_capacidad,
+                        "limite_balance": perturbacion.limite_balance,
+                        "limite_capacidad": perturbacion.limite_capacidad,
+                    }
+                    for perturbacion in self.flujo_tipado.perturbaciones_capacidad_balance
                 ]
             incidencia = self.incidencia
             assert incidencia is not None
@@ -8346,6 +9455,12 @@ class ReciboRed:
                 cuerpo["estabilidades_bidireccionales"] = [
                     _estabilidad_bidireccional_dict(estabilidad)
                     for estabilidad in estabilidades
+                ]
+            estabilidades_capacidad = self.estabilidades_capacidad_balance
+            if estabilidades_capacidad:
+                cuerpo["estabilidades_capacidad_balance"] = [
+                    _estabilidad_capacidad_balance_dict(estabilidad)
+                    for estabilidad in estabilidades_capacidad
                 ]
         return cuerpo
 
@@ -8751,6 +9866,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
         crudo_dual = crudo_tipado.get("dual_entero", False)
         if not isinstance(crudo_dual, bool):
             raise ContratoViolado("el dual entero del caudal no es un booleano")
+        crudo_dual_cg = crudo_tipado.get("dual_cg", False)
+        if not isinstance(crudo_dual_cg, bool):
+            raise ContratoViolado("el dual CG del caudal no es un booleano")
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -8782,6 +9900,29 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
                     ),
                 )
             )
+        crudas_capacidad_balance = crudo_tipado.get(
+            "perturbaciones_capacidad_balance", []
+        )
+        if not isinstance(crudas_capacidad_balance, list):
+            raise ContratoViolado(
+                "las perturbaciones capacidad-balance del caudal no son una lista"
+            )
+        capacidad_balance: List[PerturbacionCapacidadBalance] = []
+        for crudo in crudas_capacidad_balance:
+            if not isinstance(crudo, dict):
+                raise ContratoViolado(
+                    "la perturbacion capacidad-balance del caudal no es un objeto"
+                )
+            capacidad_balance.append(
+                PerturbacionCapacidadBalance(
+                    vertice=crudo.get("vertice"),
+                    borde=crudo.get("borde"),
+                    delta_balance=crudo.get("delta_balance"),
+                    delta_capacidad=crudo.get("delta_capacidad"),
+                    limite_balance=crudo.get("limite_balance"),
+                    limite_capacidad=crudo.get("limite_capacidad"),
+                )
+            )
         flujo_tipado = FlujoTipado(
             tuple(partidas),
             tuple(conversiones),
@@ -8793,6 +9934,8 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             tuple(perturbaciones),
             crudo_dual,
             tuple(acopladas),
+            crudo_dual_cg,
+            tuple(capacidad_balance),
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

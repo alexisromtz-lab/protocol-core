@@ -1220,6 +1220,95 @@ cuerpo del anillo 15 conserva su digest byte a byte (P-161j). Toda bandera,
 certificado, par o interferencia movida a mano levanta `ContratoViolado`
 (P-161h).
 
+### Semigrupo acotado, malla conjunta y Möbius de `k` módulos
+
+El anillo 17 sube un peldaño más: el 16 certifica con una relajación que
+puede quedarse corta, mide una sola dirección de capacidad o de balance por
+vez y descompone el defecto solo hasta el triplete. El 17a cierra el
+certificado sobre el conjunto **exacto** de valores alcanzables, el 17b
+perturba capacidad y balance **a la vez** sobre una malla fina, y el 17c
+extiende la identidad de Möbius a `k = 3, 4` módulos con un criterio de
+acoplamiento.
+
+**17a — el semigrupo acotado certifica donde el reticulado no ve.** El
+reticulado del 16a mide la distancia de `λ · b` al conjunto
+`{k · gcd(λ M)} ∩ [bajo, alto]`, que es una relajación: puede declarar
+alcanzable un valor que ninguna combinación entera de la caja produce. El
+17a reemplaza esa relajación por la **mochila acotada exacta**:
+`_alcanzables_cg` recorre el conjunto
+`{ Σ_j (λ M)_j x_j : l ≤ x ≤ u }` con una DP determinista de bitsets, usando
+descomposición binaria de los conteos y un ancho máximo declarado
+`LIMITE_CG = 20000`. Para `(2, 3)` con caja `[0,3] × [0,2]` el conjunto es
+`{0, 2, 3, …, 10, 12}`: omite el `1` y el `11`, huecos que la congruencia no
+distingue (P-171a). Si `λ · b` cae en el conjunto, la distancia es `0`; si
+no, la cota es la distancia al valor alcanzable más cercano y solo iguala a
+la distancia publicada cuando el mínimo queda certificado. El certificado
+`metodo = "dual_cg"` publica `multiplicadores`, `cota_dual`, `rango_dual`,
+`base_cg` (el valor alcanzable que minimiza `|objetivo − valor|`) y
+`rango_cg` (mínimo y máximo exactos); `alcanzables_cg` viaja solo si la lista
+tiene `≤ LIMITE_ALCANZABLES_CG = 256` valores (P-171c). Con
+`M = [[2, 3]]`, `b = 4` y caja `[0,1]²`, el reticulado del 16a dice `0`
+porque `4 ∈ [-5, 0]`, mientras que el conjunto exacto `{-5, -3, -2, 0}`
+omite el `4` y certifica distancia `1` (P-171b). Si ningún multiplicador
+iguala la distancia, el certificado cede al método del anillo 16 o al barrido
+del 15: una cota floja no certifica un mínimo. `dual_cg` es independiente de
+`dual_entero`; activarlo no cambia el cuerpo sin `pesos` ni el digest del
+anillo 16 (P-171j).
+
+**17b — capacidad y balance se perturban juntos sobre una malla.** Una
+`PerturbacionCapacidadBalance(vertice, borde, delta_balance,
+delta_capacidad, limite_balance, limite_capacidad)` desplaza el término
+independiente de la fila `vertice` (`b_i(t) = b_i + t · delta_balance`) y
+recorta la cota superior del borde (`u_j(s) = u_j − s · delta_capacidad`)
+sobre la malla `[0, limite_capacidad] × [0, limite_balance]`. Cada celda se
+clasifica en **entera** (hay punto de `ℤ` en la caja), **racional** (hay
+punto de `ℚ` pero no de `ℤ`) o **vacía**. La separación racional/entera es
+exacta: `_resolver_exacto` hace Gauss con `Fraction` y `_factible_racional`
+enumera los vértices de la caja (fijando variables en sus cotas y resolviendo
+los sistemas con columnas independientes), sin `float` ni redondeo
+(P-171d). `EstabilidadCapacidadBalance` publica el primer corte de cada eje
+(`radio_balance`, `radio_capacidad`), la **caja segura maximal**
+`[0, r_c^seg] × [0, r_b^seg]` por área (desempate: capacidad y luego
+balance), las `interferencias_reticulares` —celdas racionales pero no
+enteras, ordenadas `(capacidad, balance)`—, los conteos y el `motivo`
+(`sin_plan_entero_inicial` si la celda `(0,0)` ya es vacía,
+`limite_de_malla` si la caja segura toca los dos bordes). Para `2 x₁ + 3 x₂
+= 6` con `x₁ ≤ 3`, `x₂ ≤ 2`, `delta_balance = delta_capacidad = 1` y malla
+`4 × 4`, los radios son `4/3`, la caja segura `[0,1] × [0,4]` y hay cuatro
+interferencias `(2,2), (3,1), (3,2), (3,4)` (P-171e). La malla declara su
+techo `LIMITE_MALLA = 8` y su tope de combinaciones
+`LIMITE_RACIONAL = 200000`; al tocarlos publica `motivo = "limite_de_malla"`
+en vez de fingir una caja infinita (P-171f). El bloque es opt-in: sin
+`perturbaciones_capacidad_balance` el cuerpo del anillo 16 conserva su digest
+(P-171j).
+
+**17c — Möbius sobre `k = 3, 4` y el soporte de un acoplamiento.** El 16c
+descompone el defecto de tres partes; el 17c generaliza la identidad a `k`
+módulos con `_mobius_de_defectos`: dado `μ(S)` para toda máscara no vacía,
+`Δ(S) = Σ_{T ⊆ S} (−1)^{|S|−|T|} μ(T)` y la inversa
+`μ(S) = Σ_{T ⊆ S} Δ(T)` se reconstruyen sin pérdida (P-171g). La
+transformada solo admite `k ∈ {3, 4}` y valores `int`/`Fraction`: un `float`
+no es una medida exacta y se rechaza con `ContratoViolado`. Sobre esa base,
+`_criterio_de_acoplamiento` clasifica un grafo de aristas entre módulos como
+`arbol`, `un_ciclo`, `ciclo_parcial` u `otro` y publica el soporte de Möbius
+**contenido en los subconjuntos de los cliques maximales**: en un árbol los
+cliques son aristas y no sobreviven los triples; en un triángulo el clique es
+el conjunto completo y sí. Un ciclo de cuatro **no** es un clique, así que el
+conjunto completo no aparece en un modelo puramente arista-a-arista. La
+predicción es condicional al modelo gráfico: no afirma que un `Δ_S` fuera del
+soporte sea cero para un defecto arbitrario, sino que una descomposición
+sobre las aristas no puede generarlo. Para el árbol `(0,1), (1,2)` con
+`μ(3) = 2`, `μ(6) = 5`, `μ(7) = 7`, el triple mide `0`; para el triángulo con
+`μ(7) = 13` y pares `2 + 3 + 5`, mide `3` (P-171h). Como el 16c, es una
+función pura: no se cablea a `_analisis_cortes`.
+
+**La forma vieja no se rompe.** `dual_cg` y
+`perturbaciones_capacidad_balance` son opt-in y solo se emiten cuando el
+flujo los declara; `estabilidades_capacidad_balance` no aparece sin malla.
+Sin anillo 17 el cuerpo del anillo 16 conserva su digest byte a byte
+(P-171j). Toda bandera, certificado, malla o interferencia movida a mano
+levanta `ContratoViolado` (P-171i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1516,3 +1605,13 @@ certificado, par o interferencia movida a mano levanta `ContratoViolado`
 | toda bandera, certificado, par o interferencia manipulado levanta | P-161h |
 | el verificador autónomo rehace el anillo 16 sin importar `protocol` | P-161i |
 | sin anillo 16 el cuerpo del anillo 15 conserva su digest | P-161j |
+| el semigrupo `(2,3)` omite `1` y `11` y es exacto en la caja | P-171a |
+| el semigrupo ve el hueco que el reticulado del 16a declara alcanzable | P-171b |
+| el certificado CG viaja con `base_cg`, `rango_cg` y su lista corta | P-171c |
+| la factibilidad racional separa `1/2` de cualquier entero | P-171d |
+| la malla conjunta separa `11` racionales de `8` enteros | P-171e |
+| la malla declara `sin_plan_entero_inicial` y `limite_de_malla` | P-171f |
+| la transformada de Möbius es inversible en `k = 3` y `k = 4` | P-171g |
+| el árbol no genera triples y el triángulo mide `3` | P-171h |
+| la red publica el certificado CG y la caja segura de la malla | P-171i |
+| sin anillo 17 el cuerpo del anillo 16 conserva su digest; la malla manipulada levanta | P-171j |

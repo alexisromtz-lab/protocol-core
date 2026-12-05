@@ -64,6 +64,8 @@ if os.path.join(RAIZ, "src") not in sys.path:
 from protocol.ausencia import pagina_desde_manifiesto  # noqa: E402
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
+    LIMITE_CG,
+    LIMITE_MALLA,
     BrechaIntegralidad,
     CapacidadDeArista,
     CaudalDeRama,
@@ -74,6 +76,7 @@ from protocol.composicion import (  # noqa: E402
     ObjetivoDeAristas,
     PartidaTipada,
     PerturbacionBidireccional,
+    PerturbacionCapacidadBalance,
     PerturbacionDeclarada,
     PonderacionDeVertice,
     Recibo,
@@ -83,9 +86,14 @@ from protocol.composicion import (  # noqa: E402
     Tramo,
     VeredictoDeComposicion,
     a_dict_dag,
+    _alcanzables_cg,
     _certificado_minimalidad,
+    _cliques_de_acoplamiento,
+    _cota_dual_cg,
+    _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
+    _mobius_de_defectos,
     a_dict_red,
     componer_dag,
     componer_desde_externos,
@@ -2639,6 +2647,231 @@ def _auto_test_anillo16(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo17(directorio: str) -> int:
+    """Ejercita el semigrupo CG, la malla conjunta y la descomposicion Mobius.
+
+    Con la caja `[0,3] x [0,2]` y coeficientes `(2,3)` el semigrupo omite el
+    `1` y el `11`, hueco que el reticulado del anillo 16 no ve. Con
+    `M = [[2,3]]`, `b = 4` y caja `[0,1]^2` el reticulado dice `0` y el
+    semigrupo acotado certifica `1`. La red con `dual_cg` publica el
+    certificado exacto con `base_cg` y `rango_cg`. La malla conjunta
+    `4 x 4` de `2 x1 + 3 x2 = 6` publica la caja segura `[0,3] x [0,4]` con
+    cuatro interferencias reticulares. El arbol de tres modulos no genera
+    triples; el triangulo si, y el triple mide `3`.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        ponderaciones=(),
+        dual_cg: bool = False,
+        capacidad_balance=(),
+    ) -> ReciboRed:
+        v = etapa("v", ("a", "u"))
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                (),
+                None,
+                tuple(ponderaciones),
+                (),
+                False,
+                (),
+                dual_cg,
+                tuple(capacidad_balance),
+            ),
+        )
+
+    # 1 · el semigrupo acotado es exacto y declara su techo.
+    if _alcanzables_cg((2, 3), (0, 0), (3, 2)) != (
+        0,
+        12,
+        (0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12),
+    ):
+        print("AUTOTEST | fallo | el semigrupo acotado no es exacto")
+        return 1
+    if _alcanzables_cg((2, 3), (0, 0), (3, 2), limite_cg=5) is not None:
+        print("AUTOTEST | fallo | el semigrupo no respeta su techo")
+        return 1
+    if LIMITE_CG != 20000 or LIMITE_MALLA != 8:
+        print("AUTOTEST | fallo | los limites del anillo 17 no son los declarados")
+        return 1
+
+    # 2 · el semigrupo ve el hueco que el reticulado no ve, y el certificado
+    # de la distancia 2 viaja con base y rango exactos.
+    if _cota_dual_cg([[2, 3]], [4], [0, 0], [1, 1], [1], 1) != (
+        1,
+        (-1,),
+        -5,
+        0,
+        1,
+        1,
+        -5,
+        (-5, 0),
+        (-5, -3, -2, 0),
+    ):
+        print("AUTOTEST | fallo | la cota CG no ve el hueco del reticulado")
+        return 1
+    certificado = _certificado_minimalidad(
+        [[1, 1], [1, 2]],
+        [0, 2],
+        [0, 0],
+        [2, 2],
+        [3, 1],
+        2,
+        (0, 0),
+        dual_cg=True,
+    )
+    if certificado is None or certificado.metodo != "dual_cg":
+        print("AUTOTEST | fallo | el certificado CG no certifico la distancia")
+        return 1
+    if (
+        certificado.multiplicadores,
+        certificado.cota_dual,
+        certificado.base_cg,
+        certificado.rango_cg,
+    ) != ((-3, -1), 2, -4, (-18, 0)):
+        print("AUTOTEST | fallo | el certificado CG no es (-3, -1) con base -4")
+        return 1
+
+    # 3 · la red con `dual_cg` certifica la distancia 6 sin barrer.
+    red_cg = red_de(
+        24,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        ponderaciones=(PonderacionDeVertice("v", 3),),
+        dual_cg=True,
+    )
+    certificado_red = red_cg.reparaciones_enteras[0].certificado
+    if (
+        certificado_red is None
+        or certificado_red.metodo != "dual_cg"
+        or certificado_red.distancia != 6
+    ):
+        print("AUTOTEST | fallo | la red no publica el certificado CG")
+        return 1
+    datos_cg = a_dict_red(red_cg)
+    if datos_cg["flujo_tipado"].get("dual_cg") is not True:
+        print("AUTOTEST | fallo | el interruptor CG no viajo")
+        return 1
+    if desde_dict_red(datos_cg).digest() != red_cg.digest():
+        print("AUTOTEST | fallo | la red CG no revalida")
+        return 1
+
+    # 4 · la malla conjunta separa racional de entero y publica la caja segura.
+    conjunta = PerturbacionCapacidadBalance("v", "a->v", 1, 1, 4, 4)
+    red_malla = red_de(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        capacidad_balance=(conjunta,),
+    )
+    if len(red_malla.estabilidades_capacidad_balance) != 1:
+        print("AUTOTEST | fallo | la malla conjunta no se publico")
+        return 1
+    estabilidad_malla = red_malla.estabilidades_capacidad_balance[0]
+    if (
+        estabilidad_malla.radio_balance,
+        estabilidad_malla.radio_capacidad,
+        estabilidad_malla.radio_balance_seguro,
+        estabilidad_malla.radio_capacidad_seguro,
+        estabilidad_malla.seguro,
+        estabilidad_malla.celdas_racionales,
+        estabilidad_malla.celdas_enteras,
+        estabilidad_malla.interferencias_reticulares,
+    ) != (4, 3, 4, 1, True, 20, 16, ((2, 2), (3, 1), (3, 2), (3, 4))):
+        print("AUTOTEST | fallo | la malla conjunta no publica la caja segura")
+        return 1
+    datos_malla = a_dict_red(red_malla)
+    if desde_dict_red(datos_malla).digest() != red_malla.digest():
+        print("AUTOTEST | fallo | la red con malla no revalida")
+        return 1
+
+    # 5 · la descomposicion de Mobius distingue arbol de triangulo.
+    if _mobius_de_defectos(
+        {1: 0, 2: 0, 3: 2, 4: 0, 5: 0, 6: 5, 7: 7}, 3
+    )[7] != 0:
+        print("AUTOTEST | fallo | el arbol genero un triple")
+        return 1
+    if _mobius_de_defectos(
+        {1: 0, 2: 0, 3: 2, 4: 0, 5: 3, 6: 5, 7: 13}, 3
+    )[7] != 3:
+        print("AUTOTEST | fallo | el triangulo no mide el triple 3")
+        return 1
+    if _criterio_de_acoplamiento(((0, 1), (1, 2)), 3)[:2] != (
+        "arbol",
+        (1, 2, 3, 4, 6),
+    ):
+        print("AUTOTEST | fallo | el criterio de arbol no poda los triples")
+        return 1
+    if _cliques_de_acoplamiento(((0, 1), (1, 2), (0, 2)), 3) != (
+        (0, 1, 2),
+    ):
+        print("AUTOTEST | fallo | el triangulo no es su clique maximal")
+        return 1
+
+    # 6 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = ((red_cg, 1), (red_malla, 0))
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo17-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 17 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -2720,7 +2953,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # acoplada y defecto ternario) pasan por el verificador emitido.
         if _auto_test_anillo16(segundo) != 0:
             return 1
-        print("AUTOTEST | 15 comprobaciones | conforme")
+        # 16 · los casos sinteticos del anillo 17 (semigrupo CG, malla
+        # conjunta y descomposicion de Mobius) pasan por el verificador.
+        if _auto_test_anillo17(segundo) != 0:
+            return 1
+        print("AUTOTEST | 16 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

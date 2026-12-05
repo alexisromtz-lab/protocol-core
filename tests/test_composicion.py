@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib as _hashlib
 import importlib.util as _importlib_util
 import io as _io
+import itertools as _itertools
 import json as _json
 import math as _math
 import os as _os
@@ -65,7 +66,10 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
     FORMATO_EXTERNO,
     FORMATO_RED,
+    LIMITE_CG,
     LIMITE_DUALES,
+    LIMITE_MALLA,
+    LIMITE_RACIONAL,
     LIMITE_RADIO,
     RANGO,
     BrechaIntegralidad,
@@ -76,11 +80,13 @@ from protocol.composicion import (  # noqa: E402
     EmpaqueDeArista,
     EstadoDeFrontera,
     EstabilidadBidireccional,
+    EstabilidadCapacidadBalance,
     FlujoDeRed,
     FlujoTipado,
     ObjetivoDeAristas,
     PartidaTipada,
     PerturbacionBidireccional,
+    PerturbacionCapacidadBalance,
     PerturbacionDeclarada,
     PonderacionDeVertice,
     Recibo,
@@ -89,21 +95,31 @@ from protocol.composicion import (  # noqa: E402
     Tramo,
     VeredictoDeComposicion,
     _acoplamientos_no_rectangulares,
+    _alcanzables_cg,
     _brecha_integralidad,
     _casco_entero,
     _certificado_compartido,
     _certificado_minimalidad,
+    _cliques_de_acoplamiento,
+    _cota_dual_cg,
     _cota_dual_entera,
+    _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
     _dimension_racional,
     _distancia_a_reticulo,
+    _factible_racional,
     _farkas_extendido,
     _margen_entero_minimo,
+    _mobius_de_defectos,
+    _primer_punto_entero,
     _radio_bidireccional,
+    _radio_capacidad_balance,
     _radio_estabilidad,
     _reparacion_entera,
     _reparacion_entera_dict,
+    _resolver_exacto,
+    _soporte_de_mobius,
     _testigo_reticulo_acoplado,
     a_dict,
     a_dict_dag,
@@ -7371,4 +7387,533 @@ class TestRedAnillo16(_unittest.TestCase):
         self.assertEqual(desde_dict_red(datos).digest(), red.digest())
         _sys.stderr.write(
             "MEDICION | P-161j | anillo 15 intacto sin anillo 16 | conserva\n"
+        )
+
+
+class TestRedAnillo17(_unittest.TestCase):
+    """Falsadores del anillo 17: CG acotado, malla conjunta y Mobius."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
+        dual_cg: bool = False,
+        capacidad_balance=(),
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
+                dual_cg,
+                tuple(capacidad_balance),
+            ),
+        )
+
+    def test_p171a_el_semigrupo_acotado_es_exacto(self) -> None:
+        # La caja [0,3] x [0,2] con coeficientes (2,3) alcanza todo salvo el 1
+        # y el 11: la congruencia del anillo 16 no ve ese hueco, el semigrupo si.
+        self.assertEqual(
+            _alcanzables_cg((2, 3), (0, 0), (3, 2)),
+            (0, 12, (0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)),
+        )
+        self.assertIsNone(_alcanzables_cg((2, 3), (0, 0), (3, 2), limite_cg=5))
+        self.assertIsNone(_alcanzables_cg((1,), (2,), (1,)))
+        coeficientes = (3, -2, 5)
+        inferiores = (0, -1, 0)
+        superiores = (2, 1, 2)
+        bajo, alto, valores = _alcanzables_cg(
+            coeficientes, inferiores, superiores
+        )
+        esperado = sorted(
+            {
+                sum(c * x for c, x in zip(coeficientes, punto))
+                for punto in _itertools.product(
+                    *(
+                        range(low, high + 1)
+                        for low, high in zip(inferiores, superiores)
+                    )
+                )
+            }
+        )
+        self.assertEqual(valores, tuple(esperado))
+        self.assertEqual((bajo, alto), (esperado[0], esperado[-1]))
+        self.assertEqual(LIMITE_CG, 20000)
+        _sys.stderr.write(
+            "MEDICION | P-171a | semigrupo 2,3 y 3,-2,5 | exacto\n"
+        )
+
+    def test_p171b_la_cota_cg_ve_el_hueco_del_reticulado(self) -> None:
+        # M = [[2,3]], b = 4, caja [0,1]^2: el reticulado [-5,0] con modulo 1
+        # dice distancia 0 porque 4 esta en rango; el conjunto exacto omite el
+        # 4 (-5,-3,-2,0) y la cota correcta es 1.
+        self.assertEqual(
+            _cota_dual_cg(
+                [[2, 3]], [4], [0, 0], [1, 1], [1], 1
+            ),
+            (1, (-1,), -5, 0, 1, 1, -5, (-5, 0), (-5, -3, -2, 0)),
+        )
+        self.assertEqual(
+            _cota_dual_entera([[2, 3]], [4], [0, 0], [1, 1], [1])[0],
+            0,
+        )
+        self.assertIsNone(
+            _cota_dual_cg(
+                [[2, 3]], [4], [0, 0], [1, 1], [1], 1, limite_cg=1
+            )
+        )
+        self.assertIsNone(
+            _cota_dual_cg(
+                [[2, 3]], [4], [0, 0], [1, None], [1], 1
+            )
+        )
+        _sys.stderr.write(
+            "MEDICION | P-171b | reticulado 0 y CG 1 | hueco\n"
+        )
+
+    def test_p171c_el_certificado_cg_viaja_con_base_y_rango(self) -> None:
+        certificado = _certificado_minimalidad(
+            [[1, 1], [1, 2]],
+            [0, 2],
+            [0, 0],
+            [2, 2],
+            [3, 1],
+            2,
+            (0, 0),
+            dual_cg=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "dual_cg")
+        self.assertEqual(
+            (
+                certificado.multiplicadores,
+                certificado.cota_dual,
+                certificado.rango_dual,
+            ),
+            ((-3, -1), 2, (-18, 0)),
+        )
+        self.assertEqual(
+            (
+                certificado.base_cg,
+                certificado.rango_cg,
+                certificado.alcanzables_cg,
+            ),
+            (-4, (-18, 0), (-18, -14, -13, -10, -9, -8, -5, -4, 0)),
+        )
+        ambos = _certificado_minimalidad(
+            [[1, 1], [1, 2]],
+            [0, 2],
+            [0, 0],
+            [2, 2],
+            [3, 1],
+            2,
+            (0, 0),
+            dual=True,
+            dual_cg=True,
+        )
+        self.assertEqual(ambos.metodo, "dual_cg")
+        reparacion = ReparacionEntera(
+            vertices=("V",),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=("A->V", "U->V"),
+            distancia_l1_minima=2,
+            testigo_x=(0, 0),
+            residuo_filas=(0, -2),
+            ponderaciones=(("V", 3),),
+            certificado=certificado,
+        )
+        self.assertEqual(
+            _reparacion_entera_dict(reparacion)["certificado"],
+            {
+                "metodo": "dual_cg",
+                "filas": 2,
+                "columnas": 2,
+                "distancia": 2,
+                "multiplicadores": [-3, -1],
+                "cota_dual": 2,
+                "rango_dual": [-18, 0],
+                "base_cg": -4,
+                "rango_cg": [-18, 0],
+                "alcanzables_cg": [
+                    -18,
+                    -14,
+                    -13,
+                    -10,
+                    -9,
+                    -8,
+                    -5,
+                    -4,
+                    0,
+                ],
+                "limite_puntos": LIMITE_DUALES,
+            },
+        )
+        sin_lista = CertificadoMinimalidad(
+            metodo="dual_cg",
+            filas=1,
+            columnas=2,
+            distancia=3,
+            multiplicadores=(1,),
+            cota_dual=3,
+            rango_dual=(0, 4),
+            base_cg=1,
+            rango_cg=(0, 4),
+            alcanzables_cg=(),
+        )
+        cuerpo = _reparacion_entera_dict(
+            ReparacionEntera(
+                vertices=("V",),
+                sku="SKU-1",
+                unidad="pieza",
+                bordes=("A->V", "U->V"),
+                distancia_l1_minima=3,
+                testigo_x=(0, 0),
+                residuo_filas=(3,),
+                ponderaciones=(("V", 1),),
+                certificado=sin_lista,
+            )
+        )["certificado"]
+        self.assertNotIn("alcanzables_cg", cuerpo)
+        _sys.stderr.write(
+            "MEDICION | P-171c | base -4 y rango -18..0 | viaja\n"
+        )
+
+    def test_p171d_la_factibilidad_racional_es_exacta(self) -> None:
+        self.assertEqual(
+            _resolver_exacto([[2, 0], [0, 3]], [4, 9]),
+            (_Fraction(2), _Fraction(3)),
+        )
+        self.assertIsNone(_resolver_exacto([[1, 1], [1, 1]], [0, 1]))
+        # 2x = 1 tiene solucion racional x = 1/2 en [0,2] pero ningun entero.
+        self.assertTrue(_factible_racional([[2]], [1], [0], [2]))
+        self.assertIsNone(_primer_punto_entero([[2]], [1], [0], [2]))
+        self.assertEqual(_primer_punto_entero([[2]], [4], [0], [2]), (2,))
+        self.assertFalse(_factible_racional([[2]], [5], [0], [2]))
+        self.assertIsNone(
+            _factible_racional([[1]], [0], [0], [1], limite_racional=0)
+        )
+        _sys.stderr.write(
+            "MEDICION | P-171d | racional 1/2 sin entero | separa\n"
+        )
+
+    def test_p171e_la_malla_separa_racional_de_entero(self) -> None:
+        malla = _radio_capacidad_balance(
+            [[2, 3]], [5], [0, 0], [2, 2], 0, 1, 0, 1, 4, 4
+        )
+        self.assertEqual(
+            malla,
+            (3, 1, 1, 1, True, 11, 8, ((0, 4), (1, 2), (2, 0)), ""),
+        )
+        assert malla is not None
+        for capacidad, balance in malla[7]:
+            terminos = [5 + balance]
+            superiores = [2 - capacidad, 2]
+            self.assertTrue(
+                _factible_racional([[2, 3]], terminos, [0, 0], superiores)
+            )
+            self.assertIsNone(
+                _primer_punto_entero([[2, 3]], terminos, [0, 0], superiores)
+            )
+        _sys.stderr.write(
+            "MEDICION | P-171e | 11 racionales y 8 enteros | malla\n"
+        )
+
+    def test_p171f_la_malla_declara_sus_limites(self) -> None:
+        inicial = _radio_capacidad_balance(
+            [[2]], [1], [0], [1], 0, 1, 0, 1, 3, 3
+        )
+        self.assertEqual(
+            inicial,
+            (0, 0, 0, 0, False, 2, 1, ((0, 0),), "sin_plan_entero_inicial"),
+        )
+        limite = _radio_capacidad_balance(
+            [[1, 1]], [0], [0, 0], [3, 3], 0, 1, 0, 1, 2, 2
+        )
+        self.assertEqual(
+            limite,
+            (2, 2, 2, 2, True, 9, 9, (), "limite_de_malla"),
+        )
+        self.assertIsNone(
+            _radio_capacidad_balance(
+                [[1]], [0], [0], [1], 0, 1, 0, 0, 2, 2
+            )
+        )
+        self.assertIsNone(
+            _radio_capacidad_balance(
+                [[1]], [0], [0], [1], 1, 1, 0, 1, 2, 2
+            )
+        )
+        self.assertEqual((LIMITE_MALLA, LIMITE_RACIONAL), (8, 200000))
+        _sys.stderr.write(
+            "MEDICION | P-171f | malla rota y limite 2 | declara\n"
+        )
+
+    def test_p171g_la_transformada_de_mobius_es_inversible(self) -> None:
+        def reconstruir(deltas, k):
+            salida = {}
+            for mascara in range(1, 1 << k):
+                total = _Fraction(0)
+                subconjunto = mascara
+                while True:
+                    # delta_vacio = 0: la inversa solo suma subconjuntos no
+                    # vacios, y `_mobius_de_defectos` no publica la clave 0.
+                    if subconjunto:
+                        total += deltas[subconjunto]
+                    if subconjunto == 0:
+                        break
+                    subconjunto = (subconjunto - 1) & mascara
+                salida[mascara] = total
+            return salida
+
+        for k in (3, 4):
+            crudo = {
+                mascara: _Fraction(mascara * mascara + 1, mascara + 2)
+                for mascara in range(1, 1 << k)
+            }
+            deltas = _mobius_de_defectos(crudo, k)
+            self.assertEqual(reconstruir(deltas, k), crudo)
+        self.assertEqual(
+            _mobius_de_defectos(
+                {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: _Fraction(3)}, 3
+            )[7],
+            _Fraction(3),
+        )
+        with self.assertRaises(ContratoViolado):
+            _mobius_de_defectos({1: _Fraction(0)}, 2)
+        with self.assertRaises(ContratoViolado):
+            _mobius_de_defectos(
+                {
+                    1: 0.5,
+                    2: 0,
+                    3: 0,
+                    4: 0,
+                    5: 0,
+                    6: 0,
+                    7: 0,
+                },
+                3,
+            )
+        with self.assertRaises(ContratoViolado):
+            _mobius_de_defectos(
+                {mascara: 0 for mascara in range(1, 7)}, 3
+            )
+        with self.assertRaises(ContratoViolado):
+            _mobius_de_defectos(
+                {mascara: 0 for mascara in range(1, 9)}, 3
+            )
+        _sys.stderr.write(
+            "MEDICION | P-171g | ida y vuelta k 3 y 4 | inversa\n"
+        )
+
+    def test_p171h_el_acoplamiento_predice_el_soporte(self) -> None:
+        arbol = ((0, 1), (1, 2))
+        clase, soporte, _ = _criterio_de_acoplamiento(arbol, 3)
+        self.assertEqual((clase, soporte), ("arbol", (1, 2, 3, 4, 6)))
+        self.assertNotIn(7, soporte)
+        self.assertEqual(
+            _mobius_de_defectos(
+                {1: 0, 2: 0, 3: 2, 4: 0, 5: 0, 6: 5, 7: 7}, 3
+            )[7],
+            0,
+        )
+        triangulo = ((0, 1), (1, 2), (0, 2))
+        self.assertEqual(
+            _criterio_de_acoplamiento(triangulo, 3),
+            ("un_ciclo", (1, 2, 3, 4, 5, 6, 7), ()),
+        )
+        # Un triangulo si es un clique: admite una interaccion triple que el
+        # arbol no puede generar. Con mu7 = 13 y pares 2+3+5, el triple mide 3.
+        self.assertEqual(
+            _mobius_de_defectos(
+                {1: 0, 2: 0, 3: 2, 4: 0, 5: 3, 6: 5, 7: 13}, 3
+            )[7],
+            3,
+        )
+        arbol4 = ((0, 1), (1, 2), (2, 3))
+        _, soporte4, _ = _criterio_de_acoplamiento(arbol4, 4)
+        self.assertTrue(all(bin(m).count("1") < 3 for m in soporte4))
+        ciclo4 = ((0, 1), (1, 2), (2, 3), (0, 3))
+        clase4, soporte4c, _ = _criterio_de_acoplamiento(ciclo4, 4)
+        self.assertEqual(clase4, "un_ciclo")
+        self.assertNotIn(15, soporte4c)
+        parcial = ((0, 1), (1, 2), (0, 2), (2, 3))
+        clasep, soportep, _ = _criterio_de_acoplamiento(parcial, 4)
+        self.assertEqual(clasep, "ciclo_parcial")
+        self.assertIn(7, soportep)
+        self.assertNotIn(15, soportep)
+        self.assertEqual(
+            _cliques_de_acoplamiento(arbol, 3), ((0, 1), (1, 2))
+        )
+        self.assertEqual(
+            _soporte_de_mobius(triangulo, 3), (1, 2, 3, 4, 5, 6, 7)
+        )
+        _sys.stderr.write(
+            "MEDICION | P-171h | arbol sin triples y ciclo 3 con 7 | soporte\n"
+        )
+
+    def test_p171i_la_red_publica_cg_y_malla(self) -> None:
+        con_cg = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+            dual_cg=True,
+        )
+        certificado = con_cg.reparaciones_enteras[0].certificado
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "dual_cg")
+        self.assertEqual(certificado.distancia, 6)
+        datos = a_dict_red(con_cg)
+        self.assertIs(datos["flujo_tipado"]["dual_cg"], True)
+        self.assertEqual(
+            datos["reparaciones_enteras"][0]["certificado"]["metodo"],
+            "dual_cg",
+        )
+        self.assertEqual(
+            desde_dict_red(datos).digest(), con_cg.digest()
+        )
+
+        conjunta = PerturbacionCapacidadBalance("V", "A->V", 1, 1, 4, 4)
+        con_malla = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunta,),
+        )
+        malla = con_malla.estabilidades_capacidad_balance[0]
+        self.assertEqual(
+            (
+                malla.radio_balance,
+                malla.radio_capacidad,
+                malla.radio_balance_seguro,
+                malla.radio_capacidad_seguro,
+                malla.seguro,
+                malla.celdas_racionales,
+                malla.celdas_enteras,
+                malla.interferencias_reticulares,
+                malla.motivo,
+            ),
+            (4, 3, 4, 1, True, 20, 16, ((2, 2), (3, 1), (3, 2), (3, 4)), ""),
+        )
+        datos_malla = a_dict_red(con_malla)
+        self.assertEqual(
+            datos_malla["flujo_tipado"]["perturbaciones_capacidad_balance"],
+            [
+                {
+                    "vertice": "V",
+                    "borde": "A->V",
+                    "delta_balance": 1,
+                    "delta_capacidad": 1,
+                    "limite_balance": 4,
+                    "limite_capacidad": 4,
+                }
+            ],
+        )
+        entrada = datos_malla["estabilidades_capacidad_balance"][0]
+        self.assertEqual(entrada["interferencias_reticulares"], [[2, 2], [3, 1], [3, 2], [3, 4]])
+        self.assertEqual(entrada["radio_capacidad_seguro"], 1)
+        self.assertEqual(
+            desde_dict_red(datos_malla).digest(), con_malla.digest()
+        )
+        _sys.stderr.write(
+            "MEDICION | P-171i | CG 6 y malla 20/16 | publica\n"
+        )
+
+    def test_p171j_sin_anillo17_el_cuerpo_del_anillo16_no_cambia(self) -> None:
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+        )
+        datos = a_dict_red(red)
+        self.assertNotIn("dual_cg", datos["flujo_tipado"])
+        self.assertNotIn(
+            "perturbaciones_capacidad_balance", datos["flujo_tipado"]
+        )
+        self.assertNotIn("estabilidades_capacidad_balance", datos)
+        entrada = datos["reparaciones_enteras"][0]
+        self.assertEqual(entrada["certificado"]["metodo"], "barrido_lexicografico")
+        self.assertNotIn("base_cg", entrada["certificado"])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+
+        conjunta = PerturbacionCapacidadBalance("V", "A->V", 1, 1, 4, 4)
+        con_malla = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunta,),
+        )
+        alterado = _json.loads(_json.dumps(a_dict_red(con_malla)))
+        alterado["estabilidades_capacidad_balance"][0]["radio_capacidad"] += 1
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        alterado = _json.loads(_json.dumps(a_dict_red(red)))
+        alterado["flujo_tipado"]["dual_cg"] = "si"
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+
+        for invalida in (
+            lambda: PerturbacionCapacidadBalance("V", "A->V", 0, 1, 2, 2),
+            lambda: PerturbacionCapacidadBalance("V", "A->V", 1, 0, 2, 2),
+            lambda: PerturbacionCapacidadBalance(" V", "A->V", 1, 1, 2, 2),
+            lambda: PerturbacionCapacidadBalance("V", "A->V", 1, 1, -1, 2),
+        ):
+            with self.assertRaises(ContratoViolado):
+                invalida()
+        _sys.stderr.write(
+            "MEDICION | P-171j | anillo 16 intacto sin anillo 17 | conserva\n"
         )
