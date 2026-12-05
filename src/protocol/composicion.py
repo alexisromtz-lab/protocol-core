@@ -2202,6 +2202,17 @@ class FlujoTipado:
     #: Anillo 25c: certifica la dualidad nodal-ciclica por cofactores
     #: uniformes frente a `det(G~)`. Exige `cirugia_kirchhoff`.
     dualidad_matrix_tree: bool = False
+    #: Anillo 26a: publica la funcion zeta espectral del laplaciano: `zeta(0)`,
+    #: los momentos enteros `tr(L^k)`, la parte polar `tr(L^+)` y el
+    #: determinante regularizado `det*(L)`. Exige `dualidad_matrix_tree`;
+    #: apagado por defecto.
+    zeta_espectral_laplaciano: bool = False
+    #: Anillo 26b: publica la zeta de Ihara-Bass como polinomio entero
+    #: `Z_Gamma(u)^-1`. Exige `zeta_espectral_laplaciano`.
+    zeta_ihara_bass: bool = False
+    #: Anillo 26c: publica la curvatura de Ricci-Forman por arista y la
+    #: curvatura escalar por vertice. Exige `zeta_ihara_bass`.
+    curvatura_ricci_forman: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2444,6 +2455,21 @@ class FlujoTipado:
                 "dualidad_matrix_tree",
                 self.dualidad_matrix_tree,
                 self.cirugia_kirchhoff,
+            ),
+            (
+                "zeta_espectral_laplaciano",
+                self.zeta_espectral_laplaciano,
+                self.dualidad_matrix_tree,
+            ),
+            (
+                "zeta_ihara_bass",
+                self.zeta_ihara_bass,
+                self.zeta_espectral_laplaciano,
+            ),
+            (
+                "curvatura_ricci_forman",
+                self.curvatura_ricci_forman,
+                self.zeta_ihara_bass,
             ),
         ):
             if not isinstance(valor, bool):
@@ -3673,6 +3699,101 @@ class DualidadMatrixTree:
 
 
 @dataclass(frozen=True)
+class ZetaEspectralLaplaciano:
+    """Funcion zeta espectral exacta del laplaciano nodal (26a).
+
+    Para un nervio con `c` componentes conexas y `n` vertices, el laplaciano
+    `L = D D^T` tiene `zeta(0) = n - c` valores propios positivos (sin raices:
+    es el rango). Sus momentos enteros son `zeta(-k) = tr(L^k)` para `k = 1,
+    2, 3`. La parte polar en `s = 1` es `tr(L^+)` y el determinante
+    regularizado es `det*(L) = prod_{lambda > 0} lambda`. La identidad de
+    Kirchhoff da, componente a componente,
+
+        det*(L_C) = |C| tau(C),     tr(L_C^+) = Kf(C) / |C|,
+
+    de modo que ambos lados se comprueban en enteros y `Fraction`, sin
+    `float`. `momento_uno_cierra` afirma `tr(L) = 2|E|` y
+    `momento_dos_cierra` afirma `tr(L^2) = sum_v deg(v)^2 + 2|E|`.
+    """
+
+    componentes: Tuple[int, ...] = ()
+    zeta_cero: int = 0
+    momentos: Tuple[int, ...] = ()
+    traza_pseudoinversa: Fraction = Fraction(0)
+    determinante_regularizado: int = 1
+    producto_arboles: int = 1
+    indice_kirchhoff: Fraction = Fraction(0)
+    momento_uno_cierra: bool = True
+    momento_dos_cierra: bool = True
+    determinante_cierra: bool = True
+    polar_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class ZetaIharaBass:
+    """Zeta de Ihara-Bass como polinomio entero (26b).
+
+    La identidad de Bass escribe la inversa de la zeta de Ihara como
+
+        Z_Gamma(u)^-1 = (1 - u^2)^(|E| - |V|) det(I - uA + u^2(D - I)),
+
+    un polinomio con coeficientes enteros, termino constante `1` y grado a lo
+    sumo `2|E|` (igual a `2|E|` cuando el componente no tiene hojas). En un
+    arbol la zeta es trivial y el polinomio vale `1`. El motor calcula
+    `det(I - uA + u^2(D - I))` sobre
+    `Z[u]` por Bareiss entero, multiplica por `(1 - u^2)` la potencia exacta
+    y contrasta el resultado con el determinante entero evaluado en
+    `u = 0, 1, ..., 2|E|`: como ambos lados tienen grado a lo sumo `2|E|`,
+    coincidir en `2|E| + 1` puntos certifica la igualdad. `anula_en_uno`
+    afirma que `Z^-1(1) = 0` si el nervio tiene algun ciclo y vale `1` si es
+    un bosque; `orden_en_uno` y `coeficiente_orden` publican el orden de
+    anulacion y el coeficiente de `(u - 1)^orden`.
+    """
+
+    coeficientes: Tuple[int, ...] = ()
+    grado: int = 0
+    cota_grado: int = 0
+    constante: int = 1
+    valor_en_uno: int = 1
+    orden_en_uno: int = 0
+    coeficiente_orden: int = 1
+    identidad_bass: bool = True
+    identidad_arboles: bool = True
+    grado_cierra: bool = True
+    constante_unidad: bool = True
+    anula_en_uno: bool = True
+
+
+@dataclass(frozen=True)
+class CurvaturaRicciForman:
+    """Curvatura de Ricci-Forman discreta por arista y escalar (26c).
+
+    Para una arista `e = uv` con `t(e)` triangulos que la contienen,
+
+        Ric_F(e) = 4 - deg(u) - deg(v) + 3 t(e),
+
+    y la curvatura escalar de un vertice es `Scal_F(v) = sum_{e > v} Ric_F(e)`.
+    La suma total cierra en enteros puros:
+
+        sum_e Ric_F(e) = 4|E| - sum_v deg(v)^2 + 9 T,
+
+    con `T` el numero de triangulos. En `K4` cada arista vale `+4` y el total
+    `+24`; en `K3` cada arista vale `+3` y el total `+9`; en un unico enlace
+    el total vale `+2`.
+    """
+
+    aristas: Tuple[Tuple[int, ...], ...] = ()
+    curvaturas: Tuple[int, ...] = ()
+    escalares: Tuple[int, ...] = ()
+    total: int = 0
+    formula_total: int = 0
+    triangulos: int = 0
+    aristas_cierran: bool = True
+    escalares_cierran: bool = True
+    total_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -3756,6 +3877,15 @@ class DescomposicionMobius:
     #: Anillo 25c: cofactores nodales uniformes frente a `det(G~)`.
     #: Exige `dualidad_matrix_tree`.
     dualidad_matrix_tree: Optional[DualidadMatrixTree] = None
+    #: Anillo 26a: zeta espectral del laplaciano (momentos, parte polar y
+    #: determinante regularizado). Exige `zeta_espectral_laplaciano`.
+    zeta_espectral_laplaciano: Optional[ZetaEspectralLaplaciano] = None
+    #: Anillo 26b: zeta de Ihara-Bass como polinomio entero.
+    #: Exige `zeta_ihara_bass`.
+    zeta_ihara_bass: Optional[ZetaIharaBass] = None
+    #: Anillo 26c: curvatura de Ricci-Forman por arista y escalar.
+    #: Exige `curvatura_ricci_forman`.
+    curvatura_ricci_forman: Optional[CurvaturaRicciForman] = None
 
 
 def _granularidad_de_conversiones(
@@ -10651,6 +10781,562 @@ def _anulamiento_de_cliques(
     return True
 
 
+def _poli_limpiar(coeficientes: Sequence[int]) -> Tuple[int, ...]:
+    """Coeficientes `[a_0, a_1, ...]` sin ceros a la izquierda (26b)."""
+
+    lista = [int(valor) for valor in coeficientes]
+    while lista and lista[-1] == 0:
+        lista.pop()
+    return tuple(lista)
+
+
+def _poli_es_cero(poli: Sequence[int]) -> bool:
+    return all(valor == 0 for valor in poli)
+
+
+def _poli_suma(izquierda: Sequence[int], derecha: Sequence[int]) -> Tuple[int, ...]:
+    largo = max(len(izquierda), len(derecha))
+    return _poli_limpiar(
+        tuple(
+            (izquierda[i] if i < len(izquierda) else 0)
+            + (derecha[i] if i < len(derecha) else 0)
+            for i in range(largo)
+        )
+    )
+
+
+def _poli_resta(izquierda: Sequence[int], derecha: Sequence[int]) -> Tuple[int, ...]:
+    largo = max(len(izquierda), len(derecha))
+    return _poli_limpiar(
+        tuple(
+            (izquierda[i] if i < len(izquierda) else 0)
+            - (derecha[i] if i < len(derecha) else 0)
+            for i in range(largo)
+        )
+    )
+
+
+def _poli_escala(poli: Sequence[int], factor: int) -> Tuple[int, ...]:
+    return _poli_limpiar(tuple(int(valor) * factor for valor in poli))
+
+
+def _poli_mul(izquierda: Sequence[int], derecha: Sequence[int]) -> Tuple[int, ...]:
+    if not izquierda or not derecha:
+        return ()
+    resultado = [0] * (len(izquierda) + len(derecha) - 1)
+    for i, primero in enumerate(izquierda):
+        if primero == 0:
+            continue
+        for j, segundo in enumerate(derecha):
+            resultado[i + j] += primero * segundo
+    return _poli_limpiar(tuple(resultado))
+
+
+def _poli_eval(poli: Sequence[int], punto: int) -> int:
+    valor = 0
+    for coeficiente in reversed(poli):
+        valor = valor * punto + coeficiente
+    return valor
+
+
+def _poli_potencia(poli: Sequence[int], exponente: int) -> Tuple[int, ...]:
+    if exponente < 0:
+        raise ContratoViolado(
+            "la potencia polinomica es negativa", valor=exponente
+        )
+    resultado: Tuple[int, ...] = (1,)
+    base = _poli_limpiar(poli)
+    for _ in range(exponente):
+        resultado = _poli_mul(resultado, base)
+    return resultado
+
+
+def _poli_division_con_resto(
+    dividendo: Sequence[int], divisor: Sequence[int]
+) -> Tuple[Tuple[int, ...], Tuple[int, ...]]:
+    """Division exacta de polinomios enteros; el resto debe ser entero (26b)."""
+
+    resto = [Fraction(valor) for valor in dividendo]
+    base = [Fraction(valor) for valor in divisor]
+    while resto and resto[-1] == 0:
+        resto.pop()
+    while base and base[-1] == 0:
+        base.pop()
+    if not base:
+        raise ContratoViolado("la division polinomica usa un divisor nulo")
+    if len(resto) < len(base):
+        return (), tuple(int(valor) for valor in resto)
+    cociente = [Fraction(0)] * (len(resto) - len(base) + 1)
+    while len(resto) >= len(base) and any(valor != 0 for valor in resto):
+        factor = resto[-1] / base[-1]
+        desplazamiento = len(resto) - len(base)
+        cociente[desplazamiento] = factor
+        for indice in range(len(base)):
+            resto[desplazamiento + indice] -= factor * base[indice]
+        while resto and resto[-1] == 0:
+            resto.pop()
+    if any(valor.denominator != 1 for valor in cociente) or any(
+        valor.denominator != 1 for valor in resto
+    ):
+        raise ContratoViolado("la division polinomica no es entera")
+    return (
+        _poli_limpiar(tuple(int(valor) for valor in cociente)),
+        _poli_limpiar(tuple(int(valor) for valor in resto)),
+    )
+
+
+def _poli_division_exacta(
+    dividendo: Sequence[int], divisor: Sequence[int]
+) -> Tuple[int, ...]:
+    cociente, resto = _poli_division_con_resto(dividendo, divisor)
+    if not _poli_es_cero(resto):
+        raise ContratoViolado(
+            "la division polinomica dejo resto", resto=resto
+        )
+    return cociente
+
+
+def _determinante_polinomio(
+    matriz: Sequence[Sequence[Sequence[int]]],
+) -> Tuple[int, ...]:
+    """Determinante sobre `Z[u]` por Bareiss sin divisiones racionales (26b)."""
+
+    n = len(matriz)
+    if n == 0:
+        return (1,)
+    if any(len(fila) != n for fila in matriz):
+        raise ContratoViolado("la matriz polinomica no es cuadrada")
+    trabajo = [
+        [_poli_limpiar(entrada) for entrada in fila] for fila in matriz
+    ]
+    signo = 1
+    anterior: Tuple[int, ...] = (1,)
+    for columna in range(n - 1):
+        if _poli_es_cero(trabajo[columna][columna]):
+            pivote = None
+            for fila in range(columna + 1, n):
+                if not _poli_es_cero(trabajo[fila][columna]):
+                    pivote = fila
+                    break
+            if pivote is None:
+                return ()
+            trabajo[columna], trabajo[pivote] = (
+                trabajo[pivote],
+                trabajo[columna],
+            )
+            signo = -signo
+        pivote_valor = trabajo[columna][columna]
+        for fila in range(columna + 1, n):
+            for columna_actual in range(columna + 1, n):
+                numerador = _poli_resta(
+                    _poli_mul(
+                        trabajo[fila][columna_actual], pivote_valor
+                    ),
+                    _poli_mul(
+                        trabajo[fila][columna],
+                        trabajo[columna][columna_actual],
+                    ),
+                )
+                trabajo[fila][columna_actual] = _poli_division_exacta(
+                    numerador, anterior
+                )
+            trabajo[fila][columna] = ()
+        anterior = pivote_valor
+    determinante = trabajo[n - 1][n - 1]
+    if signo < 0:
+        determinante = _poli_escala(determinante, -1)
+    return _poli_limpiar(determinante)
+
+
+def _matriz_bass_entera(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int, punto: int
+) -> List[List[int]]:
+    """`I - uA + u^2(D - I)` evaluada en un entero `u` (26b)."""
+
+    aristas_validas = tuple(
+        (min(primero, segundo), max(primero, segundo))
+        for primero, segundo in aristas
+        if primero != segundo
+    )
+    adyacencia = [[0] * num_vertices for _ in range(num_vertices)]
+    grados = [0] * num_vertices
+    for primero, segundo in aristas_validas:
+        adyacencia[primero][segundo] += 1
+        adyacencia[segundo][primero] += 1
+        grados[primero] += 1
+        grados[segundo] += 1
+    return [
+        [
+            (1 if i == j else 0)
+            - punto * adyacencia[i][j]
+            + punto * punto * ((grados[i] - 1) if i == j else 0)
+            for j in range(num_vertices)
+        ]
+        for i in range(num_vertices)
+    ]
+
+
+def _matriz_bass_polinomio(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> List[List[Tuple[int, ...]]]:
+    """`I - uA + u^2(D - I)` con entradas en `Z[u]` (26b)."""
+
+    aristas_validas = tuple(
+        (min(primero, segundo), max(primero, segundo))
+        for primero, segundo in aristas
+        if primero != segundo
+    )
+    adyacencia = [[0] * num_vertices for _ in range(num_vertices)]
+    grados = [0] * num_vertices
+    for primero, segundo in aristas_validas:
+        adyacencia[primero][segundo] += 1
+        adyacencia[segundo][primero] += 1
+        grados[primero] += 1
+        grados[segundo] += 1
+    return [
+        [
+            _poli_limpiar(
+                (
+                    (1 if i == j else 0),
+                    -adyacencia[i][j],
+                    (grados[i] - 1) if i == j else 0,
+                )
+            )
+            for j in range(num_vertices)
+        ]
+        for i in range(num_vertices)
+    ]
+
+
+def _aristas_locales_de_componente(
+    aristas: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Tuple[Tuple[int, int], ...]:
+    """Aristas de una componente remapeadas a `0..m-1` (26a/26b/26c)."""
+
+    miembros = tuple(componente)
+    posicion = {vertice: indice for indice, vertice in enumerate(miembros)}
+    conjunto = set(miembros)
+    return tuple(
+        sorted(
+            (
+                posicion[primero],
+                posicion[segundo],
+            )
+            for primero, segundo in aristas
+            if primero in conjunto
+            and segundo in conjunto
+            and primero != segundo
+        )
+    )
+
+
+def _zeta_espectral_laplaciano(
+    laplaciano: Sequence[Sequence[int]],
+    pseudoinversa: Sequence[Sequence[Fraction]],
+    aristas: Sequence[Tuple[int, int]],
+    componentes: Sequence[Sequence[int]],
+    determinantes_gram: Sequence[int],
+) -> ZetaEspectralLaplaciano:
+    """Zeta espectral exacta del laplaciano nodal (26a).
+
+    Publica `zeta(0) = |V| - c`, los momentos `tr(L)`, `tr(L^2)`, `tr(L^3)`,
+    la parte polar `tr(L^+)`, el determinante regularizado `det*(L)` y el
+    indice de Kirchhoff. Comprueba `tr(L) = 2|E|`,
+    `tr(L^2) = sum_v deg(v)^2 + 2|E|`, `det*(L) = prod_r |C_r| tau(C_r)` y
+    `Kf(C_r) = |C_r| tr(L_C^+)` sin `float`.
+    """
+
+    n = len(laplaciano)
+    if any(len(fila) != n for fila in laplaciano):
+        raise ContratoViolado("el laplaciano espectral no es cuadrado")
+    if len(pseudoinversa) != n or any(
+        len(fila) != n for fila in pseudoinversa
+    ):
+        raise ContratoViolado("la pseudoinversa espectral no es cuadrada")
+    aristas_orden = tuple(sorted(set(aristas)))
+    num_aristas = len(aristas_orden)
+    grados = [int(laplaciano[i][i]) for i in range(n)]
+    zeta_cero = n - len(componentes)
+    cuadrado = _producto_de_matrices(laplaciano, laplaciano)
+    cubo = _producto_de_matrices(cuadrado, laplaciano)
+    momento_uno = sum(laplaciano[i][i] for i in range(n))
+    momento_dos = sum(cuadrado[i][i] for i in range(n))
+    momento_tres = sum(cubo[i][i] for i in range(n))
+    momento_uno_cierra = momento_uno == 2 * num_aristas
+    momento_dos_cierra = momento_dos == (
+        sum(grado * grado for grado in grados) + 2 * num_aristas
+    )
+    traza_pseudo = sum(
+        (pseudoinversa[i][i] for i in range(n)), Fraction(0)
+    )
+    determinante = 1
+    producto_arboles = 1
+    indice = Fraction(0)
+    polar_cierra = True
+    for indice_componente, componente in enumerate(componentes):
+        miembros = tuple(componente)
+        m = len(miembros)
+        locales = _aristas_locales_de_componente(
+            aristas_orden, miembros
+        )
+        local = [
+            [laplaciano[miembros[i]][miembros[j]] for j in range(m)]
+            for i in range(m)
+        ]
+        caracteristico = _polinomio_caracteristico(local)
+        # `det(xI - L) = x^m + c_1 x^{m-1} + ... + c_m`; el coeficiente de
+        # `x` es `c_{m-1}` y vale `(-1)^{m-1} prod_{lambda>0} lambda`.
+        if m >= 2:
+            coeficiente = caracteristico[m - 1]
+        else:
+            coeficiente = 1
+        det_componente = abs(coeficiente)
+        tau = int(determinantes_gram[indice_componente])
+        determinante *= det_componente
+        producto_arboles *= m * tau
+        traza_local = sum(
+            (pseudoinversa[vertice][vertice] for vertice in miembros),
+            Fraction(0),
+        )
+        resistencia = Fraction(0)
+        for i in range(m):
+            for j in range(i + 1, m):
+                resistencia += (
+                    pseudoinversa[miembros[i]][miembros[i]]
+                    + pseudoinversa[miembros[j]][miembros[j]]
+                    - 2 * pseudoinversa[miembros[i]][miembros[j]]
+                )
+        indice += resistencia
+        if resistencia != Fraction(m) * traza_local:
+            polar_cierra = False
+    determinante_cierra = determinante == producto_arboles
+    if not (
+        momento_uno_cierra
+        and momento_dos_cierra
+        and determinante_cierra
+        and polar_cierra
+    ):
+        raise ContratoViolado(
+            "la zeta espectral del laplaciano no cierra",
+            momento_uno=momento_uno_cierra,
+            momento_dos=momento_dos_cierra,
+            determinante=determinante_cierra,
+            polar=polar_cierra,
+        )
+    return ZetaEspectralLaplaciano(
+        componentes=tuple(len(componente) for componente in componentes),
+        zeta_cero=zeta_cero,
+        momentos=(momento_uno, momento_dos, momento_tres),
+        traza_pseudoinversa=traza_pseudo,
+        determinante_regularizado=determinante,
+        producto_arboles=producto_arboles,
+        indice_kirchhoff=indice,
+        momento_uno_cierra=momento_uno_cierra,
+        momento_dos_cierra=momento_dos_cierra,
+        determinante_cierra=determinante_cierra,
+        polar_cierra=polar_cierra,
+    )
+
+
+def _zeta_ihara_bass(
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    componentes: Sequence[Sequence[int]],
+) -> ZetaIharaBass:
+    """Zeta de Ihara-Bass como polinomio entero (26b).
+
+    Por componente `C` calcula `det(I - uA + u^2(D - I))` sobre `Z[u]` por
+    Bareiss y multiplica por `(1 - u^2)^(|E_C| - |V_C|)` cuando la componente
+    tiene ciclos. En un arbol comprueba `det(...) = 1 - u^2` y aporta el
+    polinomio `1`. La identidad de Bass se contrasta en `2|E_C| + 1` puntos
+    enteros con `_determinante_entero`, de modo que la igualdad polinomica
+    queda certificada sin `float`.
+    """
+
+    aristas_orden = tuple(sorted(set(aristas)))
+    polinomio: Tuple[int, ...] = (1,)
+    identidad = True
+    identidad_arboles = True
+    for componente in componentes:
+        miembros = tuple(componente)
+        m = len(miembros)
+        locales = _aristas_locales_de_componente(aristas_orden, miembros)
+        num_aristas = len(locales)
+        betti = num_aristas - m + 1
+        matriz = _matriz_bass_polinomio(locales, m)
+        determinante = _determinante_polinomio(matriz)
+        if betti == 0:
+            if _poli_limpiar(determinante) != (1, 0, -1):
+                identidad_arboles = False
+            for punto in range(2 * m + 1):
+                if _determinante_entero(
+                    _matriz_bass_entera(locales, m, punto)
+                ) != 1 - punto * punto:
+                    identidad_arboles = False
+            componente_poli: Tuple[int, ...] = (1,)
+        else:
+            exponente = num_aristas - m
+            componente_poli = _poli_mul(
+                _poli_potencia((1, 0, -1), exponente), determinante
+            )
+            for punto in range(2 * num_aristas + 1):
+                esperado = (1 - punto * punto) ** exponente * (
+                    _determinante_entero(
+                        _matriz_bass_entera(locales, m, punto)
+                    )
+                )
+                if _poli_eval(componente_poli, punto) != esperado:
+                    identidad = False
+        polinomio = _poli_mul(polinomio, componente_poli)
+    polinomio = _poli_limpiar(polinomio)
+    grado = len(polinomio) - 1 if polinomio else 0
+    cota_grado = 2 * len(aristas_orden)
+    constante = polinomio[0] if polinomio else 0
+    valor_en_uno = _poli_eval(polinomio, 1)
+    orden = 0
+    reducido: Tuple[int, ...] = polinomio
+    while True:
+        cociente, resto = _poli_division_con_resto(reducido, (-1, 1))
+        if not _poli_es_cero(resto):
+            break
+        reducido = cociente
+        orden += 1
+        if _poli_es_cero(reducido):
+            break
+    coeficiente_orden = _poli_eval(reducido, 1)
+    tiene_ciclos = any(
+        len(_aristas_locales_de_componente(aristas_orden, componente))
+        - len(componente)
+        + 1
+        > 0
+        for componente in componentes
+    )
+    anula_en_uno = valor_en_uno == (0 if tiene_ciclos else 1)
+    grado_cierra = 0 <= grado <= cota_grado
+    constante_unidad = constante == 1
+    if not (
+        identidad
+        and identidad_arboles
+        and grado_cierra
+        and constante_unidad
+        and anula_en_uno
+    ):
+        raise ContratoViolado(
+            "la zeta de Ihara-Bass no cierra",
+            identidad=identidad,
+            identidad_arboles=identidad_arboles,
+            grado=grado_cierra,
+            constante=constante_unidad,
+            anulacion=anula_en_uno,
+        )
+    return ZetaIharaBass(
+        coeficientes=polinomio,
+        grado=grado,
+        cota_grado=cota_grado,
+        constante=constante,
+        valor_en_uno=valor_en_uno,
+        orden_en_uno=orden,
+        coeficiente_orden=coeficiente_orden,
+        identidad_bass=identidad,
+        identidad_arboles=identidad_arboles,
+        grado_cierra=grado_cierra,
+        constante_unidad=constante_unidad,
+        anula_en_uno=anula_en_uno,
+    )
+
+
+def _curvatura_ricci_forman(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> CurvaturaRicciForman:
+    """Curvatura de Ricci-Forman por arista y escalar por vertice (26c).
+
+    `Ric_F(uv) = 4 - deg(u) - deg(v) + 3 t(uv)` con `t(uv)` el numero de
+    triangulos que contienen la arista. La curvatura escalar es la suma de
+    las curvaturas de las aristas incidentes. El total cierra en
+    `4|E| - sum_v deg(v)^2 + 9T`, con `T` el numero de triangulos.
+    """
+
+    aristas_orden = tuple(
+        sorted(
+            {
+                (min(primero, segundo), max(primero, segundo))
+                for primero, segundo in aristas
+                if primero != segundo
+            }
+        )
+    )
+    adyacencia = [set() for _ in range(num_vertices)]
+    grados = [0] * num_vertices
+    for primero, segundo in aristas_orden:
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+        grados[primero] += 1
+        grados[segundo] += 1
+    triangulos_por_arista = [
+        len(adyacencia[primero] & adyacencia[segundo])
+        for primero, segundo in aristas_orden
+    ]
+    curvaturas = tuple(
+        4
+        - grados[primero]
+        - grados[segundo]
+        + 3 * triangulos_por_arista[indice]
+        for indice, (primero, segundo) in enumerate(aristas_orden)
+    )
+    escalares = []
+    for vertice in range(num_vertices):
+        escalares.append(
+            sum(
+                curvaturas[indice]
+                for indice, (primero, segundo) in enumerate(aristas_orden)
+                if primero == vertice or segundo == vertice
+            )
+        )
+    total = sum(curvaturas)
+    triangulos = sum(triangulos_por_arista) // 3
+    formula = (
+        4 * len(aristas_orden)
+        - sum(grado * grado for grado in grados)
+        + 9 * triangulos
+    )
+    aristas_cierran = all(
+        curvaturas[indice]
+        == 4
+        - grados[aristas_orden[indice][0]]
+        - grados[aristas_orden[indice][1]]
+        + 3 * triangulos_por_arista[indice]
+        for indice in range(len(aristas_orden))
+    )
+    escalares_cierran = all(
+        escalares[vertice]
+        == sum(
+            curvaturas[indice]
+            for indice, (primero, segundo) in enumerate(aristas_orden)
+            if primero == vertice or segundo == vertice
+        )
+        for vertice in range(num_vertices)
+    )
+    total_cierra = total == formula
+    if not (aristas_cierran and escalares_cierran and total_cierra):
+        raise ContratoViolado(
+            "la curvatura de Ricci-Forman no cierra",
+            aristas=aristas_cierran,
+            escalares=escalares_cierran,
+            total=total_cierra,
+        )
+    return CurvaturaRicciForman(
+        aristas=aristas_orden,
+        curvaturas=curvaturas,
+        escalares=tuple(escalares),
+        total=total,
+        formula_total=formula,
+        triangulos=triangulos,
+        aristas_cierran=aristas_cierran,
+        escalares_cierran=escalares_cierran,
+        total_cierra=total_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -10676,6 +11362,9 @@ def _descomposicion_mobius_de_corte(
     con_laplaciano: bool = False,
     con_cirugia: bool = False,
     con_dualidad: bool = False,
+    con_zeta_espectral: bool = False,
+    con_ihara: bool = False,
+    con_ricci: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -10780,6 +11469,9 @@ def _descomposicion_mobius_de_corte(
     laplaciano_foster = None
     cirugia_kirchhoff = None
     dualidad_matrix_tree = None
+    zeta_espectral = None
+    zeta_ihara = None
+    curvatura_ricci = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -10875,6 +11567,29 @@ def _descomposicion_mobius_de_corte(
                                 k,
                                 componentes_nervio,
                             )
+                            if (
+                                con_zeta_espectral
+                                and laplaciano_foster is not None
+                            ):
+                                zeta_espectral = _zeta_espectral_laplaciano(
+                                    laplaciano_foster.laplaciano_nodos,
+                                    laplaciano_foster.pseudoinversa_laplaciana,
+                                    aristas_nervio,
+                                    componentes_nervio,
+                                    dualidad_matrix_tree.determinantes_gram,
+                                )
+                                if con_ihara:
+                                    zeta_ihara = _zeta_ihara_bass(
+                                        aristas_nervio,
+                                        k,
+                                        componentes_nervio,
+                                    )
+                                    if con_ricci:
+                                        curvatura_ricci = (
+                                            _curvatura_ricci_forman(
+                                                aristas_nervio, k
+                                            )
+                                        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -10924,6 +11639,9 @@ def _descomposicion_mobius_de_corte(
         laplaciano_foster_global=laplaciano_foster,
         cirugia_kirchhoff=cirugia_kirchhoff,
         dualidad_matrix_tree=dualidad_matrix_tree,
+        zeta_espectral_laplaciano=zeta_espectral,
+        zeta_ihara_bass=zeta_ihara,
+        curvatura_ricci_forman=curvatura_ricci,
     )
 
 
@@ -11959,6 +12677,9 @@ def _descomposicion_mobius_dict(
     laplaciano_foster_global: bool = False,
     cirugia_kirchhoff: bool = False,
     dualidad_matrix_tree: bool = False,
+    zeta_espectral_laplaciano: bool = False,
+    zeta_ihara_bass: bool = False,
+    curvatura_ricci_forman: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -12246,6 +12967,62 @@ def _descomposicion_mobius_dict(
         cuerpo["equivalencia_nodal_ciclica"] = (
             dualidad.equivalencia_nodal_ciclica
         )
+    zeta_espectral = descomposicion.zeta_espectral_laplaciano
+    if zeta_espectral_laplaciano and zeta_espectral is not None:
+        cuerpo["zeta_componentes"] = list(zeta_espectral.componentes)
+        cuerpo["zeta_cero"] = zeta_espectral.zeta_cero
+        cuerpo["zeta_momentos"] = list(zeta_espectral.momentos)
+        cuerpo["zeta_traza_pseudoinversa"] = [
+            zeta_espectral.traza_pseudoinversa.numerator,
+            zeta_espectral.traza_pseudoinversa.denominator,
+        ]
+        cuerpo["zeta_determinante_regularizado"] = (
+            zeta_espectral.determinante_regularizado
+        )
+        cuerpo["zeta_producto_arboles"] = (
+            zeta_espectral.producto_arboles
+        )
+        cuerpo["zeta_indice_kirchhoff"] = [
+            zeta_espectral.indice_kirchhoff.numerator,
+            zeta_espectral.indice_kirchhoff.denominator,
+        ]
+        cuerpo["zeta_momento_uno_cierra"] = (
+            zeta_espectral.momento_uno_cierra
+        )
+        cuerpo["zeta_momento_dos_cierra"] = (
+            zeta_espectral.momento_dos_cierra
+        )
+        cuerpo["zeta_determinante_cierra"] = (
+            zeta_espectral.determinante_cierra
+        )
+        cuerpo["zeta_polar_cierra"] = zeta_espectral.polar_cierra
+    zeta_ihara = descomposicion.zeta_ihara_bass
+    if zeta_ihara_bass and zeta_ihara is not None:
+        cuerpo["ihara_coeficientes"] = list(zeta_ihara.coeficientes)
+        cuerpo["ihara_grado"] = zeta_ihara.grado
+        cuerpo["ihara_cota_grado"] = zeta_ihara.cota_grado
+        cuerpo["ihara_constante"] = zeta_ihara.constante
+        cuerpo["ihara_valor_en_uno"] = zeta_ihara.valor_en_uno
+        cuerpo["ihara_orden_en_uno"] = zeta_ihara.orden_en_uno
+        cuerpo["ihara_coeficiente_orden"] = zeta_ihara.coeficiente_orden
+        cuerpo["ihara_identidad_bass"] = zeta_ihara.identidad_bass
+        cuerpo["ihara_identidad_arboles"] = zeta_ihara.identidad_arboles
+        cuerpo["ihara_grado_cierra"] = zeta_ihara.grado_cierra
+        cuerpo["ihara_constante_unidad"] = zeta_ihara.constante_unidad
+        cuerpo["ihara_anula_en_uno"] = zeta_ihara.anula_en_uno
+    curvatura = descomposicion.curvatura_ricci_forman
+    if curvatura_ricci_forman and curvatura is not None:
+        cuerpo["ricci_aristas"] = [
+            list(arista) for arista in curvatura.aristas
+        ]
+        cuerpo["ricci_curvaturas"] = list(curvatura.curvaturas)
+        cuerpo["ricci_escalares"] = list(curvatura.escalares)
+        cuerpo["ricci_total"] = curvatura.total
+        cuerpo["ricci_formula_total"] = curvatura.formula_total
+        cuerpo["ricci_triangulos"] = curvatura.triangulos
+        cuerpo["ricci_aristas_cierran"] = curvatura.aristas_cierran
+        cuerpo["ricci_escalares_cierran"] = curvatura.escalares_cierran
+        cuerpo["ricci_total_cierra"] = curvatura.total_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -13190,6 +13967,11 @@ def _analisis_cortes(
                         con_laplaciano=flujo_tipado.laplaciano_foster_global,
                         con_cirugia=flujo_tipado.cirugia_kirchhoff,
                         con_dualidad=flujo_tipado.dualidad_matrix_tree,
+                        con_zeta_espectral=(
+                            flujo_tipado.zeta_espectral_laplaciano
+                        ),
+                        con_ihara=flujo_tipado.zeta_ihara_bass,
+                        con_ricci=flujo_tipado.curvatura_ricci_forman,
                     )
                     if descomposicion is not None:
                         descomposiciones.append(descomposicion)
@@ -14775,6 +15557,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["cirugia_kirchhoff"] = True
             if self.flujo_tipado.dualidad_matrix_tree:
                 cuerpo["flujo_tipado"]["dualidad_matrix_tree"] = True
+            if self.flujo_tipado.zeta_espectral_laplaciano:
+                cuerpo["flujo_tipado"]["zeta_espectral_laplaciano"] = True
+            if self.flujo_tipado.zeta_ihara_bass:
+                cuerpo["flujo_tipado"]["zeta_ihara_bass"] = True
+            if self.flujo_tipado.curvatura_ricci_forman:
+                cuerpo["flujo_tipado"]["curvatura_ricci_forman"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -15006,6 +15794,15 @@ class ReciboRed:
                         ),
                         dualidad_matrix_tree=(
                             self.flujo_tipado.dualidad_matrix_tree
+                        ),
+                        zeta_espectral_laplaciano=(
+                            self.flujo_tipado.zeta_espectral_laplaciano
+                        ),
+                        zeta_ihara_bass=(
+                            self.flujo_tipado.zeta_ihara_bass
+                        ),
+                        curvatura_ricci_forman=(
+                            self.flujo_tipado.curvatura_ricci_forman
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -15525,6 +16322,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la dualidad nodal-ciclica del caudal no es un booleano"
             )
+        crudo_zeta_espectral_laplaciano = crudo_tipado.get(
+            "zeta_espectral_laplaciano", False
+        )
+        if not isinstance(crudo_zeta_espectral_laplaciano, bool):
+            raise ContratoViolado(
+                "la zeta espectral del caudal no es un booleano"
+            )
+        crudo_zeta_ihara_bass = crudo_tipado.get(
+            "zeta_ihara_bass", False
+        )
+        if not isinstance(crudo_zeta_ihara_bass, bool):
+            raise ContratoViolado(
+                "la zeta de Ihara-Bass del caudal no es un booleano"
+            )
+        crudo_curvatura_ricci_forman = crudo_tipado.get(
+            "curvatura_ricci_forman", False
+        )
+        if not isinstance(crudo_curvatura_ricci_forman, bool):
+            raise ContratoViolado(
+                "la curvatura de Ricci-Forman del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -15614,6 +16432,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_laplaciano_foster_global,
             crudo_cirugia_kirchhoff,
             crudo_dualidad_matrix_tree,
+            crudo_zeta_espectral_laplaciano,
+            crudo_zeta_ihara_bass,
+            crudo_curvatura_ricci_forman,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

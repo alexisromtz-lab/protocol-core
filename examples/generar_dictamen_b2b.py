@@ -3894,6 +3894,9 @@ def _red_de_prueba(
     laplaciano_foster_global: bool = False,
     cirugia_kirchhoff: bool = False,
     dualidad_matrix_tree: bool = False,
+    zeta_espectral_laplaciano: bool = False,
+    zeta_ihara_bass: bool = False,
+    curvatura_ricci_forman: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3957,6 +3960,9 @@ def _red_de_prueba(
             laplaciano_foster_global,
             cirugia_kirchhoff,
             dualidad_matrix_tree,
+            zeta_espectral_laplaciano,
+            zeta_ihara_bass,
+            curvatura_ricci_forman,
         ),
     )
 
@@ -4884,6 +4890,252 @@ def _auto_test_anillo25(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo26(directorio: str) -> int:
+    """Ejercita la zeta espectral, la zeta de Ihara-Bass y Ricci-Forman (26).
+
+    Sobre K4 la funcion zeta del laplaciano vale `zeta(0) = 3`, los momentos
+    `tr(L) = 12`, `tr(L^2) = 48`, `tr(L^3) = 192`, la parte polar `3/4` y el
+    determinante regularizado `64 = 4 * 16`. La zeta de Ihara-Bass anula en
+    `u = 1` con orden `3` y coeficiente `256`, y la curvatura de Ricci-Forman
+    da `+4` en cada una de las seis aristas, total `+24`. Sobre K3 el indice
+    espectral vale `2`, la zeta anula con orden `2` y coeficiente `9`, y la
+    curvatura da `+3` por arista con total `+9`.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    banderas = dict(
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        **banderas,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("zeta_espectral_laplaciano") is not True
+        or datos["flujo_tipado"].get("zeta_ihara_bass") is not True
+        or datos["flujo_tipado"].get("curvatura_ricci_forman") is not True
+        or descomposicion.get("zeta_componentes") != [4]
+        or descomposicion.get("zeta_cero") != 3
+        or descomposicion.get("zeta_momentos") != [12, 48, 192]
+        or descomposicion.get("zeta_traza_pseudoinversa") != [3, 4]
+        or descomposicion.get("zeta_determinante_regularizado") != 64
+        or descomposicion.get("zeta_producto_arboles") != 64
+        or descomposicion.get("zeta_indice_kirchhoff") != [3, 1]
+        or descomposicion.get("zeta_momento_uno_cierra") is not True
+        or descomposicion.get("zeta_momento_dos_cierra") is not True
+        or descomposicion.get("zeta_determinante_cierra") is not True
+        or descomposicion.get("zeta_polar_cierra") is not True
+        or descomposicion.get("ihara_coeficientes")
+        != [1, 0, 0, -8, -6, 0, 16, 24, -3, -16, -24, 0, 16]
+        or descomposicion.get("ihara_grado") != 12
+        or descomposicion.get("ihara_cota_grado") != 12
+        or descomposicion.get("ihara_constante") != 1
+        or descomposicion.get("ihara_valor_en_uno") != 0
+        or descomposicion.get("ihara_orden_en_uno") != 3
+        or descomposicion.get("ihara_coeficiente_orden") != 256
+        or descomposicion.get("ihara_identidad_bass") is not True
+        or descomposicion.get("ihara_identidad_arboles") is not True
+        or descomposicion.get("ihara_grado_cierra") is not True
+        or descomposicion.get("ihara_constante_unidad") is not True
+        or descomposicion.get("ihara_anula_en_uno") is not True
+        or descomposicion.get("ricci_curvaturas") != [4, 4, 4, 4, 4, 4]
+        or descomposicion.get("ricci_escalares") != [12, 12, 12, 12]
+        or descomposicion.get("ricci_total") != 24
+        or descomposicion.get("ricci_formula_total") != 24
+        or descomposicion.get("ricci_triangulos") != 4
+        or descomposicion.get("ricci_aristas_cierran") is not True
+        or descomposicion.get("ricci_escalares_cierran") is not True
+        or descomposicion.get("ricci_total_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 26 no es exacto en K4")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red espectral no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        **banderas,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("zeta_componentes") != [3]
+        or triangulo_datos.get("zeta_cero") != 2
+        or triangulo_datos.get("zeta_momentos") != [6, 18, 54]
+        or triangulo_datos.get("zeta_traza_pseudoinversa") != [2, 3]
+        or triangulo_datos.get("zeta_determinante_regularizado") != 9
+        or triangulo_datos.get("zeta_producto_arboles") != 9
+        or triangulo_datos.get("zeta_indice_kirchhoff") != [2, 1]
+        or triangulo_datos.get("ihara_coeficientes") != [1, 0, 0, -2, 0, 0, 1]
+        or triangulo_datos.get("ihara_grado") != 6
+        or triangulo_datos.get("ihara_orden_en_uno") != 2
+        or triangulo_datos.get("ihara_coeficiente_orden") != 9
+        or triangulo_datos.get("ricci_curvaturas") != [3, 3, 3]
+        or triangulo_datos.get("ricci_escalares") != [6, 6, 6]
+        or triangulo_datos.get("ricci_total") != 9
+        or triangulo_datos.get("ricci_formula_total") != 9
+        or triangulo_datos.get("ricci_triangulos") != 1
+    ):
+        print("AUTOTEST | fallo | el anillo 26 no es exacto en K3")
+        return 1
+    for base, argumentos, mensaje in (
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+            ),
+            dict(zeta_espectral_laplaciano=True),
+            "la zeta espectral acepto no tener dualidad",
+        ),
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+            ),
+            dict(zeta_ihara_bass=True),
+            "la zeta de Ihara-Bass acepto no tener la espectral",
+        ),
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+            ),
+            dict(curvatura_ricci_forman=True),
+            "la curvatura acepto no tener la zeta de Ihara-Bass",
+        ),
+    ):
+        try:
+            FlujoTipado(
+                partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+                **base,
+                **argumentos,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print("AUTOTEST | fallo | %s" % mensaje)
+            return 1
+    sin_anillo = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+    )
+    publicada = a_dict_red(sin_anillo)["descomposiciones_mobius"][0]
+    if (
+        "zeta_cero" in publicada
+        or "ihara_grado" in publicada
+        or "ricci_total" in publicada
+        or publicada.get("lambda_min_cuad") != [16, 17]
+    ):
+        print("AUTOTEST | fallo | el anillo 26 cambio el anillo 24 apagado")
+        return 1
+    destino = os.path.join(directorio, "autotest-anillo26-espectral")
+    generar(datos, destino)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != (0 if red.conservado else 1):
+        print("AUTOTEST | fallo | el paquete espectral devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta = os.path.join(destino, "recibo.json")
+    with open(ruta, encoding="utf-8") as flujo:
+        manipulado = json.load(flujo)
+    manipulado["descomposiciones_mobius"][0]["ihara_orden_en_uno"] = 2
+    with open(ruta, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | la zeta manipulada no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -5001,7 +5253,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # de Kirchhoff y dualidad nodal-ciclica) pasan por el verificador.
         if _auto_test_anillo25(segundo) != 0:
             return 1
-        print("AUTOTEST | 24 comprobaciones | conforme")
+        # 25 · los casos sinteticos del anillo 26 (zeta espectral, zeta de
+        # Ihara-Bass y curvatura de Ricci-Forman) pasan por el verificador.
+        if _auto_test_anillo26(segundo) != 0:
+            return 1
+        print("AUTOTEST | 25 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

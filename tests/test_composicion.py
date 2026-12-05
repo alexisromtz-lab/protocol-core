@@ -82,6 +82,7 @@ from protocol.composicion import (  # noqa: E402
     CirugiaKirchhoff,
     CotasEspectralesGram,
     CotasPotenciaGram,
+    CurvaturaRicciForman,
     DescomposicionMobius,
     DetalleCelda,
     DualidadMatrixTree,
@@ -111,6 +112,8 @@ from protocol.composicion import (  # noqa: E402
     RestriccionCompartida,
     Tramo,
     VeredictoDeComposicion,
+    ZetaEspectralLaplaciano,
+    ZetaIharaBass,
     _acoplamientos_no_rectangulares,
     _adjunta_entera,
     _alcanzables_cg,
@@ -127,6 +130,7 @@ from protocol.composicion import (  # noqa: E402
     _cota_fuerte_rango2,
     _cotas_espectrales_de_gram,
     _cotas_potencia_gram,
+    _curvatura_ricci_forman,
     _congruencia_de_gram,
     _conteo_de_arboles_conexo,
     _contraer_arista,
@@ -137,6 +141,8 @@ from protocol.composicion import (  # noqa: E402
     _inversa_racional,
     _laplaciano_foster_global,
     _pseudoinversa_laplaciana,
+    _zeta_espectral_laplaciano,
+    _zeta_ihara_bass,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
@@ -11915,4 +11921,509 @@ class TestRedAnillo25(_unittest.TestCase):
         self.assertEqual(completa["kappa_cuad"], [51, 8])
         _sys.stderr.write(
             "MEDICION | P-251j | anillo 25 apagado conserva el 24 | intacto\n"
+        )
+
+
+class TestRedAnillo26(_unittest.TestCase):
+    """Falsadores del anillo 26: zeta espectral, Ihara-Bass y Ricci-Forman."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        hodge_helmholtz: bool = False,
+        proyector_hodge_foster: bool = False,
+        cotas_potencia_gram: bool = False,
+        laplaciano_foster_global: bool = False,
+        cirugia_kirchhoff: bool = False,
+        dualidad_matrix_tree: bool = False,
+        zeta_espectral_laplaciano: bool = False,
+        zeta_ihara_bass: bool = False,
+        curvatura_ricci_forman: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=hodge_helmholtz,
+                proyector_hodge_foster=proyector_hodge_foster,
+                cotas_potencia_gram=cotas_potencia_gram,
+                laplaciano_foster_global=laplaciano_foster_global,
+                cirugia_kirchhoff=cirugia_kirchhoff,
+                dualidad_matrix_tree=dualidad_matrix_tree,
+                zeta_espectral_laplaciano=zeta_espectral_laplaciano,
+                zeta_ihara_bass=zeta_ihara_bass,
+                curvatura_ricci_forman=curvatura_ricci_forman,
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+            curvatura_ricci_forman=True,
+        )
+
+    def _espectral(self, aristas, n: int) -> ZetaEspectralLaplaciano:
+        componentes = _componentes_del_nervio(aristas, n)
+        incidencia = _incidencia_nodo_arista(aristas, n)
+        laplaciano = [
+            [
+                sum(
+                    incidencia[i][arista] * incidencia[j][arista]
+                    for arista in range(len(aristas))
+                )
+                for j in range(n)
+            ]
+            for i in range(n)
+        ]
+        pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+        determinantes = tuple(
+            _conteo_de_arboles_conexo(aristas, n) for _ in componentes
+        )
+        return _zeta_espectral_laplaciano(
+            laplaciano,
+            pseudo,
+            aristas,
+            componentes,
+            determinantes,
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo26", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p261a_la_zeta_espectral_del_laplaciano(self) -> None:
+        # Sobre K4, `zeta(0) = 3`, los momentos son 12, 48 y 192, la parte
+        # polar vale 3/4 y `det*(L) = 64 = 4 * 16`.
+        red = self._completa()
+        zeta = red.descomposiciones_mobius[0].zeta_espectral_laplaciano
+        self.assertIsInstance(zeta, ZetaEspectralLaplaciano)
+        assert zeta is not None
+        self.assertEqual(zeta.componentes, (4,))
+        self.assertEqual(zeta.zeta_cero, 3)
+        self.assertEqual(zeta.momentos, (12, 48, 192))
+        self.assertEqual(zeta.traza_pseudoinversa, _Fraction(3, 4))
+        self.assertEqual(zeta.determinante_regularizado, 64)
+        self.assertEqual(zeta.producto_arboles, 64)
+        self.assertEqual(zeta.indice_kirchhoff, _Fraction(3))
+        self.assertTrue(zeta.momento_uno_cierra)
+        self.assertTrue(zeta.momento_dos_cierra)
+        self.assertTrue(zeta.determinante_cierra)
+        self.assertTrue(zeta.polar_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-261a | zeta espectral de K4 | 12, 48, 192 y 64\n"
+        )
+
+    def test_p261b_la_zeta_espectral_en_un_arbol_y_un_enlace(self) -> None:
+        # En el camino P3 el laplaciano tiene traza 4, `tr(L^2) = 10`,
+        # `tr(L^3) = 28`, la parte polar 4/3 y `det* = 3`; en un unico
+        # enlace valen 2, 4, 8, 1/2 y 2.
+        camino = self._espectral(((0, 1), (1, 2)), 3)
+        self.assertEqual(camino.componentes, (3,))
+        self.assertEqual(camino.zeta_cero, 2)
+        self.assertEqual(camino.momentos, (4, 10, 28))
+        self.assertEqual(camino.traza_pseudoinversa, _Fraction(4, 3))
+        self.assertEqual(camino.determinante_regularizado, 3)
+        self.assertEqual(camino.producto_arboles, 3)
+        self.assertEqual(camino.indice_kirchhoff, _Fraction(4))
+        self.assertTrue(camino.determinante_cierra)
+        self.assertTrue(camino.polar_cierra)
+        enlace = self._espectral(((0, 1),), 2)
+        self.assertEqual(enlace.zeta_cero, 1)
+        self.assertEqual(enlace.momentos, (2, 4, 8))
+        self.assertEqual(enlace.traza_pseudoinversa, _Fraction(1, 2))
+        self.assertEqual(enlace.determinante_regularizado, 2)
+        self.assertEqual(enlace.producto_arboles, 2)
+        self.assertEqual(enlace.indice_kirchhoff, _Fraction(1))
+        _sys.stderr.write(
+            "MEDICION | P-261b | zeta del camino y del enlace | 3 y 2\n"
+        )
+
+    def test_p261c_la_zeta_de_ihara_bass_en_k4(self) -> None:
+        # `Z^-1` de K4 es `1 - 8u^3 - 6u^4 + 16u^6 + 24u^7 - 3u^8 - 16u^9
+        # - 24u^10 + 16u^12`, anula en `u = 1` con orden 3 y coeficiente 256.
+        zeta = self._completa().descomposiciones_mobius[0].zeta_ihara_bass
+        self.assertIsInstance(zeta, ZetaIharaBass)
+        assert zeta is not None
+        self.assertEqual(
+            zeta.coeficientes,
+            (1, 0, 0, -8, -6, 0, 16, 24, -3, -16, -24, 0, 16),
+        )
+        self.assertEqual(zeta.grado, 12)
+        self.assertEqual(zeta.cota_grado, 12)
+        self.assertEqual(zeta.constante, 1)
+        self.assertEqual(zeta.valor_en_uno, 0)
+        self.assertEqual(zeta.orden_en_uno, 3)
+        self.assertEqual(zeta.coeficiente_orden, 256)
+        self.assertTrue(zeta.identidad_bass)
+        self.assertTrue(zeta.identidad_arboles)
+        self.assertTrue(zeta.grado_cierra)
+        self.assertTrue(zeta.constante_unidad)
+        self.assertTrue(zeta.anula_en_uno)
+        _sys.stderr.write(
+            "MEDICION | P-261c | Ihara-Bass de K4 | orden 3 y 256\n"
+        )
+
+    def test_p261d_la_zeta_de_ihara_bass_en_k3_c4_y_arbol(self) -> None:
+        # K3 da `1 - 2u^3 + u^6` con orden 2 y coeficiente 9; C4 da
+        # `1 - 2u^4 + u^8` con orden 2 y coeficiente 16; el camino P3 da 1.
+        triangulo = self._red(
+            3,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+        ).descomposiciones_mobius[0].zeta_ihara_bass
+        assert triangulo is not None
+        self.assertEqual(triangulo.coeficientes, (1, 0, 0, -2, 0, 0, 1))
+        self.assertEqual(triangulo.grado, 6)
+        self.assertEqual(triangulo.orden_en_uno, 2)
+        self.assertEqual(triangulo.coeficiente_orden, 9)
+        ciclo = _zeta_ihara_bass(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4, ((0, 1, 2, 3),)
+        )
+        self.assertEqual(ciclo.coeficientes, (1, 0, 0, 0, -2, 0, 0, 0, 1))
+        self.assertEqual(ciclo.grado, 8)
+        self.assertEqual(ciclo.orden_en_uno, 2)
+        self.assertEqual(ciclo.coeficiente_orden, 16)
+        camino = _zeta_ihara_bass(((0, 1), (1, 2)), 3, ((0, 1, 2),))
+        self.assertEqual(camino.coeficientes, (1,))
+        self.assertEqual(camino.grado, 0)
+        self.assertEqual(camino.valor_en_uno, 1)
+        self.assertEqual(camino.orden_en_uno, 0)
+        self.assertEqual(camino.coeficiente_orden, 1)
+        self.assertTrue(camino.anula_en_uno)
+        _sys.stderr.write(
+            "MEDICION | P-261d | Ihara-Bass de K3, C4 y arbol | 9, 16 y 1\n"
+        )
+
+    def test_p261e_la_curvatura_de_ricci_forman(self) -> None:
+        # En K4 cada arista vale +4 y el total +24; en K3 cada arista +3 y
+        # el total +9; en un unico enlace el total +2; en C4 todo vale 0.
+        completa = self._completa().descomposiciones_mobius[0]
+        ricci = completa.curvatura_ricci_forman
+        self.assertIsInstance(ricci, CurvaturaRicciForman)
+        assert ricci is not None
+        self.assertEqual(ricci.curvaturas, (4,) * 6)
+        self.assertEqual(ricci.escalares, (12,) * 4)
+        self.assertEqual(ricci.total, 24)
+        self.assertEqual(ricci.formula_total, 24)
+        self.assertEqual(ricci.triangulos, 4)
+        self.assertTrue(ricci.total_cierra)
+        triangulo = self._red(
+            3,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+            curvatura_ricci_forman=True,
+        ).descomposiciones_mobius[0].curvatura_ricci_forman
+        assert triangulo is not None
+        self.assertEqual(triangulo.curvaturas, (3, 3, 3))
+        self.assertEqual(triangulo.escalares, (6, 6, 6))
+        self.assertEqual(triangulo.total, 9)
+        self.assertEqual(triangulo.triangulos, 1)
+        enlace = _curvatura_ricci_forman(((0, 1),), 2)
+        self.assertEqual(enlace.curvaturas, (2,))
+        self.assertEqual(enlace.total, 2)
+        self.assertEqual(enlace.triangulos, 0)
+        ciclo = _curvatura_ricci_forman(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+        )
+        self.assertEqual(ciclo.curvaturas, (0, 0, 0, 0))
+        self.assertEqual(ciclo.total, 0)
+        self.assertEqual(ciclo.formula_total, 0)
+        _sys.stderr.write(
+            "MEDICION | P-261e | Ricci-Forman de K4, K3 y enlace | 24, 9 y 2\n"
+        )
+
+    def test_p261f_las_banderas_del_anillo_26_cascada(self) -> None:
+        # La zeta espectral no inventa Ihara ni Ricci; Ihara no inventa
+        # Ricci; la cadena completa publica las tres piezas.
+        solo_espectral = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+        ).descomposiciones_mobius[0]
+        self.assertIsNotNone(solo_espectral.zeta_espectral_laplaciano)
+        self.assertIsNone(solo_espectral.zeta_ihara_bass)
+        self.assertIsNone(solo_espectral.curvatura_ricci_forman)
+        con_ihara = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+        ).descomposiciones_mobius[0]
+        self.assertIsNotNone(con_ihara.zeta_ihara_bass)
+        self.assertIsNone(con_ihara.curvatura_ricci_forman)
+        completa = self._completa().descomposiciones_mobius[0]
+        self.assertIsNotNone(completa.zeta_espectral_laplaciano)
+        self.assertIsNotNone(completa.zeta_ihara_bass)
+        self.assertIsNotNone(completa.curvatura_ricci_forman)
+        _sys.stderr.write(
+            "MEDICION | P-261f | banderas 26 en cascada | parcial\n"
+        )
+
+    def test_p261g_las_banderas_26_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+            "cotas_potencia_gram": True,
+            "laplaciano_foster_global": True,
+            "cirugia_kirchhoff": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(**base, zeta_espectral_laplaciano=True)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                dualidad_matrix_tree=True,
+                zeta_ihara_bass=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+                curvatura_ricci_forman=True,
+            )
+        FlujoTipado(
+            **base,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+            curvatura_ricci_forman=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-261g | banderas 26 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p261h_la_red_refuta_cada_campo_del_anillo_26(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("zeta_componentes", [3]),
+            ("zeta_cero", 2),
+            ("zeta_momentos", [12, 48, 191]),
+            ("zeta_traza_pseudoinversa", [1, 2]),
+            ("zeta_determinante_regularizado", 63),
+            ("zeta_producto_arboles", 63),
+            ("zeta_indice_kirchhoff", [2, 1]),
+            ("zeta_momento_uno_cierra", False),
+            ("zeta_momento_dos_cierra", False),
+            ("zeta_determinante_cierra", False),
+            ("zeta_polar_cierra", False),
+            ("ihara_coeficientes", [1]),
+            ("ihara_grado", 11),
+            ("ihara_cota_grado", 11),
+            ("ihara_constante", 2),
+            ("ihara_valor_en_uno", 1),
+            ("ihara_orden_en_uno", 2),
+            ("ihara_coeficiente_orden", 255),
+            ("ihara_identidad_bass", False),
+            ("ihara_identidad_arboles", False),
+            ("ihara_grado_cierra", False),
+            ("ihara_constante_unidad", False),
+            ("ihara_anula_en_uno", False),
+            ("ricci_aristas", [[0, 1]]),
+            ("ricci_curvaturas", [4, 4, 4, 4, 4, 3]),
+            ("ricci_escalares", [12, 12, 12, 11]),
+            ("ricci_total", 23),
+            ("ricci_formula_total", 23),
+            ("ricci_triangulos", 3),
+            ("ricci_aristas_cierran", False),
+            ("ricci_escalares_cierran", False),
+            ("ricci_total_cierra", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), self._completa().digest())
+        _sys.stderr.write(
+            "MEDICION | P-261h | cada campo del anillo 26 refuta | 33\n"
+        )
+
+    def test_p261i_el_verificador_recomputa_el_anillo_26(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("zeta_cero", 2),
+            ("zeta_momentos", [12, 48, 191]),
+            ("zeta_determinante_regularizado", 63),
+            ("ihara_grado", 11),
+            ("ihara_orden_en_uno", 2),
+            ("ricci_total", 23),
+            ("ricci_curvaturas", [4, 4, 4, 4, 4, 3]),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["descomposiciones_mobius"][0]["ihara_coeficientes"][3] = -7
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(alterado, self._procedencia(red))
+        sin_dependencia = _json.loads(_json.dumps(datos))
+        sin_dependencia["flujo_tipado"]["zeta_ihara_bass"] = False
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(sin_dependencia, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-261i | verificador autonomo recomputa el 26 | refuta\n"
+        )
+
+    def test_p261j_sin_banderas_el_anillo_25_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.zeta_espectral_laplaciano)
+        self.assertIsNone(descomposicion.zeta_ihara_bass)
+        self.assertIsNone(descomposicion.curvatura_ricci_forman)
+        publicada = a_dict_red(red)["descomposiciones_mobius"][0]
+        for campo in (
+            "zeta_componentes",
+            "zeta_cero",
+            "zeta_momentos",
+            "zeta_traza_pseudoinversa",
+            "zeta_determinante_regularizado",
+            "zeta_producto_arboles",
+            "zeta_indice_kirchhoff",
+            "zeta_momento_uno_cierra",
+            "zeta_momento_dos_cierra",
+            "zeta_determinante_cierra",
+            "zeta_polar_cierra",
+            "ihara_coeficientes",
+            "ihara_grado",
+            "ihara_cota_grado",
+            "ihara_constante",
+            "ihara_valor_en_uno",
+            "ihara_orden_en_uno",
+            "ihara_coeficiente_orden",
+            "ihara_identidad_bass",
+            "ihara_identidad_arboles",
+            "ihara_grado_cierra",
+            "ihara_constante_unidad",
+            "ihara_anula_en_uno",
+            "ricci_aristas",
+            "ricci_curvaturas",
+            "ricci_escalares",
+            "ricci_total",
+            "ricci_formula_total",
+            "ricci_triangulos",
+            "ricci_aristas_cierran",
+            "ricci_escalares_cierran",
+            "ricci_total_cierra",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(
+            red.digest(),
+            "8849a80a715b63aa82dde7d9d7277902088a2e556c457006232e68219914adae",
+        )
+        self.assertEqual(desde_dict_red(a_dict_red(red)).digest(), red.digest())
+        completa25 = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+        )
+        self.assertEqual(
+            completa25.digest(),
+            "0ef8659fa092e3c4c209f6a25117617f22dae092fec46501b86996088bd9a703",
+        )
+        completa = a_dict_red(self._completa())["descomposiciones_mobius"][0]
+        self.assertEqual(completa["lambda_min_cuad"], [16, 17])
+        self.assertEqual(completa["indice_kirchhoff"], [3, 1])
+        self.assertEqual(completa["ihara_grado"], 12)
+        _sys.stderr.write(
+            "MEDICION | P-261j | anillo 26 apagado conserva el 25 | intacto\n"
         )

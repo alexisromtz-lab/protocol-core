@@ -1819,6 +1819,64 @@ resistencias, la cirugía y los cofactores, y refuta cada campo movido a mano,
 una bandera sin su dependencia o un booleano falso (P-251f, P-251g, P-251h,
 P-251i).
 
+### Zeta espectral, zeta de Ihara–Bass y curvatura de Ricci–Forman
+
+El anillo 26 lee el laplaciano nodal del 25 como un operador espectral y
+publica tres piezas que solo existen en aritmética exacta. Tres banderas
+opt-in continúan la cascada: `zeta_espectral_laplaciano` (exige
+`dualidad_matrix_tree`), `zeta_ihara_bass` (exige `zeta_espectral_laplaciano`)
+y `curvatura_ricci_forman` (exige `zeta_ihara_bass`).
+
+**26a — la zeta espectral del laplaciano.** El laplaciano nodal `L = D D^T`
+es semidefinido positivo y su zeta espectral no necesita raíces: el número de
+valores propios positivos es el rango, `ζ(0) = |V| − c`. Se publican los
+momentos enteros `ζ(−k) = tr(L^k)` para `k = 1, 2, 3`, la parte polar
+`ζ(1) = tr(L^+) = Σ_r Kf(C_r)/|C_r|` como `Fraction` y el determinante
+regularizado `det*(L) = Π_{λ>0} λ`. La identidad de Kirchhoff, componente a
+componente, da `det*(L_{C_r}) = |C_r| τ(C_r)` y `Kf(C_r) = |C_r| tr(L^+_{C_r})`,
+de modo que ambos lados se certifican en enteros y `Fraction`. Para K4,
+`ζ(0) = 3`, los momentos son `12, 48, 192`, la parte polar `3/4` y
+`det* = 64 = 4 · 16`; para el camino `P₃` valen `4, 10, 28`, `4/3` y `3`; para
+una sola arista, `2, 4, 8`, `1/2` y `2` (P-261a, P-261b).
+
+**26b — la zeta de Ihara–Bass como polinomio entero.** La identidad de Bass
+escribe
+
+    Z_Γ(u)^{−1} = (1 − u²)^{|E|−|V|} det(I − uA + u²(D − I)) ∈ Z[u].
+
+El motor calcula el determinante sobre `Z[u]` por Bareiss entero, multiplica
+por `(1 − u²)` la potencia exacta y trata las componentes sin ciclo como
+`1` (la zeta trivial), evitando exponentes negativos. Certifica el término
+constante `1`, el grado a lo sumo `2|E|` y, si el nervio tiene algún ciclo,
+`Z^{−1}(1) = 0`; en un bosque, `Z^{−1}(1) = 1`. La igualdad polinómica se
+contrasta en `2|E| + 1` puntos enteros con el determinante entero, cota que la
+vuelve rigurosa. Para K4,
+`Z^{−1} = 1 − 8u³ − 6u⁴ + 16u⁶ + 24u⁷ − 3u⁸ − 16u⁹ − 24u¹⁰ + 16u¹²`, con orden
+de anulación `3` en `u = 1` y coeficiente `256`; para K3, `1 − 2u³ + u⁶`, orden
+`2` y coeficiente `9`; para C4, `1 − 2u⁴ + u⁸`, orden `2` y coeficiente `16`;
+para un árbol, `1` (P-261c, P-261d).
+
+**26c — la curvatura de Ricci–Forman.** Para una arista `e = uv` con `t(e)`
+triángulos que la contienen,
+
+    Ric_F(e) = 4 − deg(u) − deg(v) + 3 t(e),
+
+y la curvatura escalar de un vértice es `Scal_F(v) = Σ_{e ∋ v} Ric_F(e)`. La
+suma total cierra en enteros puros:
+
+    Σ_e Ric_F(e) = 4|E| − Σ_v deg(v)² + 9T,
+
+con `T` el número de triángulos. En K4 cada arista vale `+4`, la escalar `+12`
+por vértice y el total `+24`; en K3 cada arista vale `+3` y el total `+9`; en
+un único enlace el total vale `+2`; en C4 todo vale `0` (P-261e).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 26 y el cuerpo serializado
+y el digest de los anillos 5 a 25 son idénticos byte a byte (P-261j). El
+verificador autónomo recompone la zeta espectral, el polinomio de Ihara–Bass y
+la curvatura de Ricci–Forman, y refuta cada campo movido a mano, una bandera
+sin su dependencia o un booleano falso (P-261f, P-261g, P-261h, P-261i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2205,3 +2263,13 @@ P-251i).
 | cada campo del anillo 25 refuta su mutación | P-251h |
 | el verificador autónomo recomputa laplaciano, cirugía y dualidad | P-251i |
 | sin banderas el anillo 24 no cambia | P-251j |
+| la zeta espectral de K4 vale `12, 48, 192`, `3/4` y `64` | P-261a |
+| la zeta del camino `P₃` y del enlace vale `3` y `2` | P-261b |
+| Ihara–Bass de K4 anula con orden `3` y coeficiente `256` | P-261c |
+| Ihara–Bass de K3, C4 y árbol da `9`, `16` y `1` | P-261d |
+| Ricci–Forman de K4, K3 y enlace suma `24`, `9` y `2` | P-261e |
+| las banderas del anillo 26 publican solo su lectura en cascada | P-261f |
+| las banderas del anillo 26 exigen su lectura previa | P-261g |
+| cada campo del anillo 26 refuta su mutación | P-261h |
+| el verificador autónomo recomputa zeta espectral, Ihara–Bass y Ricci–Forman | P-261i |
+| sin banderas el anillo 25 no cambia | P-261j |
