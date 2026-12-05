@@ -72,6 +72,7 @@ from protocol.composicion import (  # noqa: E402
     LIMITE_MALLA,
     LIMITE_RACIONAL,
     LIMITE_RADIO,
+    LIMITE_RANGO2,
     RANGO,
     BrechaIntegralidad,
     CapacidadDeArista,
@@ -86,6 +87,7 @@ from protocol.composicion import (  # noqa: E402
     EstabilidadCapacidadBalance,
     FlujoDeRed,
     FlujoTipado,
+    GeometriaMalla,
     ObjetivoDeAristas,
     PartidaTipada,
     PerturbacionBidireccional,
@@ -108,6 +110,7 @@ from protocol.composicion import (  # noqa: E402
     _cota_dual_cg,
     _cota_dual_entera,
     _cota_fuerte_cg,
+    _cota_fuerte_rango2,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
@@ -116,6 +119,8 @@ from protocol.composicion import (  # noqa: E402
     _distancia_a_reticulo,
     _factible_racional,
     _farkas_extendido,
+    _geometria_de_malla,
+    _homologia_del_nervio,
     _margen_entero_minimo,
     _mobius_de_defectos,
     _primer_punto_entero,
@@ -7948,6 +7953,7 @@ class TestRedAnillo18(_unittest.TestCase):
         capacidad_balance=(),
         dualidad_fuerte: bool = False,
         descomposicion_mobius: bool = False,
+        dualidad_fuerte_rango2: bool = False,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U"))
@@ -7972,6 +7978,7 @@ class TestRedAnillo18(_unittest.TestCase):
                 tuple(capacidad_balance),
                 dualidad_fuerte,
                 descomposicion_mobius,
+                dualidad_fuerte_rango2,
             ),
         )
 
@@ -8545,4 +8552,466 @@ class TestRedAnillo18(_unittest.TestCase):
             desde_dict_red(alterado)
         _sys.stderr.write(
             "MEDICION | P-181j | sin bandera calla y el tamano se rechaza | guarda\n"
+        )
+
+
+class TestRedAnillo19(_unittest.TestCase):
+    """Falsadores del anillo 19: CG de rango 2, curvatura de malla y nervio."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
+        dual_cg: bool = False,
+        capacidad_balance=(),
+        dualidad_fuerte: bool = False,
+        descomposicion_mobius: bool = False,
+        dualidad_fuerte_rango2: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
+                dual_cg,
+                tuple(capacidad_balance),
+                dualidad_fuerte,
+                descomposicion_mobius,
+                dualidad_fuerte_rango2,
+            ),
+        )
+
+    def test_p191a_el_rango_2_gana_al_rango_1_sobre_tres_filas(self) -> None:
+        # Tres filas iguales: la mejor pareja del 18a solo cierra 2 de 3. Al
+        # repartir las filas en dos grupos (una contra dos), el minimo L1
+        # agregado sube a 3 y certifica el optimo sin barrer.
+        matriz = [[-3], [-3], [-3]]
+        terminos = [-2, -2, -2]
+        lows = [0]
+        highs = [2]
+        pesos = [1, 1, 1]
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            3,
+        )
+        self.assertIsNone(
+            _cota_fuerte_cg(matriz, terminos, lows, highs, pesos, 3, (1,))
+        )
+        self.assertEqual(
+            _cota_fuerte_rango2(
+                matriz, terminos, lows, highs, pesos, 3, (1,)
+            ),
+            (3, (-1, -1, -1), 3, ((0,), (1, 2)), 1),
+        )
+        certificado = _certificado_minimalidad(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            pesos,
+            3,
+            (1,),
+            dualidad_fuerte=True,
+            dualidad_fuerte_rango2=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "dualidad_fuerte_rango2")
+        self.assertEqual(certificado.pasos_cg, 2)
+        self.assertEqual(certificado.cota_cg_rango2, 3)
+        self.assertEqual(certificado.grupos_rango2, ((0,), (1, 2)))
+        self.assertTrue(certificado.igualdad_rango2)
+        self.assertEqual(certificado.divisor_cg, 3)
+        self.assertEqual(LIMITE_RANGO2, 20000)
+        _sys.stderr.write(
+            "MEDICION | P-191a | rango 2 cierra 3 y el 18a solo 2 | gana\n"
+        )
+
+    def test_p191b_sin_tres_filas_activas_el_rango_2_cede(self) -> None:
+        # Dos filas: la particion de rango 2 no existe y el 18a conserva el
+        # certificado. Con tres filas pero una sin residuo tampoco hay dos
+        # grupos no vacios con peso: el 19a cede igual.
+        matriz = [[-4, -4], [-4, -4]]
+        terminos = [-1, 1]
+        lows = [0, 0]
+        highs = [1, 1]
+        pesos = [2, 1]
+        self.assertIsNone(
+            _cota_fuerte_rango2(matriz, terminos, lows, highs, pesos, 3, (0, 0))
+        )
+        certificado = _certificado_minimalidad(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            pesos,
+            3,
+            (0, 0),
+            dualidad_fuerte=True,
+            dualidad_fuerte_rango2=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "dualidad_fuerte_cg")
+        con_cero = [[-4, -4], [-4, -4], [0, 0]]
+        self.assertIsNone(
+            _cota_fuerte_rango2(
+                con_cero, [-1, 1, 0], lows, highs, [2, 1, 1], 3, (0, 0)
+            )
+        )
+        _sys.stderr.write(
+            "MEDICION | P-191b | sin tres residuos el rango 2 cede al 18a | cede\n"
+        )
+
+    def test_p191c_la_bandera_rango_2_viaja_y_se_rechaza_mal_tipada(self) -> None:
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+            dualidad_fuerte=True,
+            dualidad_fuerte_rango2=True,
+        )
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["dualidad_fuerte_rango2"], True)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["flujo_tipado"]["dualidad_fuerte_rango2"] = 1
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-191c | bandera rango 2 fiel y mal tipada rechazada | guarda\n"
+        )
+
+    def test_p191d_la_malla_publica_su_geometria_y_su_frontera(self) -> None:
+        malla = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+            geometria_malla=True,
+        )
+        self.assertIsNotNone(malla)
+        assert malla is not None
+        self.assertEqual(len(malla), 11)
+        self.assertEqual(
+            malla[:9],
+            (3, 1, 1, 1, True, 11, 8, ((0, 4), (1, 2), (2, 0)), ""),
+        )
+        self.assertIsInstance(malla[9], tuple)
+        self.assertIsInstance(malla[10], GeometriaMalla)
+        self.assertEqual(malla[10], _geometria_de_malla(malla[9], 4, 4))
+        self.assertEqual(
+            malla[10],
+            GeometriaMalla(
+                monotonia_capacidad="no_decreciente",
+                monotonia_balance="no_monotona",
+                choques_superaditivos=((0, 1, 1), (1, 2, 2)),
+                frontera_pareto_entera=((0, _Fraction(0, 1)),),
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-191d | malla con geometria exacta y Pareto | exacto\n"
+        )
+
+    def test_p191e_sin_geometria_la_malla_conserva_su_cuerpo(self) -> None:
+        base = _radio_capacidad_balance(
+            [[2, 3]], [5], [0, 0], [2, 2], 0, 1, 0, 1, 4, 4
+        )
+        explicito = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            detalle_celdas=False,
+            geometria_malla=False,
+        )
+        self.assertEqual(base, explicito)
+        self.assertEqual(len(base), 9)
+        interior = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            geometria_malla=True,
+        )
+        self.assertEqual(len(interior), 11)
+        self.assertEqual(interior[9], ())
+        self.assertIsInstance(interior[10], GeometriaMalla)
+        with self.assertRaises(ContratoViolado):
+            PerturbacionCapacidadBalance(
+                "V", "A->V", 1, 1, 4, 4, geometria_malla=True
+            )
+        _sys.stderr.write(
+            "MEDICION | P-191e | sin geometria mide 9 y el detalle es obligatorio | conserva\n"
+        )
+
+    def test_p191f_los_choques_son_curvatura_positiva_y_la_frontera_no_se_domina(
+        self,
+    ) -> None:
+        malla = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+            geometria_malla=True,
+        )
+        assert malla is not None
+        celdas = {
+            (celda.capacidad, celda.balance): celda for celda in malla[9]
+        }
+        choques = []
+        for capacidad in range(4):
+            for balance in range(4):
+                arriba = celdas[(capacidad, balance)].costo_entero
+                derecha = celdas[(capacidad + 1, balance)].costo_entero
+                abajo = celdas[(capacidad, balance + 1)].costo_entero
+                diagonal = celdas[(capacidad + 1, balance + 1)].costo_entero
+                if None in (arriba, derecha, abajo, diagonal):
+                    continue
+                curvatura = arriba + diagonal - derecha - abajo
+                if curvatura > 0:
+                    choques.append((capacidad, balance, curvatura))
+        geometria = malla[10]
+        self.assertEqual(geometria.choques_superaditivos, tuple(sorted(choques)))
+        pares = {
+            (celda.costo_entero, celda.costo_racional)
+            for celda in malla[9]
+            if celda.costo_entero is not None
+            and celda.costo_racional is not None
+        }
+
+        def domina(primero, segundo) -> bool:
+            return (
+                primero[0] <= segundo[0]
+                and primero[1] <= segundo[1]
+                and (primero[0] < segundo[0] or primero[1] < segundo[1])
+            )
+
+        esperada = tuple(
+            sorted(
+                par
+                for par in pares
+                if not any(domina(otro, par) for otro in pares if otro != par)
+            )
+        )
+        self.assertEqual(geometria.frontera_pareto_entera, esperada)
+        self.assertIn(
+            geometria.monotonia_capacidad,
+            ("no_decreciente", "no_monotona", "indefinida"),
+        )
+        self.assertIn(
+            geometria.monotonia_balance,
+            ("no_decreciente", "no_monotona", "indefinida"),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-191f | choques positivos y frontera no dominada | orden\n"
+        )
+
+    def test_p191g_la_geometria_viaja_se_recomputa_y_no_se_inventa(self) -> None:
+        conjunta = PerturbacionCapacidadBalance(
+            "V",
+            "A->V",
+            1,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+            geometria_malla=True,
+        )
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunta,),
+        )
+        estabilidad = red.estabilidades_capacidad_balance[0]
+        self.assertIsInstance(estabilidad.geometria, GeometriaMalla)
+        datos = a_dict_red(red)
+        crudo = datos["flujo_tipado"]["perturbaciones_capacidad_balance"][0]
+        self.assertIs(crudo["detalle_celdas"], True)
+        self.assertIs(crudo["geometria_malla"], True)
+        publicada = datos["estabilidades_capacidad_balance"][0]["geometria_malla"]
+        self.assertEqual(
+            set(publicada),
+            {
+                "monotonia_capacidad",
+                "monotonia_balance",
+                "choques_superaditivos",
+                "frontera_pareto_entera",
+            },
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["estabilidades_capacidad_balance"][0]["geometria_malla"][
+            "choques_superaditivos"
+        ] = [[9, 9, 9]]
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        alterado = _json.loads(_json.dumps(datos))
+        del alterado["flujo_tipado"]["perturbaciones_capacidad_balance"][0][
+            "detalle_celdas"
+        ]
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-191g | geometria fiel, recomputada y exigida | guarda\n"
+        )
+
+    def test_p191h_el_nervio_mide_betti_1_y_rechaza_aristas_ajenas(self) -> None:
+        self.assertEqual(
+            _homologia_del_nervio([(0, 1), (1, 2)], 3),
+            (3, ((0, 1), (1, 2)), 1, 0, True, True),
+        )
+        self.assertEqual(
+            _homologia_del_nervio([(0, 1), (1, 2), (0, 2)], 3),
+            (3, ((0, 1), (0, 2), (1, 2)), 1, 1, False, False),
+        )
+        self.assertEqual(
+            _homologia_del_nervio([(0, 1)], 4),
+            (4, ((0, 1),), 3, 0, True, True),
+        )
+        with self.assertRaises(ContratoViolado):
+            _homologia_del_nervio([(0, 3)], 3)
+        with self.assertRaises(ContratoViolado):
+            _homologia_del_nervio([(1, 1)], 3)
+        _sys.stderr.write(
+            "MEDICION | P-191h | arbol 0, ciclo 1 y aristas ajenas | exacto\n"
+        )
+
+    def test_p191i_un_bosque_anula_los_dividendos_de_clique(self) -> None:
+        argumentos = dict(
+            matriz=[[1, 0], [0, 1]],
+            terminos=[0, 0],
+            inferiores=[0, 0],
+            superiores=[1, 1],
+            vertices=("V",),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=("a", "b"),
+            modulos=(("V", 1), ("V", 2), ("V", 3)),
+        )
+        arbol = _descomposicion_mobius_de_corte(
+            acopladas=(
+                (("V", 1), ("V", 2)),
+                (("V", 2), ("V", 3)),
+            ),
+            **argumentos,
+        )
+        self.assertIsNotNone(arbol)
+        assert arbol is not None
+        self.assertEqual(arbol.clase_topologica, "arbol")
+        self.assertEqual(arbol.componentes, 1)
+        self.assertEqual(arbol.betti_1, 0)
+        self.assertTrue(arbol.es_bosque)
+        self.assertTrue(arbol.anulamiento_orden_superior)
+        self.assertNotEqual(dict(arbol.dividendos_mobius)[7], 0)
+        _sys.stderr.write(
+            "MEDICION | P-191i | arbol b1=0 anula el dividendo de clique | anula\n"
+        )
+
+    def test_p191j_el_ciclo_rompe_el_bosque_y_el_tamano_se_rechaza(self) -> None:
+        argumentos = dict(
+            matriz=[[1, 0], [0, 1]],
+            terminos=[0, 0],
+            inferiores=[0, 0],
+            superiores=[1, 1],
+            vertices=("V",),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=("a", "b"),
+            modulos=(("V", 1), ("V", 2), ("V", 3)),
+        )
+        ciclo = _descomposicion_mobius_de_corte(
+            acopladas=(
+                (("V", 1), ("V", 2)),
+                (("V", 2), ("V", 3)),
+                (("V", 1), ("V", 3)),
+            ),
+            **argumentos,
+        )
+        self.assertIsNotNone(ciclo)
+        assert ciclo is not None
+        self.assertEqual(ciclo.clase_topologica, "un_ciclo")
+        self.assertEqual(ciclo.componentes, 1)
+        self.assertEqual(ciclo.betti_1, 1)
+        self.assertFalse(ciclo.es_bosque)
+        self.assertFalse(ciclo.anulamiento_orden_superior)
+        self.assertIsNone(
+            _descomposicion_mobius_de_corte(
+                acopladas=(),
+                **{
+                    **argumentos,
+                    "modulos": (("V", 1), ("V", 2)),
+                },
+            )
+        )
+        _sys.stderr.write(
+            "MEDICION | P-191j | ciclo b1=1 rompe el bosque y dos modulos | rechaza\n"
         )

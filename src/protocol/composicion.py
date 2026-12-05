@@ -2011,12 +2011,25 @@ class PerturbacionCapacidadBalance:
     #: Anillo 18b: publica el costo exacto por celda. Apagado por defecto:
     #: sin el, la malla conserva el cuerpo del anillo 17 byte a byte.
     detalle_celdas: bool = False
+    #: Anillo 19b: publica la curvatura mixta discreta de la malla y la
+    #: frontera de Pareto entera. Exige el detalle de celdas; apagado por
+    #: defecto, la malla conserva su cuerpo anterior.
+    geometria_malla: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.detalle_celdas, bool):
             raise ContratoViolado(
                 "la activacion del detalle de celdas no es un booleano",
                 valor=self.detalle_celdas,
+            )
+        if not isinstance(self.geometria_malla, bool):
+            raise ContratoViolado(
+                "la activacion de la geometria de malla no es un booleano",
+                valor=self.geometria_malla,
+            )
+        if self.geometria_malla and not self.detalle_celdas:
+            raise ContratoViolado(
+                "la geometria de malla exige el detalle de celdas"
             )
         for nombre, valor in (("vertice", self.vertice), ("borde", self.borde)):
             if not isinstance(valor, str) or not valor.strip():
@@ -2110,6 +2123,10 @@ class FlujoTipado:
     #: Anillo 18c: descompone el defecto de las perturbaciones declaradas con
     #: la transformada de Mobius. Apagado por defecto.
     descomposicion_mobius: bool = False
+    #: Anillo 19a: busca la cota fuerte de rango 2 sobre una particion de las
+    #: filas en dos grupos. Apagado por defecto: sin el, el certificado
+    #: conserva el metodo del anillo 18.
+    dualidad_fuerte_rango2: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2272,6 +2289,11 @@ class FlujoTipado:
             raise ContratoViolado(
                 "la activacion de la descomposicion de Mobius no es un booleano",
                 valor=self.descomposicion_mobius,
+            )
+        if not isinstance(self.dualidad_fuerte_rango2, bool):
+            raise ContratoViolado(
+                "la activacion de la dualidad fuerte de rango 2 no es un booleano",
+                valor=self.dualidad_fuerte_rango2,
             )
         claves_empaque = [
             (empaque.etiqueta, empaque.sku, empaque.unidad) for empaque in empaques
@@ -2863,6 +2885,14 @@ class CertificadoMinimalidad:
     cota_fuerte_cg: int = 0
     #: Anillo 18a: indices de las dos filas proyectadas.
     pareja_fuerte: Tuple[int, int] = ()
+    #: Anillo 19a: pasos de Chvatal-Gomory de la cota de rango 2.
+    pasos_cg: int = 0
+    #: Anillo 19a: minimo L1 exacto de la particion de filas en dos grupos.
+    cota_cg_rango2: int = 0
+    #: Anillo 19a: indices de las filas de cada grupo agregado.
+    grupos_rango2: Tuple[Tuple[int, ...], Tuple[int, ...]] = ()
+    #: Anillo 19a: la cota de rango 2 iguala la distancia minima.
+    igualdad_rango2: bool = False
 
 
 @dataclass(frozen=True)
@@ -3054,6 +3084,35 @@ class EstabilidadCapacidadBalance:
     motivo: str = ""
     #: Anillo 18b: costo exacto de cada celda cuando se pide el detalle.
     detalle_celdas: Tuple[DetalleCelda, ...] = ()
+    #: Anillo 19b: curvatura mixta discreta y frontera de Pareto entera.
+    geometria: Optional["GeometriaMalla"] = None
+
+
+@dataclass(frozen=True)
+class GeometriaMalla:
+    """Curvatura mixta discreta y frontera de Pareto de una malla (anillo 19b).
+
+    Sobre el costo entero `C(t, s)` de cada celda, con `t` el paso de
+    capacidad y `s` el de balance, la curvatura mixta es la diferencia cruzada
+
+        kappa(t, s) = C(t, s) + C(t+1, s+1) - C(t+1, s) - C(t, s+1).
+
+    Un `kappa > 0` es un **choque superaditivo**: apretar capacidad y mover el
+    balance a la vez cuesta mas que la suma de los dos movimientos por
+    separado. `monotonia_capacidad` es `"no_decreciente"` si ningun par de
+    celdas comparables baja el costo al recortar capacidad,
+    `"no_monotona"` si alguna vez baja y `"indefinida"` si no hay dos celdas
+    comparables. `monotonia_balance` mide lo mismo a lo largo del eje de
+    balance. `frontera_pareto_entera` es el conjunto de pares
+    `(costo_entero, costo_racional)` no dominados: ningun otro par es menor o
+    igual en ambas coordenadas con una desigualdad estricta. Todos los valores
+    son enteros o `Fraction`; no hay `float` en la cuenta.
+    """
+
+    monotonia_capacidad: str
+    monotonia_balance: str
+    choques_superaditivos: Tuple[Tuple[int, int, int], ...] = ()
+    frontera_pareto_entera: Tuple[Tuple[int, Fraction], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -3085,6 +3144,14 @@ class DescomposicionMobius:
     clase_topologica: str
     soporte_en_cliques: Tuple[int, ...]
     acoplamientos: Tuple[Tuple[int, int], ...] = ()
+    #: Anillo 19c: numero de componentes conexas del nervio de acoplamiento.
+    componentes: int = 0
+    #: Anillo 19c: primer numero de Betti del nervio (`|E| - |V| + c`).
+    betti_1: int = 0
+    #: Anillo 19c: el nervio es un bosque (`betti_1 == 0`).
+    es_bosque: bool = True
+    #: Anillo 19c: sobre un bosque, los dividendos de orden >= 3 se anulan.
+    anulamiento_orden_superior: bool = True
 
 
 def _granularidad_de_conversiones(
@@ -4993,6 +5060,11 @@ LIMITE_ALCANZABLES_CG = 256
 #: anchos lo supera, la pareja se descarta y el certificado cede al anillo 17.
 LIMITE_FUERTE = 20000
 
+#: Anillo 19a: techo del producto de rangos de la proyeccion de dos agregados.
+#: La cota de rango 2 recorre la proyeccion exacta de dos residuales agregados;
+#: si el producto de sus anchos lo supera, la particion se descarta.
+LIMITE_RANGO2 = 20000
+
 
 def _alcanzables_cg(
     coeficientes: Sequence[int],
@@ -5168,52 +5240,40 @@ def _cota_dual_cg(
     return None
 
 
-def _proyeccion_pareja(
-    matriz: Sequence[Sequence[int]],
+def _proyeccion_dos_vectores(
+    fila_p: Sequence[int],
+    fila_q: Sequence[int],
     inferiores: Sequence[int],
     superiores: Sequence[int],
-    primera: int,
-    segunda: int,
     limite_fuerte: int = LIMITE_FUERTE,
 ) -> Optional[Tuple[Tuple[int, int], ...]]:
-    """Conjunto exacto de pares `(M_p . x, M_q . x)` sobre la caja (18a).
+    """Conjunto exacto de pares `(p . x, q . x)` sobre la caja (18a/19a).
 
-    La cota del anillo 17a elige **un** multiplicador `lambda` y mide la
-    distancia de `lambda . b` al conjunto escalar de `lambda^T M x`. Eso es
-    ciego a la correlacion entre dos residuales: dos valores que se cancelan
-    en la combinacion lineal pueden quedar lejos en la norma L1. El 18a
-    conserva el par exacto de dos filas y minimiza `w_p |r_p| + w_q |r_q|`
-    sobre la proyeccion entera, que nunca es menor que la distancia completa
-    (las demas filas aportan terminos no negativos) y puede ser estrictamente
-    mayor que cualquier cota escalar.
-
-    Devuelve el conjunto de pares alcanzables, sin la traslacion de `b`, o
-    `None` si la caja es infinita, la pareja no existe o el producto de los
-    rangos de las dos filas supera `limite_fuerte`.
+    Generaliza la proyeccion de una pareja de filas a dos vectores de
+    coeficientes arbitrarios. La cota de rango 2 del anillo 19a agrega varias
+    filas en dos grupos y proyecta los dos residuales agregados; el anillo 18a
+    es el caso particular en que cada grupo aporta una sola fila.
     """
 
-    filas = len(matriz)
-    columnas = len(matriz[0]) if filas else 0
-    if columnas == 0 or len(inferiores) != columnas or len(superiores) != columnas:
+    columnas = len(fila_p)
+    if columnas == 0 or len(fila_q) != columnas:
         return None
-    if not (0 <= primera < filas) or not (0 <= segunda < filas):
-        return None
-    if primera == segunda:
+    if len(inferiores) != columnas or len(superiores) != columnas:
         return None
     lows = tuple(int(bajo) for bajo in inferiores)
     highs = tuple(int(alto) for alto in superiores)
     if any(bajo > alto for bajo, alto in zip(lows, highs)):
         return None
-    fila_p = tuple(int(valor) for valor in matriz[primera])
-    fila_q = tuple(int(valor) for valor in matriz[segunda])
-    rango_p = sum(abs(a) * (u - l) for a, l, u in zip(fila_p, lows, highs))
-    rango_q = sum(abs(a) * (u - l) for a, l, u in zip(fila_q, lows, highs))
+    vector_p = tuple(int(valor) for valor in fila_p)
+    vector_q = tuple(int(valor) for valor in fila_q)
+    rango_p = sum(abs(a) * (u - l) for a, l, u in zip(vector_p, lows, highs))
+    rango_q = sum(abs(a) * (u - l) for a, l, u in zip(vector_q, lows, highs))
     if (rango_p + 1) * (rango_q + 1) > limite_fuerte:
         return None
     estados: set = {(0, 0)}
     for columna in range(columnas):
-        a_p = fila_p[columna]
-        a_q = fila_q[columna]
+        a_p = vector_p[columna]
+        a_q = vector_q[columna]
         bajo = lows[columna]
         ancho = highs[columna] - bajo
         nuevo: set = set()
@@ -5231,6 +5291,33 @@ def _proyeccion_pareja(
         if len(estados) > (rango_p + 1) * (rango_q + 1):
             return None
     return tuple(sorted(estados))
+
+
+def _proyeccion_pareja(
+    matriz: Sequence[Sequence[int]],
+    inferiores: Sequence[int],
+    superiores: Sequence[int],
+    primera: int,
+    segunda: int,
+    limite_fuerte: int = LIMITE_FUERTE,
+) -> Optional[Tuple[Tuple[int, int], ...]]:
+    """Conjunto exacto de pares `(M_p . x, M_q . x)` sobre la caja (18a)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if not (0 <= primera < filas) or not (0 <= segunda < filas):
+        return None
+    if primera == segunda:
+        return None
+    return _proyeccion_dos_vectores(
+        matriz[primera],
+        matriz[segunda],
+        inferiores,
+        superiores,
+        limite_fuerte=limite_fuerte,
+    )
 
 
 def _cota_fuerte_cg(
@@ -5342,6 +5429,130 @@ def _cota_fuerte_cg(
     return None
 
 
+def _cota_fuerte_rango2(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    distancia: int,
+    testigo: Sequence[int],
+    limite_rango2: int = LIMITE_RANGO2,
+) -> Optional[
+    Tuple[int, Tuple[int, ...], int, Tuple[Tuple[int, ...], Tuple[int, ...]], int]
+]:
+    """Cota fuerte de rango 2 sobre una particion de filas (anillo 19a).
+
+    El 18a minimiza la suma L1 de **dos filas originales**. Con tres o mas
+    filas, una cota de rango 2 puede repartir los pesos entre dos residuales
+    agregados: para una particion no vacia de las filas con residuo no nulo en
+    dos grupos `A` y `B`, y multiplicadores `a_i = w_i * signo(r_i)` en `A` y
+    `b_i = w_i * signo(r_i)` en `B`, la desigualdad triangular da
+
+        |sum_{i in A} a_i r_i| + |sum_{i in B} b_i r_i|
+            <= sum_i w_i |r_i| = d(x).
+
+    El minimo del lado izquierdo sobre la caja entera es una cota inferior de
+    `d*_Z`. En el testigo la igualdad es exacta, de modo que si el minimo
+    iguala la distancia completa, la particion certifica el optimo sin barrer.
+    Con `A` y `B` de una sola fila se recupera el 18a; con tres o mas filas
+    repartidas en los dos grupos la cota es estrictamente de rango 2.
+
+    Devuelve `(cota, multiplicadores, divisor, (grupo_a, grupo_b), exploradas)`
+    o `None` si ninguna particion cierra la distancia dentro de
+    `limite_rango2`.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if filas < 3:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if len(pesos) != filas or len(testigo) != columnas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    objetivo = int(distancia)
+    if objetivo <= 0 or limite_rango2 < 1:
+        return None
+    residuo = tuple(
+        sum(int(matriz[i][j]) * int(testigo[j]) for j in range(columnas))
+        - int(terminos[i])
+        for i in range(filas)
+    )
+    multiplicadores = [
+        int(pesos[i]) if residuo[i] > 0 else (-int(pesos[i]) if residuo[i] < 0 else 0)
+        for i in range(filas)
+    ]
+    activas = tuple(i for i in range(filas) if multiplicadores[i] != 0)
+    if len(activas) < 3:
+        return None
+    if (1 << (len(activas) - 1)) - 1 > limite_rango2:
+        return None
+    # El bit menos significativo de `activas` vive siempre en `A`: asi cada
+    # particion no ordenada se recorre una sola vez.
+    exploradas = 0
+    total = 1 << len(activas)
+    for mascara in range(1, total - 1, 2):
+        if not (mascara & 1):
+            continue
+        exploradas += 1
+        grupo_a = tuple(activas[pos] for pos in range(len(activas)) if mascara & (1 << pos))
+        grupo_b = tuple(
+            activas[pos] for pos in range(len(activas)) if not mascara & (1 << pos)
+        )
+        if not grupo_a or not grupo_b:
+            continue
+        vector_p = [
+            sum(multiplicadores[i] * int(matriz[i][j]) for i in grupo_a)
+            for j in range(columnas)
+        ]
+        vector_q = [
+            sum(multiplicadores[i] * int(matriz[i][j]) for i in grupo_b)
+            for j in range(columnas)
+        ]
+        pares = _proyeccion_dos_vectores(
+            vector_p,
+            vector_q,
+            lows,
+            highs,
+            limite_fuerte=limite_rango2,
+        )
+        if pares is None:
+            continue
+        agregado_p = sum(multiplicadores[i] * int(terminos[i]) for i in grupo_a)
+        agregado_q = sum(multiplicadores[i] * int(terminos[i]) for i in grupo_b)
+        coste = min(
+            abs(valor_p - agregado_p) + abs(valor_q - agregado_q)
+            for valor_p, valor_q in pares
+        )
+        if coste != objetivo:
+            continue
+        divisor = 0
+        for coeficiente in tuple(vector_p) + tuple(vector_q):
+            divisor = gcd(divisor, abs(coeficiente))
+        return (
+            coste,
+            tuple(multiplicadores),
+            divisor,
+            (grupo_a, grupo_b),
+            exploradas,
+        )
+    return None
+
+
 def _certificado_minimalidad(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -5356,6 +5567,8 @@ def _certificado_minimalidad(
     dual_cg: bool = False,
     dualidad_fuerte: bool = False,
     limite_fuerte: int = LIMITE_FUERTE,
+    dualidad_fuerte_rango2: bool = False,
+    limite_rango2: int = LIMITE_RANGO2,
 ) -> Optional[CertificadoMinimalidad]:
     """Certifica que ningun punto de la caja mejora la reparacion ponderada.
 
@@ -5402,6 +5615,42 @@ def _certificado_minimalidad(
     if any(alto is None for alto in highs):
         return None
     volumen = _volumen_de_caja(lows, highs)  # type: ignore[arg-type]
+    if dualidad_fuerte_rango2:
+        fuerte_rango2 = _cota_fuerte_rango2(
+            matriz,
+            terminos,
+            inferiores,
+            superiores,
+            pesos,
+            int(distancia),
+            testigo,
+            limite_rango2=limite_rango2,
+        )
+        if fuerte_rango2 is not None:
+            valor, multiplicadores, divisor, grupos, exploradas = fuerte_rango2
+            if valor > int(distancia):
+                raise ContratoViolado(
+                    "la cota fuerte de rango 2 excede la distancia minima",
+                    cota=valor,
+                    distancia=int(distancia),
+                )
+            if valor == int(distancia) and valor > 0:
+                return CertificadoMinimalidad(
+                    metodo="dualidad_fuerte_rango2",
+                    filas=filas,
+                    columnas=columnas,
+                    distancia=int(distancia),
+                    modulo=divisor,
+                    puntos_explorados=exploradas,
+                    limite_puntos=limite_rango2,
+                    multiplicadores=multiplicadores,
+                    cota_dual=valor,
+                    pasos_cg=2,
+                    cota_cg_rango2=valor,
+                    grupos_rango2=grupos,
+                    igualdad_rango2=True,
+                    divisor_cg=divisor,
+                )
     if dualidad_fuerte:
         fuerte = _cota_fuerte_cg(
             matriz,
@@ -6110,6 +6359,89 @@ def _detalle_de_malla(
     return tuple(detalles)
 
 
+def _geometria_de_malla(
+    detalles: Sequence[DetalleCelda],
+    limite_balance: int,
+    limite_capacidad: int,
+) -> GeometriaMalla:
+    """Curvatura mixta discreta y frontera de Pareto de la malla (19b).
+
+    Recibe el detalle exacto por celda del anillo 18b. Sobre el costo entero
+    define la diferencia cruzada `kappa(t, s)`; publica solo los choques
+    estrictamente positivos (superaditivos). La monotonia de cada eje compara
+    celdas contiguas con costo definido. La frontera de Pareto conserva los
+    pares `(costo_entero, costo_racional)` que ningun otro par domina.
+    """
+
+    costos: Dict[Tuple[int, int], int] = {}
+    pares: set = set()
+    for detalle in detalles:
+        if detalle.costo_entero is None:
+            continue
+        costos[(detalle.capacidad, detalle.balance)] = int(detalle.costo_entero)
+        if detalle.costo_racional is not None:
+            pares.add((int(detalle.costo_entero), detalle.costo_racional))
+
+    def monotonia(eje_capacidad: bool) -> str:
+        comparables = 0
+        for capacidad in range(limite_capacidad + 1):
+            for balance in range(limite_balance + 1):
+                actual = costos.get((capacidad, balance))
+                if actual is None:
+                    continue
+                vecino = (
+                    costos.get((capacidad + 1, balance))
+                    if eje_capacidad
+                    else costos.get((capacidad, balance + 1))
+                )
+                if vecino is None:
+                    continue
+                comparables += 1
+                if vecino < actual:
+                    return "no_monotona"
+        return "no_decreciente" if comparables else "indefinida"
+
+    choques: List[Tuple[int, int, int]] = []
+    for capacidad in range(limite_capacidad):
+        for balance in range(limite_balance):
+            arriba = costos.get((capacidad, balance))
+            derecha = costos.get((capacidad + 1, balance))
+            abajo = costos.get((capacidad, balance + 1))
+            diagonal = costos.get((capacidad + 1, balance + 1))
+            if (
+                arriba is None
+                or derecha is None
+                or abajo is None
+                or diagonal is None
+            ):
+                continue
+            curvatura = arriba + diagonal - derecha - abajo
+            if curvatura > 0:
+                choques.append((capacidad, balance, curvatura))
+    choques.sort()
+
+    def domina(primero: Tuple[int, Fraction], segundo: Tuple[int, Fraction]) -> bool:
+        return (
+            primero[0] <= segundo[0]
+            and primero[1] <= segundo[1]
+            and (primero[0] < segundo[0] or primero[1] < segundo[1])
+        )
+
+    frontera = tuple(
+        sorted(
+            par
+            for par in pares
+            if not any(domina(otro, par) for otro in pares if otro != par)
+        )
+    )
+    return GeometriaMalla(
+        monotonia_capacidad=monotonia(True),
+        monotonia_balance=monotonia(False),
+        choques_superaditivos=tuple(choques),
+        frontera_pareto_entera=frontera,
+    )
+
+
 def _radio_capacidad_balance(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -6123,6 +6455,7 @@ def _radio_capacidad_balance(
     limite_capacidad: int = LIMITE_MALLA,
     limite_puntos: int = 200000,
     detalle_celdas: bool = False,
+    geometria_malla: bool = False,
 ) -> Optional[Tuple[object, ...]]:
     """Malla exacta de una perturbacion capacidad-balance (anillo 17b).
 
@@ -6268,21 +6601,29 @@ def _radio_capacidad_balance(
         tuple(interferencias),
         motivo,
     )
+    if detalle_celdas or geometria_malla:
+        detalle = _detalle_de_malla(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            indice_vertice,
+            direccion_balance,
+            indice_borde,
+            paso_capacidad,
+            limite_balance,
+            limite_capacidad,
+            limite_puntos,
+        )
+    else:
+        detalle = ()
     if detalle_celdas:
-        return resultado + (
-            _detalle_de_malla(
-                matriz,
-                terminos,
-                lows,
-                highs,
-                indice_vertice,
-                direccion_balance,
-                indice_borde,
-                paso_capacidad,
-                limite_balance,
-                limite_capacidad,
-                limite_puntos,
-            ),
+        resultado = resultado + (detalle,)
+    if geometria_malla:
+        if not detalle_celdas:
+            resultado = resultado + ((),)
+        resultado = resultado + (
+            _geometria_de_malla(detalle, limite_balance, limite_capacidad),
         )
     return resultado
 
@@ -6582,6 +6923,119 @@ def _criterio_de_acoplamiento(
     return clase, soporte, ()
 
 
+def _homologia_del_nervio(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> Tuple[int, Tuple[Tuple[int, int], ...], int, int, bool, bool]:
+    """Primer numero de Betti del nervio de acoplamiento (anillo 19c).
+
+    El nervio es el grafo no dirigido sobre `{0, ..., k-1}` con las aristas
+    declaradas. Para un complejo de dimension uno,
+
+        b_1 = |E| - |V| + c,
+
+    con `c` el numero de componentes conexas (los vertices aislados cuentan).
+    `b_1 = 0` caracteriza un **bosque**: no hay ciclos, la homologia de orden
+    superior se anula y una descomposicion soportada en las aristas no puede
+    generar un dividendo de Mobius de orden tres o mas (teorema de
+    anulamiento del bosque). `es_bosque` publica esa igualdad y
+    `anulamiento_orden_superior` la contrasta con los `Delta_S` medidos.
+
+    Devuelve `(vertices, aristas, componentes, betti_1, es_bosque,
+    anulamiento_orden_superior_esperado)`. Las aristas salen normalizadas y
+    sin repeticion; una arista fuera de rango se rechaza como contrato roto.
+    """
+
+    if k < 1:
+        raise ContratoViolado("el nervio no tiene modulos", valor=k)
+    adyacencia = [set() for _ in range(k)]
+    unicas: set = set()
+    for arista in aristas:
+        if not isinstance(arista, (tuple, list)) or len(arista) != 2:
+            raise ContratoViolado(
+                "la arista del nervio no es un par", valor=arista
+            )
+        primero, segundo = int(arista[0]), int(arista[1])
+        if (
+            primero == segundo
+            or not (0 <= primero < k)
+            or not (0 <= segundo < k)
+        ):
+            raise ContratoViolado(
+                "la arista del nervio sale del grafo", valor=arista
+            )
+        if primero > segundo:
+            primero, segundo = segundo, primero
+        unicas.add((primero, segundo))
+    for primero, segundo in sorted(unicas):
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    componentes = 0
+    vistas: set = set()
+    for inicio in range(k):
+        if inicio in vistas:
+            continue
+        componentes += 1
+        pila = [inicio]
+        vistas.add(inicio)
+        while pila:
+            nodo = pila.pop()
+            for vecino in adyacencia[nodo]:
+                if vecino not in vistas:
+                    vistas.add(vecino)
+                    pila.append(vecino)
+    betti_1 = len(unicas) - k + componentes
+    es_bosque = betti_1 == 0
+    return (
+        k,
+        tuple(sorted(unicas)),
+        componentes,
+        betti_1,
+        es_bosque,
+        es_bosque,
+    )
+
+
+def _anulamiento_de_cliques(
+    dividendos: Dict[int, Fraction],
+    aristas: Sequence[Tuple[int, int]],
+    k: int,
+    es_bosque: bool,
+) -> bool:
+    """Teorema de anulamiento del bosque sobre los dividendos de Mobius (19c).
+
+    Un dividendo de orden `r` se apoya en el subconjunto de `r` modulos que
+    indexa su mascara. El teorema afirma que, si el nervio de acoplamiento es
+    un bosque, **ningun dividendo de orden >= 3 se apoya en un clique**: un
+    bosque no tiene triangulos, de modo que todo subconjunto de tres o mas
+    modulos contiene una arista ausente. La bandera publicada es `True` solo
+    cuando el nervio es un bosque y, ademas, todo dividendo de orden >= 3 cuyo
+    soporte si es un clique vale cero. Un nervio con ciclo no certifica el
+    teorema aunque sus dividendos de clique se anulen: la hipotesis fallo.
+    """
+
+    if not es_bosque:
+        return False
+    adyacencia = {
+        (min(primero, segundo), max(primero, segundo))
+        for primero, segundo in aristas
+    }
+
+    def es_clique(mascara: int) -> bool:
+        miembros = [indice for indice in range(k) if mascara & (1 << indice)]
+        for posicion, primero in enumerate(miembros):
+            for segundo in miembros[posicion + 1 :]:
+                if (primero, segundo) not in adyacencia:
+                    return False
+        return True
+
+    for mascara, valor in dividendos.items():
+        if bin(mascara).count("1") < 3 or valor == 0:
+            continue
+        if es_clique(mascara):
+            return False
+    return True
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -6657,6 +7111,17 @@ def _descomposicion_mobius_de_corte(
             izquierda, derecha = derecha, izquierda
         aristas.append((izquierda, derecha))
     clase, soporte, _violaciones = _criterio_de_acoplamiento(aristas, k)
+    (
+        _vertices_nervio,
+        aristas_nervio,
+        componentes,
+        betti_1,
+        es_bosque,
+        _anulamiento_esperado,
+    ) = _homologia_del_nervio(aristas, k)
+    anulamiento_orden_superior = _anulamiento_de_cliques(
+        dividendos, aristas_nervio, k, es_bosque
+    )
     return DescomposicionMobius(
         vertices=tuple(vertices),
         sku=sku,
@@ -6668,6 +7133,10 @@ def _descomposicion_mobius_de_corte(
         clase_topologica=clase,
         soporte_en_cliques=tuple(soporte),
         acoplamientos=tuple(sorted(set(aristas))),
+        componentes=componentes,
+        betti_1=betti_1,
+        es_bosque=es_bosque,
+        anulamiento_orden_superior=anulamiento_orden_superior,
     )
 
 
@@ -7528,6 +7997,21 @@ def _reparacion_entera_dict(
                 if certificado.metodo == "dualidad_fuerte_cg"
                 else {}
             ),
+            **(
+                {
+                    "multiplicadores": list(certificado.multiplicadores),
+                    "cota_dual": certificado.cota_dual,
+                    "pasos_cg": certificado.pasos_cg,
+                    "cota_cg_rango2": certificado.cota_cg_rango2,
+                    "grupos_rango2": [
+                        list(grupo) for grupo in certificado.grupos_rango2
+                    ],
+                    "igualdad_rango2": certificado.igualdad_rango2,
+                    "divisor_cg": certificado.divisor_cg,
+                }
+                if certificado.metodo == "dualidad_fuerte_rango2"
+                else {}
+            ),
             "limite_puntos": certificado.limite_puntos,
         }
     return cuerpo
@@ -7614,6 +8098,10 @@ def _descomposicion_mobius_dict(
         "acoplamientos": [
             list(par) for par in descomposicion.acoplamientos
         ],
+        "componentes": descomposicion.componentes,
+        "betti_1": descomposicion.betti_1,
+        "es_bosque": descomposicion.es_bosque,
+        "anulamiento_orden_superior": descomposicion.anulamiento_orden_superior,
     }
 
 
@@ -7679,6 +8167,22 @@ def _estabilidad_capacidad_balance_dict(
         cuerpo["detalle_celdas"] = [
             _detalle_celda_dict(detalle) for detalle in estabilidad.detalle_celdas
         ]
+    if estabilidad.geometria is not None:
+        geometria = estabilidad.geometria
+        cuerpo["geometria_malla"] = {
+            "monotonia_capacidad": geometria.monotonia_capacidad,
+            "monotonia_balance": geometria.monotonia_balance,
+            "choques_superaditivos": [
+                list(choque) for choque in geometria.choques_superaditivos
+            ],
+            "frontera_pareto_entera": [
+                [
+                    costo_entero,
+                    [costo_racional.numerator, costo_racional.denominator],
+                ]
+                for costo_entero, costo_racional in geometria.frontera_pareto_entera
+            ],
+        }
     return cuerpo
 
 
@@ -8226,6 +8730,7 @@ def _analisis_cortes(
                             dual=flujo_tipado.dual_entero,
                             dual_cg=flujo_tipado.dual_cg,
                             dualidad_fuerte=flujo_tipado.dualidad_fuerte,
+                            dualidad_fuerte_rango2=flujo_tipado.dualidad_fuerte_rango2,
                         )
                     reparaciones.append(
                         ReparacionEntera(
@@ -8380,6 +8885,7 @@ def _analisis_cortes(
                     limite_balance=conjunta.limite_balance,
                     limite_capacidad=conjunta.limite_capacidad,
                     detalle_celdas=conjunta.detalle_celdas,
+                    geometria_malla=conjunta.geometria_malla,
                 )
                 if radio_conjunto is None:
                     continue
@@ -8396,6 +8902,9 @@ def _analisis_cortes(
                 ) = radio_conjunto[:9]
                 detalle_malla = (
                     radio_conjunto[9] if len(radio_conjunto) > 9 else ()
+                )
+                geometria_malla = (
+                    radio_conjunto[10] if len(radio_conjunto) > 10 else None
                 )
                 estabilidades_capacidad.append(
                     EstabilidadCapacidadBalance(
@@ -8419,6 +8928,7 @@ def _analisis_cortes(
                         interferencias_reticulares=interferencias,
                         motivo=motivo_malla,
                         detalle_celdas=detalle_malla,
+                        geometria=geometria_malla,
                     )
                 )
 
@@ -10009,6 +10519,8 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["dualidad_fuerte"] = True
             if self.flujo_tipado.descomposicion_mobius:
                 cuerpo["flujo_tipado"]["descomposicion_mobius"] = True
+            if self.flujo_tipado.dualidad_fuerte_rango2:
+                cuerpo["flujo_tipado"]["dualidad_fuerte_rango2"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -10035,6 +10547,11 @@ class ReciboRed:
                         **(
                             {"detalle_celdas": True}
                             if perturbacion.detalle_celdas
+                            else {}
+                        ),
+                        **(
+                            {"geometria_malla": True}
+                            if perturbacion.geometria_malla
                             else {}
                         ),
                     }
@@ -10616,6 +11133,13 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la descomposicion de Mobius del caudal no es un booleano"
             )
+        crudo_dualidad_fuerte_rango2 = crudo_tipado.get(
+            "dualidad_fuerte_rango2", False
+        )
+        if not isinstance(crudo_dualidad_fuerte_rango2, bool):
+            raise ContratoViolado(
+                "la dualidad fuerte de rango 2 del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -10669,6 +11193,7 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
                     limite_balance=crudo.get("limite_balance"),
                     limite_capacidad=crudo.get("limite_capacidad"),
                     detalle_celdas=crudo.get("detalle_celdas", False),
+                    geometria_malla=crudo.get("geometria_malla", False),
                 )
             )
         flujo_tipado = FlujoTipado(
@@ -10686,6 +11211,7 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             tuple(capacidad_balance),
             crudo_dualidad_fuerte,
             crudo_descomposicion_mobius,
+            crudo_dualidad_fuerte_rango2,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

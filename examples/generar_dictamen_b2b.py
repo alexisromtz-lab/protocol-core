@@ -67,6 +67,7 @@ from protocol.composicion import (  # noqa: E402
     LIMITE_CG,
     LIMITE_FUERTE,
     LIMITE_MALLA,
+    LIMITE_RANGO2,
     BrechaIntegralidad,
     CapacidadDeArista,
     CaudalDeRama,
@@ -74,6 +75,7 @@ from protocol.composicion import (  # noqa: E402
     EmpaqueDeArista,
     FlujoDeRed,
     FlujoTipado,
+    GeometriaMalla,
     ObjetivoDeAristas,
     PartidaTipada,
     PerturbacionBidireccional,
@@ -92,6 +94,7 @@ from protocol.composicion import (  # noqa: E402
     _cliques_de_acoplamiento,
     _cota_dual_cg,
     _cota_fuerte_cg,
+    _cota_fuerte_rango2,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
@@ -3210,6 +3213,281 @@ def _auto_test_anillo18(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo19(directorio: str) -> int:
+    """Ejercita el rango 2, la geometria de malla y el nervio de acoplamiento.
+
+    Tres filas `[-3]` con `b = [-2,-2,-2]`, caja `[0,2]` y pesos unitarios:
+    la mejor pareja del 18a solo cierra 2 de 3, y la particion en dos grupos
+    agregados certifica la distancia 3. La malla publica su curvatura mixta y
+    su frontera de Pareto. El nervio de un arbol tiene `b_1 = 0` y anula los
+    dividendos de clique de orden 3. El verificador autonomo recomputa las tres
+    cosas y refuta su manipulacion.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        ponderaciones=(),
+        perturbaciones=(),
+        acopladas=(),
+        capacidad_balance=(),
+        dualidad_fuerte: bool = False,
+        descomposicion_mobius: bool = False,
+        dualidad_fuerte_rango2: bool = False,
+    ) -> ReciboRed:
+        v = etapa("v", ("a", "u"))
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                (),
+                None,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                False,
+                tuple(acopladas),
+                False,
+                tuple(capacidad_balance),
+                dualidad_fuerte,
+                descomposicion_mobius,
+                dualidad_fuerte_rango2,
+            ),
+        )
+
+    # 1 · el rango 2 certifica lo que el 18a no alcanza.
+    if _cota_fuerte_cg(
+        [[-3], [-3], [-3]], [-2, -2, -2], [0], [2], [1, 1, 1], 3, (1,)
+    ) is not None:
+        print("AUTOTEST | fallo | el 18a cerro una distancia que no alcanza")
+        return 1
+    if _cota_fuerte_rango2(
+        [[-3], [-3], [-3]], [-2, -2, -2], [0], [2], [1, 1, 1], 3, (1,)
+    ) != (3, (-1, -1, -1), 3, ((0,), (1, 2)), 1):
+        print("AUTOTEST | fallo | el rango 2 no certifica la distancia 3")
+        return 1
+    if LIMITE_RANGO2 != 20000:
+        print("AUTOTEST | fallo | el techo del rango 2 no es 20000")
+        return 1
+
+    # 2 · la malla publica su geometria y conserva el cuerpo 17 sin bandera.
+    base_geometria = _radio_capacidad_balance(
+        [[2, 3]], [5], [0, 0], [2, 2], 0, 1, 0, 1, 4, 4
+    )
+    con_geometria = _radio_capacidad_balance(
+        [[2, 3]],
+        [5],
+        [0, 0],
+        [2, 2],
+        0,
+        1,
+        0,
+        1,
+        4,
+        4,
+        detalle_celdas=True,
+        geometria_malla=True,
+    )
+    if con_geometria is None or con_geometria[:9] != base_geometria:
+        print("AUTOTEST | fallo | la malla con geometria no conserva los radios")
+        return 1
+    if len(con_geometria) != 11 or not isinstance(con_geometria[10], GeometriaMalla):
+        print("AUTOTEST | fallo | la geometria de malla no se publica")
+        return 1
+    if con_geometria[10].choques_superaditivos != ((0, 1, 1), (1, 2, 2)):
+        print("AUTOTEST | fallo | los choques superaditivos no son exactos")
+        return 1
+
+    # 3 · la geometria viaja en la red, el verificador la recomputa y refuta
+    # una manipulacion.
+    conjunta = PerturbacionCapacidadBalance(
+        "v",
+        "a->v",
+        1,
+        1,
+        4,
+        4,
+        detalle_celdas=True,
+        geometria_malla=True,
+    )
+    red_geometria = red_de(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        capacidad_balance=(conjunta,),
+    )
+    datos_geometria = a_dict_red(red_geometria)
+    if (
+        datos_geometria["flujo_tipado"]["perturbaciones_capacidad_balance"][0].get(
+            "geometria_malla"
+        )
+        is not True
+        or "geometria_malla"
+        not in datos_geometria["estabilidades_capacidad_balance"][0]
+    ):
+        print("AUTOTEST | fallo | la geometria de malla no viaja en la red")
+        return 1
+    if desde_dict_red(datos_geometria).digest() != red_geometria.digest():
+        print("AUTOTEST | fallo | la red con geometria no revalida")
+        return 1
+    destino_geometria = os.path.join(directorio, "autotest-anillo19-geometria")
+    generar(datos_geometria, destino_geometria)
+    codigo, salida = _correr_verificador(destino_geometria)
+    if codigo != 0:
+        print(
+            "AUTOTEST | fallo | el paquete de la geometria devolvio RC %d" % codigo
+        )
+        print(salida)
+        return 1
+    ruta_geometria = os.path.join(destino_geometria, "recibo.json")
+    with open(ruta_geometria, encoding="utf-8") as flujo:
+        manipulado_geometria = json.load(flujo)
+    manipulado_geometria["estabilidades_capacidad_balance"][0]["geometria_malla"][
+        "choques_superaditivos"
+    ] = [[9, 9, 9]]
+    with open(ruta_geometria, "w", encoding="utf-8") as flujo:
+        json.dump(
+            manipulado_geometria, flujo, ensure_ascii=False, sort_keys=True
+        )
+    codigo, salida = _correr_verificador(destino_geometria)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | los choques manipulados no refutaron (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+
+    # 4 · el nervio del arbol publica `b_1 = 0`; el verificador lo recomputa
+    # y refuta un Betti manipulado.
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    red_nervio = red_de(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        perturbaciones=(p1, p2, p3),
+        acopladas=(
+            PerturbacionBidireccional(p1, p2),
+            PerturbacionBidireccional(p2, p3),
+        ),
+        descomposicion_mobius=True,
+    )
+    if len(red_nervio.descomposiciones_mobius) != 1:
+        print("AUTOTEST | fallo | la red no publica el nervio del corte")
+        return 1
+    nervio = red_nervio.descomposiciones_mobius[0]
+    if (
+        nervio.componentes,
+        nervio.betti_1,
+        nervio.es_bosque,
+        nervio.anulamiento_orden_superior,
+    ) != (1, 0, True, True):
+        print("AUTOTEST | fallo | el nervio del arbol no mide b1 = 0")
+        return 1
+    datos_nervio = a_dict_red(red_nervio)
+    if desde_dict_red(datos_nervio).digest() != red_nervio.digest():
+        print("AUTOTEST | fallo | la red con nervio no revalida")
+        return 1
+    destino_nervio = os.path.join(directorio, "autotest-anillo19-nervio")
+    generar(datos_nervio, destino_nervio)
+    codigo, salida = _correr_verificador(destino_nervio)
+    if codigo != 0:
+        print(
+            "AUTOTEST | fallo | el paquete del nervio devolvio RC %d" % codigo
+        )
+        print(salida)
+        return 1
+    ruta_nervio = os.path.join(destino_nervio, "recibo.json")
+    with open(ruta_nervio, encoding="utf-8") as flujo:
+        manipulado_nervio = json.load(flujo)
+    manipulado_nervio["descomposiciones_mobius"][0]["betti_1"] = 1
+    with open(ruta_nervio, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_nervio, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_nervio)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el Betti manipulado no refuto (RC %d)" % codigo
+        )
+        print(salida)
+        return 1
+
+    # 5 · la bandera de rango 2 viaja y la red revalida.
+    red_rango2 = red_de(
+        24,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        ponderaciones=(PonderacionDeVertice("v", 3),),
+        dualidad_fuerte=True,
+        dualidad_fuerte_rango2=True,
+    )
+    datos_rango2 = a_dict_red(red_rango2)
+    if datos_rango2["flujo_tipado"].get("dualidad_fuerte_rango2") is not True:
+        print("AUTOTEST | fallo | el interruptor de rango 2 no viajo")
+        return 1
+    if desde_dict_red(datos_rango2).digest() != red_rango2.digest():
+        print("AUTOTEST | fallo | la red de rango 2 no revalida")
+        return 1
+    destino_rango2 = os.path.join(directorio, "autotest-anillo19-rango2")
+    generar(datos_rango2, destino_rango2)
+    codigo, salida = _correr_verificador(destino_rango2)
+    if codigo != (0 if red_rango2.conservado else 1) or "red |" not in salida:
+        print(
+            "AUTOTEST | fallo | el paquete de rango 2 devolvio RC %d" % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -3299,7 +3577,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # celda y Mobius publicada) pasan por el verificador.
         if _auto_test_anillo18(segundo) != 0:
             return 1
-        print("AUTOTEST | 17 comprobaciones | conforme")
+        # 18 · los casos sinteticos del anillo 19 (rango 2, geometria de
+        # malla y nervio de acoplamiento) pasan por el verificador.
+        if _auto_test_anillo19(segundo) != 0:
+            return 1
+        print("AUTOTEST | 18 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

@@ -1387,6 +1387,82 @@ digest de los anillos 5 a 17 son idénticos byte a byte (P-181b, P-181e,
 P-181j). Toda bandera, certificado, celda o dividendo movido a mano levanta
 `ContratoViolado` (P-181c, P-181g, P-181j).
 
+### Rango 2, curvatura de malla y nervio de acoplamiento
+
+El anillo 19 lleva las tres piezas del 18 un paso más allá: el 19a certifica
+con dos residuales **agregados** en vez de dos filas, el 19b lee la geometría
+discreta de la malla y el 19c publica el primer número de Betti del nervio de
+acoplamiento con su teorema de anulamiento.
+
+**19a — dualidad fuerte de rango 2.** El 18a minimiza la suma L1 de dos filas
+originales. Con tres o más filas, una cota de rango 2 puede repartir los pesos
+entre dos residuales agregados: para una partición de las filas activas en dos
+grupos no vacíos `A` y `B`, y multiplicadores `a_i = w_i · signo(r_i)` en `A`
+y `b_i = w_i · signo(r_i)` en `B`, la desigualdad triangular da
+`|Σ_{A} a_i r_i| + |Σ_{B} b_i r_i| ≤ Σ_i w_i |r_i| = d(x)`. El mínimo del lado
+izquierdo sobre la caja entera es una cota inferior de `d*_Z`; si en el testigo
+iguala la distancia completa, la partición certifica el óptimo sin barrer. La
+proyección exacta de los dos vectores agregados se enumera con
+`_proyeccion_dos_vectores`, el mismo DP del 18a generalizado, bajo el techo
+`LIMITE_RANGO2 = 20000` en el número de particiones y en el producto de rangos.
+Para `M = [[-3],[-3],[-3]]`, `b = [-2,-2,-2]`, caja `[0,2]` y pesos unitarios,
+la distancia es `3`; la mejor pareja del 18a solo cierra `2` y devuelve `None`,
+mientras que la partición `((0),(1,2))` con multiplicadores `(-1,-1,-1)`
+certifica `3` (P-191a). El certificado `metodo = "dualidad_fuerte_rango2"`
+publica `pasos_cg = 2`, `cota_cg_rango2`, `grupos_rango2`, `igualdad_rango2`,
+`divisor_cg` y los multiplicadores por fila. Si hay menos de tres residuos no
+nulos —o una fila activa no existe— el 19a **cede al 18a** sin publicar una
+cota floja (P-191b). La bandera viaja en el flujo, se revalida en el
+verificador y un valor no booleano levanta `ContratoViolado` (P-191c).
+
+**19b — curvatura mixta y frente de Pareto.** La malla del 18b publica el
+costo de cada celda pero no su forma. El 19b añade
+`PerturbacionCapacidadBalance(..., geometria_malla: bool = False)`, que exige
+`detalle_celdas = True` —sin celdas no hay geometría que leer— y publica
+`GeometriaMalla` con `monotonia_capacidad`, `monotonia_balance`
+(`no_decreciente`, `no_monotona` o `indefinida` si no hay celdas contiguas
+comparables), `choques_superaditivos` y `frontera_pareto_entera`. La curvatura
+mixta discreta es la diferencia cruzada
+`κ(t,s) = C(t,s) + C(t+1,s+1) − C(t+1,s) − C(t,s+1)` sobre el costo entero;
+solo se publican los choques estrictamente positivos (superaditivos), porque
+son los que impiden que dos pasos separados se paguen como uno. La frontera de
+Pareto conserva los pares `(costo_entero, costo_racional)` que ningún otro par
+domina en ambas coordenadas. Para `2x₁ + 3x₂ = 5`, caja `[0,2]²` y malla
+`4 × 4`, la capacidad es no decreciente, el balance no monótono, los choques
+son `((0,1,1),(1,2,2))` y la frontera publica `(0, 0)` (P-191d). Sin
+`geometria_malla` la función devuelve los mismos nueve elementos del 17 y el
+cuerpo serializado byte a byte; con la bandera y sin detalle, el contrato se
+rompe (P-191e). Los choques se recalculan celda a celda y ningún par de la
+frontera está dominado (P-191f). La geometría viaja en el flujo y en la
+estabilidad, el verificador la recompone y una lista de choques movida a mano
+levanta `ContratoViolado` (P-191g).
+
+**19c — nervio de acoplamiento y `b₁`.** El 18c publicó la transformada de
+Möbius sobre los módulos del corte; el 19c mira el grafo que la sostiene. Con
+`FlujoTipado.descomposicion_mobius = True`, `_homologia_del_nervio` construye
+el grafo no dirigido sobre `{0, …, k−1}` con las aristas declaradas, cuenta sus
+componentes conexas `c` y publica `b₁ = |E| − |V| + c`, más `es_bosque`
+(`b₁ = 0`) y `anulamiento_orden_superior`. El teorema de anulamiento del bosque
+afirma que un nervio sin ciclos no puede sostener un dividendo de Möbius de
+orden tres o más sobre un clique: todo subconjunto de tres módulos contiene una
+arista ausente. La bandera es `True` solo si el nervio es un bosque **y** todo
+dividendo de orden `≥ 3` con soporte de clique vale cero; un nervio con ciclo
+no certifica el teorema aunque sus dividendos de clique se anulen, porque la
+hipótesis falló. Para tres módulos `("V",1),("V",2),("V",3)` y el árbol
+`(0,1),(1,2)`, `c = 1`, `b₁ = 0` y `anulamiento_orden_superior = True` aunque
+`Δ({1,2,3}) = −1` se apoya en una máscara de tres bits que no es clique
+(P-191i). Para el triángulo, `b₁ = 1`, `es_bosque = False` y la bandera cae
+(P-191j). Una arista repetida se normaliza, una arista fuera de rango o un
+lazo levantan `ContratoViolado` (P-191h). El verificador autónomo recompone el
+nervio, los componentes y el anulamiento sin importar `protocol`.
+
+**La forma vieja no se rompe.** `dualidad_fuerte_rango2` y `geometria_malla`
+son opt-in y solo se emiten cuando el flujo los declara. Sin anillo 19 el
+cuerpo serializado y el digest de los anillos 5 a 18 son idénticos byte a byte
+(P-191c, P-191e, P-191g). El verificador autónomo recompone las tres piezas y
+refuta cualquier bandera, geometría o Betti movido a mano (P-191c, P-191g,
+P-191j).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1703,3 +1779,13 @@ P-181j). Toda bandera, certificado, celda o dividendo movido a mano levanta
 | la clave de unicidad de la malla distingue el detalle y rechaza `detalle_celdas=1` | P-181h |
 | la Möbius del corte distingue el par del triple y la inversa reconstruye | P-181i |
 | sin bandera no se publica Möbius; `k ∉ {3,4}` y el dividendo movido se rechazan | P-181j |
+| la partición de rango 2 certifica la distancia `3` que la pareja del 18a no cierra | P-191a |
+| sin tres residuos activos el rango 2 cede al 18a sin cota floja | P-191b |
+| la bandera de rango 2 viaja, revalida y el valor no booleano se rechaza | P-191c |
+| la malla publica monotonía, choques superaditivos y frente de Pareto exactos | P-191d |
+| sin geometría la malla conserva el cuerpo de 9 elementos y el detalle es obligatorio | P-191e |
+| los choques son curvatura positiva y ningún par de la frontera está dominado | P-191f |
+| la geometría viaja, se recomputa y un choque movido levanta | P-191g |
+| el nervio de un árbol mide `b₁ = 0`, el del ciclo `b₁ = 1`, y las aristas ajenas se rechazan | P-191h |
+| un bosque anula los dividendos de clique de orden tres | P-191i |
+| el ciclo rompe el bosque y dos módulos no publican Möbius | P-191j |
