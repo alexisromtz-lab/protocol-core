@@ -2244,6 +2244,15 @@ class FlujoTipado:
     #: Anillo 29c: publica la autonomia modular y la constante de Cheeger.
     #: Exige `capacidad_corte_energia`.
     autonomia_cheeger_modular: bool = False
+    #: Anillo 30a: publica la sensibilidad de la energia util al borrado de
+    #: cada arista. Exige `autonomia_cheeger_modular`.
+    sensibilidad_energetica_enlace: bool = False
+    #: Anillo 30b: publica la centralidad de informacion de Stephenson-Zelen.
+    #: Exige `sensibilidad_energetica_enlace`.
+    centralidad_informacion_red: bool = False
+    #: Anillo 30c: publica la particion de autonomia dual por componente y el
+    #: flujo de Gauss-Kirchhoff de su frontera. Exige `centralidad_informacion_red`.
+    particion_autonomia_dual: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2546,6 +2555,21 @@ class FlujoTipado:
                 "autonomia_cheeger_modular",
                 self.autonomia_cheeger_modular,
                 self.capacidad_corte_energia,
+            ),
+            (
+                "sensibilidad_energetica_enlace",
+                self.sensibilidad_energetica_enlace,
+                self.autonomia_cheeger_modular,
+            ),
+            (
+                "centralidad_informacion_red",
+                self.centralidad_informacion_red,
+                self.sensibilidad_energetica_enlace,
+            ),
+            (
+                "particion_autonomia_dual",
+                self.particion_autonomia_dual,
+                self.centralidad_informacion_red,
             ),
         ):
             if not isinstance(valor, bool):
@@ -4177,6 +4201,102 @@ class AutonomiaCheegerModular:
 
 
 @dataclass(frozen=True)
+class SensibilidadEnergeticaEnlace:
+    """Sensibilidad de la energia util al borrado de una arista (30a).
+
+    Con el flujo constante `f = 1` del anillo 29, el potencial es
+    `phi = L^+ b` y el gradiente `g = D^T phi`. La potencia de cada arista es
+    `P_e = g_e^2` y suma la energia util `E_util = sum_e P_e = <phi, b>`.
+    Por la identidad de rango uno de la resolvente, borrar una arista no
+    puente sube la energia en
+
+        Delta E(e) = P_e / (1 - R_eff(e)),
+
+    donde `R_eff(e) = (e_u - e_v)^T L^+ (e_u - e_v)` es la resistencia
+    efectiva entre sus extremos. La formula exige `R_eff < 1`; en un puente
+    `R_eff = 1` y el borrado desconecta, por lo que no se publica `Delta E`.
+    La arista critica maximiza `Delta E` entre las no puente. En `K4` vale
+    `Delta E(0, 3) = 9/2` con `P = 9/4` y `R_eff = 1/2`.
+    """
+
+    aristas: Tuple[Tuple[int, int], ...] = ()
+    potencias: Tuple[Fraction, ...] = ()
+    resistencias: Tuple[Fraction, ...] = ()
+    energias: Tuple[Fraction, ...] = ()
+    es_puente: Tuple[bool, ...] = ()
+    suma_potencias: Fraction = Fraction(0)
+    energia_util: Fraction = Fraction(0)
+    arista_critica: Tuple[int, int] = (-1, -1)
+    potencia_critica: Fraction = Fraction(0)
+    energia_critica: Fraction = Fraction(0)
+    potencias_suman: bool = True
+    n1_cierra: bool = True
+    sensibilidad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class CentralidadInformacionRed:
+    """Centralidad de informacion de Stephenson-Zelen (30b).
+
+    Por componente conexa de `m >= 2` vertices se mide la resistencia total
+    `R_tot(u) = sum_v R(u, v)` y el indice de Kirchhoff
+    `Kf = sum_{u<v} R(u, v) = m Tr(L^+)`. La centralidad de informacion es
+
+        I(u) = m / R_tot(u) = (L^+_uu + Kf / m^2)^{-1},
+
+    de modo que `sum_u R_tot(u) = 2 Kf` y `R_tot(u) = m L^+_uu + Kf / m`.
+    Un vertice aislado publica centralidad `0`. El nodo central maximiza
+    `I`; en `K4` vale `I = 8/3`, en `K3` `9/4`, en `C4` `8/5` y en `P4`
+    `1` en los nodos interiores y `2/3` en los extremos.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    resistencias_totales: Tuple[Fraction, ...] = ()
+    centralidades: Tuple[Fraction, ...] = ()
+    kirchhoff: Tuple[Fraction, ...] = ()
+    nodo_central: int = -1
+    centralidad_maxima: Fraction = Fraction(0)
+    suma_resistencias: Fraction = Fraction(0)
+    kirchhoff_total: Fraction = Fraction(0)
+    kirchhoff_cierra: bool = True
+    identidad_cierra: bool = True
+    centralidad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class ParticionAutonomiaDual:
+    """Particion de Cheeger por componente y flujo de Gauss-Kirchhoff (30c).
+
+    Por componente conexa `C` se elige el subconjunto propio `S*` con
+    `0 < vol_C(S*) <= vol_C(C)/2` que minimiza `|delta_C(S)| / vol_C(S)`.
+    Con `T = C \\ S*` la autonomia modular es `alpha(S) = 2|E(S)|/vol(S)`.
+    El flujo de Gauss de la frontera,
+
+        Phi_Gauss(S*) = sum_{e in delta(S*)} s_e f_e,
+
+    con `s_e = +1` si la arista entra en `S*` y `-1` si sale, coincide por el
+    teorema de la divergencia con `sum_{v in S*} b_v` para `f = 1`. Como
+    `vol(S*) <= vol(T)` comparten frontera, la autonomia correcta del
+    complemento satisface `alpha(S*) <= alpha(T)`; la direccion contraria
+    falla en `K3`, donde `alpha(S*) = 0 < 1/2 = alpha(T)`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    conjuntos: Tuple[Tuple[int, ...], ...] = ()
+    complementos: Tuple[Tuple[int, ...], ...] = ()
+    cortes: Tuple[int, ...] = ()
+    volumenes: Tuple[int, ...] = ()
+    volumenes_complemento: Tuple[int, ...] = ()
+    autonomias: Tuple[Fraction, ...] = ()
+    autonomias_complemento: Tuple[Fraction, ...] = ()
+    flujos_gauss: Tuple[int, ...] = ()
+    flujos_frontera: Tuple[int, ...] = ()
+    gauss_cierra: bool = True
+    dual_cierra: bool = True
+    particion_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -4296,6 +4416,15 @@ class DescomposicionMobius:
     #: Anillo 29c: autonomia modular y constante de Cheeger exacta.
     #: Exige `capacidad_corte_energia`.
     autonomia_cheeger_modular: Optional[AutonomiaCheegerModular] = None
+    #: Anillo 30a: sensibilidad de la energia util al borrado de cada arista.
+    #: Exige `autonomia_cheeger_modular`.
+    sensibilidad_energetica_enlace: Optional[SensibilidadEnergeticaEnlace] = None
+    #: Anillo 30b: centralidad de informacion de Stephenson-Zelen.
+    #: Exige `sensibilidad_energetica_enlace`.
+    centralidad_informacion_red: Optional[CentralidadInformacionRed] = None
+    #: Anillo 30c: particion de autonomia dual y flujo de Gauss-Kirchhoff.
+    #: Exige `centralidad_informacion_red`.
+    particion_autonomia_dual: Optional[ParticionAutonomiaDual] = None
 
 
 def _granularidad_de_conversiones(
@@ -12968,6 +13097,409 @@ def _autonomia_cheeger_modular(
     )
 
 
+def _sensibilidad_energetica_enlace(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> SensibilidadEnergeticaEnlace:
+    """Sensibilidad de la energia util al borrado de una arista (30a).
+
+    Con `b = D f` para `f = 1`, el potencial `phi = L^+ b` y el gradiente
+    `g = D^T phi` dan la potencia `P_e = g_e^2` y la energia util
+    `E = |g|^2 = sum_e P_e`. La identidad de rango uno de la resolvente
+    (Sherman-Morrison) asegura que, conservando el mismo suministro `b`, la
+    energia minima sobre `G \\ e` es
+
+        E_{G\\e}(b) = E_G(b) + P_e / (1 - R_eff(e)),
+
+    con `R_eff(e) = d_e^T L^+ d_e`. Solo vale si `R_eff(e) < 1`; en un puente
+    `R_eff = 1` y el borrado desconecta el suministro. La arista critica
+    maximiza `Delta E = P_e/(1-R_eff)` entre las no puente, con desempate
+    lexicografico. En `K4` vale `Delta E(0,3) = 9/2`. La identidad se
+    certifica recomputando `E_{G\\e}(b)` con el mismo `b`, no con un flujo
+    constante nuevo: al borrar una arista el vector `b` del flujo constante
+    cambiaria y la formula de Sherman-Morrison ya no aplicaria.
+    """
+
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    num_aristas = len(aristas_orden)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    flujo = tuple(Fraction(1) for _ in range(num_aristas))
+    divergencia = tuple(
+        sum(
+            (incidencia[vertice][columna] for columna in range(num_aristas)),
+            0,
+        )
+        for vertice in range(num_vertices)
+    )
+    potencial = tuple(
+        sum(
+            (pseudo[i][j] * divergencia[j] for j in range(num_vertices)),
+            Fraction(0),
+        )
+        for i in range(num_vertices)
+    )
+    gradiente = tuple(
+        sum(
+            (
+                incidencia[vertice][columna] * potencial[vertice]
+                for vertice in range(num_vertices)
+            ),
+            Fraction(0),
+        )
+        for columna in range(num_aristas)
+    )
+    potencias = tuple(g * g for g in gradiente)
+    energias: List[Fraction] = []
+    resistencias: List[Fraction] = []
+    es_puente: List[bool] = []
+    for indice, (primero, segundo) in enumerate(aristas_orden):
+        resistencia = (
+            pseudo[primero][primero]
+            + pseudo[segundo][segundo]
+            - 2 * pseudo[primero][segundo]
+        )
+        resistencias.append(resistencia)
+        puente = resistencia == 1
+        es_puente.append(puente)
+        if puente:
+            energias.append(Fraction(0))
+        else:
+            energias.append(potencias[indice] / (1 - resistencia))
+    suma_potencias = sum(potencias, Fraction(0))
+    energia_util = _producto_punto(gradiente, gradiente)
+    potencias_suman = suma_potencias == energia_util
+    indice_critico = -1
+    for indice in range(num_aristas):
+        if es_puente[indice]:
+            continue
+        if indice_critico < 0 or energias[indice] > energias[indice_critico]:
+            indice_critico = indice
+    if indice_critico < 0:
+        arista_critica: Tuple[int, int] = (-1, -1)
+        potencia_critica = Fraction(0)
+        energia_critica = Fraction(0)
+        n1_cierra = True
+    else:
+        arista_critica = aristas_orden[indice_critico]
+        potencia_critica = potencias[indice_critico]
+        energia_critica = energias[indice_critico]
+        restantes = tuple(
+            arista
+            for indice, arista in enumerate(aristas_orden)
+            if indice != indice_critico
+        )
+        _, _, restantes_orden, _ = _adyacencia_de_arcos(
+            restantes, num_vertices
+        )
+        incidencia_reducida = _matriz_incidencia_1(
+            restantes_orden, num_vertices
+        )
+        componentes_reducidas = _componentes_del_nervio(
+            restantes_orden, num_vertices
+        )
+        laplaciano_reducido = _laplaciano_nodal(
+            incidencia_reducida, num_vertices
+        )
+        pseudo_reducida = _pseudoinversa_laplaciana(
+            laplaciano_reducido, componentes_reducidas
+        )
+        energia_reducida = _producto_punto(
+            divergencia, _matriz_por_vector(pseudo_reducida, divergencia)
+        )
+        n1_cierra = energia_reducida - energia_util == energia_critica
+    sensibilidad_cierra = (
+        potencias_suman
+        and n1_cierra
+        and all(
+            (es_puente[indice] and energias[indice] == 0)
+            or (
+                not es_puente[indice]
+                and energias[indice]
+                == potencias[indice] / (1 - resistencias[indice])
+            )
+            for indice in range(num_aristas)
+        )
+    )
+    if not sensibilidad_cierra:
+        raise ContratoViolado(
+            "la sensibilidad energetica no cierra",
+            potencias=potencias_suman,
+            n1=n1_cierra,
+        )
+    return SensibilidadEnergeticaEnlace(
+        aristas=aristas_orden,
+        potencias=potencias,
+        resistencias=tuple(resistencias),
+        energias=tuple(energias),
+        es_puente=tuple(es_puente),
+        suma_potencias=suma_potencias,
+        energia_util=energia_util,
+        arista_critica=arista_critica,
+        potencia_critica=potencia_critica,
+        energia_critica=energia_critica,
+        potencias_suman=potencias_suman,
+        n1_cierra=n1_cierra,
+        sensibilidad_cierra=sensibilidad_cierra,
+    )
+
+
+def _centralidad_informacion_red(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> CentralidadInformacionRed:
+    """Centralidad de informacion de Stephenson-Zelen exacta (30b).
+
+    Por componente conexa de `m >= 2` vertices mide la resistencia total
+    `R_tot(u) = sum_{v in C} R(u, v)` y el indice de Kirchhoff
+    `Kf = sum_{u<v} R(u, v) = m Tr(L^+)`. La centralidad es
+
+        I(u) = m / R_tot(u) = (L^+_uu + Kf / m^2)^{-1},
+
+    con `sum_{u in C} R_tot(u) = 2 Kf` y `R_tot(u) = m L^+_uu + Kf / m`. Un
+    vertice aislado publica centralidad `0`. El nodo central maximiza `I` con
+    desempate por indice menor. En `K4` vale `8/3`, en `K3` `9/4`, en `C4`
+    `8/5` y en `P4` `1` en los interiores y `2/3` en los extremos.
+    """
+
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    resistencias_totales = [Fraction(0) for _ in range(num_vertices)]
+    centralidades = [Fraction(0) for _ in range(num_vertices)]
+    kirchhoff: List[Fraction] = []
+    for componente in componentes:
+        tamano = len(componente)
+        for u in componente:
+            total = Fraction(0)
+            for v in componente:
+                if u == v:
+                    continue
+                total += (
+                    pseudo[u][u]
+                    + pseudo[v][v]
+                    - 2 * pseudo[u][v]
+                )
+            resistencias_totales[u] = total
+        if tamano < 2:
+            kirchhoff.append(Fraction(0))
+            continue
+        traza = sum((pseudo[u][u] for u in componente), Fraction(0))
+        indice = tamano * traza
+        kirchhoff.append(indice)
+        for u in componente:
+            centralidades[u] = Fraction(tamano) / resistencias_totales[u]
+    nodo_central = -1
+    centralidad_maxima = Fraction(0)
+    for vertice in range(num_vertices):
+        if nodo_central < 0 or centralidades[vertice] > centralidad_maxima:
+            nodo_central = vertice
+            centralidad_maxima = centralidades[vertice]
+    kirchhoff_cierra = True
+    identidad_cierra = True
+    centralidad_cierra = True
+    for indice_componente, componente in enumerate(componentes):
+        tamano = len(componente)
+        if tamano < 2:
+            continue
+        indice = kirchhoff[indice_componente]
+        suma = sum(
+            (resistencias_totales[u] for u in componente), Fraction(0)
+        )
+        if suma != 2 * indice:
+            kirchhoff_cierra = False
+        if suma != 2 * tamano * sum(
+            (pseudo[u][u] for u in componente), Fraction(0)
+        ):
+            kirchhoff_cierra = False
+        for u in componente:
+            if resistencias_totales[u] != (
+                tamano * pseudo[u][u] + indice / tamano
+            ):
+                identidad_cierra = False
+            esperada = Fraction(1) / (
+                pseudo[u][u] + indice / (tamano * tamano)
+            )
+            if centralidades[u] != esperada:
+                centralidad_cierra = False
+    if not (kirchhoff_cierra and identidad_cierra and centralidad_cierra):
+        raise ContratoViolado(
+            "la centralidad de informacion no cierra",
+            kirchhoff=kirchhoff_cierra,
+            identidad=identidad_cierra,
+            centralidad=centralidad_cierra,
+        )
+    return CentralidadInformacionRed(
+        componentes=componentes,
+        resistencias_totales=tuple(resistencias_totales),
+        centralidades=tuple(centralidades),
+        kirchhoff=tuple(kirchhoff),
+        nodo_central=nodo_central,
+        centralidad_maxima=centralidad_maxima,
+        suma_resistencias=sum(resistencias_totales, Fraction(0)),
+        kirchhoff_total=sum(kirchhoff, Fraction(0)),
+        kirchhoff_cierra=kirchhoff_cierra,
+        identidad_cierra=identidad_cierra,
+        centralidad_cierra=centralidad_cierra,
+    )
+
+
+def _particion_autonomia_dual(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> ParticionAutonomiaDual:
+    """Particion de Cheeger por componente y Gauss-Kirchhoff (30c).
+
+    Por componente conexa `C` con al menos dos vertices elige el subconjunto
+    propio `S*` con `0 < vol_C(S*) <= vol_C(C)/2` que minimiza
+    `|delta_C(S)| / vol_C(S)`, con desempate lexicografico, y publica el
+    complemento `T = C \\ S*`. Con `f = 1` el flujo de Gauss de la frontera,
+
+        Phi_Gauss(S*) = sum_{e in delta(S*)} s_e f_e = sum_{v in S*} b_v,
+
+    coincide por el teorema de la divergencia con el suministro del conjunto.
+    Como `vol(S*) <= vol(T)` comparten frontera y
+    `alpha(T) - alpha(S) = |delta(S)|(vol(T)-vol(S))/(vol(S) vol(T))`, se
+    certifica `alpha(S*) <= alpha(T)`, con igualdad solo si los volumenes
+    coinciden. La direccion contraria falla: en `K3`, `alpha(S*) = 0 < 1/2 =
+    alpha(T)`.
+    """
+
+    _, _, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    num_aristas = len(aristas_orden)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    divergencia = tuple(
+        sum(
+            (incidencia[vertice][columna] for columna in range(num_aristas)),
+            0,
+        )
+        for vertice in range(num_vertices)
+    )
+    componentes_elegidas: List[Tuple[int, ...]] = []
+    conjuntos: List[Tuple[int, ...]] = []
+    complementos: List[Tuple[int, ...]] = []
+    cortes: List[int] = []
+    volumenes: List[int] = []
+    volumenes_complemento: List[int] = []
+    autonomias: List[Fraction] = []
+    autonomias_complemento: List[Fraction] = []
+    flujos_gauss: List[int] = []
+    flujos_frontera: List[int] = []
+    gauss_cierra = True
+    dual_cierra = True
+    for componente in componentes:
+        tamano = len(componente)
+        if tamano < 2:
+            continue
+        volumen_componente = sum(grados[v] for v in componente)
+        if volumen_componente == 0:
+            continue
+        mejor: Optional[
+            Tuple[Fraction, Tuple[int, ...], int, int, frozenset]
+        ] = None
+        for mascara in range(1, (1 << tamano) - 1):
+            subconjunto = tuple(
+                componente[indice]
+                for indice in range(tamano)
+                if mascara & (1 << indice)
+            )
+            volumen_s = sum(grados[v] for v in subconjunto)
+            if volumen_s == 0:
+                continue
+            if 2 * volumen_s > volumen_componente:
+                continue
+            conjunto_s = frozenset(subconjunto)
+            corte = sum(
+                1
+                for primero, segundo in aristas_orden
+                if (primero in conjunto_s) != (segundo in conjunto_s)
+            )
+            clave = (Fraction(corte, volumen_s), subconjunto)
+            if mejor is None or clave < (mejor[0], mejor[1]):
+                mejor = (clave[0], subconjunto, volumen_s, corte, conjunto_s)
+        if mejor is None:
+            continue
+        _, conjunto_s_tupla, volumen_s, corte, conjunto_s = mejor
+        complemento = tuple(
+            vertice for vertice in componente if vertice not in conjunto_s
+        )
+        volumen_t = volumen_componente - volumen_s
+        internas_s = sum(
+            1
+            for primero, segundo in aristas_orden
+            if primero in conjunto_s and segundo in conjunto_s
+        )
+        conjunto_t = frozenset(complemento)
+        internas_t = sum(
+            1
+            for primero, segundo in aristas_orden
+            if primero in conjunto_t and segundo in conjunto_t
+        )
+        autonomia_s = Fraction(2 * internas_s, volumen_s)
+        autonomia_t = Fraction(2 * internas_t, volumen_t)
+        flujo_gauss = sum(divergencia[v] for v in conjunto_s_tupla)
+        flujo_frontera = 0
+        for primero, segundo in aristas_orden:
+            if (primero in conjunto_s) == (segundo in conjunto_s):
+                continue
+            if segundo in conjunto_s:
+                flujo_frontera += 1
+            else:
+                flujo_frontera -= 1
+        componentes_elegidas.append(componente)
+        conjuntos.append(conjunto_s_tupla)
+        complementos.append(complemento)
+        cortes.append(corte)
+        volumenes.append(volumen_s)
+        volumenes_complemento.append(volumen_t)
+        autonomias.append(autonomia_s)
+        autonomias_complemento.append(autonomia_t)
+        flujos_gauss.append(flujo_gauss)
+        flujos_frontera.append(flujo_frontera)
+        if flujo_gauss != flujo_frontera:
+            gauss_cierra = False
+        diferencia = Fraction(corte) * (volumen_t - volumen_s) / (
+            volumen_s * volumen_t
+        )
+        if autonomia_t - autonomia_s != diferencia:
+            dual_cierra = False
+        if volumen_s <= volumen_t:
+            if autonomia_s > autonomia_t:
+                dual_cierra = False
+            if (autonomia_s == autonomia_t) != (volumen_s == volumen_t):
+                dual_cierra = False
+    particion_cierra = gauss_cierra and dual_cierra
+    if not particion_cierra:
+        raise ContratoViolado(
+            "la particion de autonomia dual no cierra",
+            gauss=gauss_cierra,
+            dual=dual_cierra,
+        )
+    return ParticionAutonomiaDual(
+        componentes=tuple(componentes_elegidas),
+        conjuntos=tuple(conjuntos),
+        complementos=tuple(complementos),
+        cortes=tuple(cortes),
+        volumenes=tuple(volumenes),
+        volumenes_complemento=tuple(volumenes_complemento),
+        autonomias=tuple(autonomias),
+        autonomias_complemento=tuple(autonomias_complemento),
+        flujos_gauss=tuple(flujos_gauss),
+        flujos_frontera=tuple(flujos_frontera),
+        gauss_cierra=gauss_cierra,
+        dual_cierra=dual_cierra,
+        particion_cierra=particion_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -13005,6 +13537,9 @@ def _descomposicion_mobius_de_corte(
     con_energia_tellegen: bool = False,
     con_capacidad_corte: bool = False,
     con_autonomia_cheeger: bool = False,
+    con_sensibilidad_enlace: bool = False,
+    con_centralidad_informacion: bool = False,
+    con_particion_autonoma: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -13121,6 +13656,9 @@ def _descomposicion_mobius_de_corte(
     energia_tellegen = None
     capacidad_corte = None
     autonomia_cheeger = None
+    sensibilidad_enlace = None
+    centralidad_informacion = None
+    particion_autonoma = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -13304,6 +13842,27 @@ def _descomposicion_mobius_de_corte(
                                                                                     k,
                                                                                 )
                                                                             )
+                                                                            if con_sensibilidad_enlace:
+                                                                                sensibilidad_enlace = (
+                                                                                    _sensibilidad_energetica_enlace(
+                                                                                        aristas_nervio,
+                                                                                        k,
+                                                                                    )
+                                                                                )
+                                                                                if con_centralidad_informacion:
+                                                                                    centralidad_informacion = (
+                                                                                        _centralidad_informacion_red(
+                                                                                            aristas_nervio,
+                                                                                            k,
+                                                                                        )
+                                                                                    )
+                                                                                    if con_particion_autonoma:
+                                                                                        particion_autonoma = (
+                                                                                            _particion_autonomia_dual(
+                                                                                                aristas_nervio,
+                                                                                                k,
+                                                                                            )
+                                                                                        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -13365,6 +13924,9 @@ def _descomposicion_mobius_de_corte(
         energia_dirichlet_tellegen=energia_tellegen,
         capacidad_corte_energia=capacidad_corte,
         autonomia_cheeger_modular=autonomia_cheeger,
+        sensibilidad_energetica_enlace=sensibilidad_enlace,
+        centralidad_informacion_red=centralidad_informacion,
+        particion_autonomia_dual=particion_autonoma,
     )
 
 
@@ -14412,6 +14974,9 @@ def _descomposicion_mobius_dict(
     energia_dirichlet_tellegen: bool = False,
     capacidad_corte_energia: bool = False,
     autonomia_cheeger_modular: bool = False,
+    sensibilidad_energetica_enlace: bool = False,
+    centralidad_informacion_red: bool = False,
+    particion_autonomia_dual: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -15026,6 +15591,126 @@ def _descomposicion_mobius_dict(
             cheeger.autonomia_cierra
         )
         cuerpo["autonomia_cheeger_cierra"] = cheeger.cheeger_cierra
+    sensibilidad = descomposicion.sensibilidad_energetica_enlace
+    if sensibilidad_energetica_enlace and sensibilidad is not None:
+        cuerpo["sensibilidad_enlace_aristas"] = [
+            list(arista) for arista in sensibilidad.aristas
+        ]
+        cuerpo["sensibilidad_enlace_potencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sensibilidad.potencias
+        ]
+        cuerpo["sensibilidad_enlace_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sensibilidad.resistencias
+        ]
+        cuerpo["sensibilidad_enlace_energias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sensibilidad.energias
+        ]
+        cuerpo["sensibilidad_enlace_es_puente"] = list(
+            sensibilidad.es_puente
+        )
+        cuerpo["sensibilidad_enlace_suma_potencias"] = [
+            sensibilidad.suma_potencias.numerator,
+            sensibilidad.suma_potencias.denominator,
+        ]
+        cuerpo["sensibilidad_enlace_energia_util"] = [
+            sensibilidad.energia_util.numerator,
+            sensibilidad.energia_util.denominator,
+        ]
+        cuerpo["sensibilidad_enlace_arista_critica"] = list(
+            sensibilidad.arista_critica
+        )
+        cuerpo["sensibilidad_enlace_potencia_critica"] = [
+            sensibilidad.potencia_critica.numerator,
+            sensibilidad.potencia_critica.denominator,
+        ]
+        cuerpo["sensibilidad_enlace_energia_critica"] = [
+            sensibilidad.energia_critica.numerator,
+            sensibilidad.energia_critica.denominator,
+        ]
+        cuerpo["sensibilidad_enlace_potencias_suman"] = (
+            sensibilidad.potencias_suman
+        )
+        cuerpo["sensibilidad_enlace_n1_cierra"] = sensibilidad.n1_cierra
+        cuerpo["sensibilidad_enlace_cierra"] = (
+            sensibilidad.sensibilidad_cierra
+        )
+    centralidad = descomposicion.centralidad_informacion_red
+    if centralidad_informacion_red and centralidad is not None:
+        cuerpo["centralidad_informacion_componentes"] = [
+            list(componente) for componente in centralidad.componentes
+        ]
+        cuerpo["centralidad_informacion_resistencias_totales"] = [
+            [valor.numerator, valor.denominator]
+            for valor in centralidad.resistencias_totales
+        ]
+        cuerpo["centralidad_informacion_centralidades"] = [
+            [valor.numerator, valor.denominator]
+            for valor in centralidad.centralidades
+        ]
+        cuerpo["centralidad_informacion_kirchhoff"] = [
+            [valor.numerator, valor.denominator]
+            for valor in centralidad.kirchhoff
+        ]
+        cuerpo["centralidad_informacion_nodo_central"] = (
+            centralidad.nodo_central
+        )
+        cuerpo["centralidad_informacion_maxima"] = [
+            centralidad.centralidad_maxima.numerator,
+            centralidad.centralidad_maxima.denominator,
+        ]
+        cuerpo["centralidad_informacion_suma_resistencias"] = [
+            centralidad.suma_resistencias.numerator,
+            centralidad.suma_resistencias.denominator,
+        ]
+        cuerpo["centralidad_informacion_kirchhoff_total"] = [
+            centralidad.kirchhoff_total.numerator,
+            centralidad.kirchhoff_total.denominator,
+        ]
+        cuerpo["centralidad_informacion_kirchhoff_cierra"] = (
+            centralidad.kirchhoff_cierra
+        )
+        cuerpo["centralidad_informacion_identidad_cierra"] = (
+            centralidad.identidad_cierra
+        )
+        cuerpo["centralidad_informacion_cierra"] = (
+            centralidad.centralidad_cierra
+        )
+    particion = descomposicion.particion_autonomia_dual
+    if particion_autonomia_dual and particion is not None:
+        cuerpo["particion_autonoma_componentes"] = [
+            list(componente) for componente in particion.componentes
+        ]
+        cuerpo["particion_autonoma_conjuntos"] = [
+            list(conjunto) for conjunto in particion.conjuntos
+        ]
+        cuerpo["particion_autonoma_complementos"] = [
+            list(complemento) for complemento in particion.complementos
+        ]
+        cuerpo["particion_autonoma_cortes"] = list(particion.cortes)
+        cuerpo["particion_autonoma_volumenes"] = list(particion.volumenes)
+        cuerpo["particion_autonoma_volumenes_complemento"] = list(
+            particion.volumenes_complemento
+        )
+        cuerpo["particion_autonoma_autonomias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in particion.autonomias
+        ]
+        cuerpo["particion_autonoma_autonomias_complemento"] = [
+            [valor.numerator, valor.denominator]
+            for valor in particion.autonomias_complemento
+        ]
+        cuerpo["particion_autonoma_flujos_gauss"] = list(
+            particion.flujos_gauss
+        )
+        cuerpo["particion_autonoma_flujos_frontera"] = list(
+            particion.flujos_frontera
+        )
+        cuerpo["particion_autonoma_gauss_cierra"] = particion.gauss_cierra
+        cuerpo["particion_autonoma_dual_cierra"] = particion.dual_cierra
+        cuerpo["particion_autonoma_cierra"] = particion.particion_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -15995,6 +16680,15 @@ def _analisis_cortes(
                         ),
                         con_autonomia_cheeger=(
                             flujo_tipado.autonomia_cheeger_modular
+                        ),
+                        con_sensibilidad_enlace=(
+                            flujo_tipado.sensibilidad_energetica_enlace
+                        ),
+                        con_centralidad_informacion=(
+                            flujo_tipado.centralidad_informacion_red
+                        ),
+                        con_particion_autonoma=(
+                            flujo_tipado.particion_autonomia_dual
                         ),
                     )
                     if descomposicion is not None:
@@ -17605,6 +18299,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["capacidad_corte_energia"] = True
             if self.flujo_tipado.autonomia_cheeger_modular:
                 cuerpo["flujo_tipado"]["autonomia_cheeger_modular"] = True
+            if self.flujo_tipado.sensibilidad_energetica_enlace:
+                cuerpo["flujo_tipado"]["sensibilidad_energetica_enlace"] = True
+            if self.flujo_tipado.centralidad_informacion_red:
+                cuerpo["flujo_tipado"]["centralidad_informacion_red"] = True
+            if self.flujo_tipado.particion_autonomia_dual:
+                cuerpo["flujo_tipado"]["particion_autonomia_dual"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -17872,6 +18572,15 @@ class ReciboRed:
                         ),
                         autonomia_cheeger_modular=(
                             self.flujo_tipado.autonomia_cheeger_modular
+                        ),
+                        sensibilidad_energetica_enlace=(
+                            self.flujo_tipado.sensibilidad_energetica_enlace
+                        ),
+                        centralidad_informacion_red=(
+                            self.flujo_tipado.centralidad_informacion_red
+                        ),
+                        particion_autonomia_dual=(
+                            self.flujo_tipado.particion_autonomia_dual
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -18475,6 +19184,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la autonomia de Cheeger del caudal no es un booleano"
             )
+        crudo_sensibilidad_energetica_enlace = crudo_tipado.get(
+            "sensibilidad_energetica_enlace", False
+        )
+        if not isinstance(crudo_sensibilidad_energetica_enlace, bool):
+            raise ContratoViolado(
+                "la sensibilidad energetica del caudal no es un booleano"
+            )
+        crudo_centralidad_informacion_red = crudo_tipado.get(
+            "centralidad_informacion_red", False
+        )
+        if not isinstance(crudo_centralidad_informacion_red, bool):
+            raise ContratoViolado(
+                "la centralidad de informacion del caudal no es un booleano"
+            )
+        crudo_particion_autonomia_dual = crudo_tipado.get(
+            "particion_autonomia_dual", False
+        )
+        if not isinstance(crudo_particion_autonomia_dual, bool):
+            raise ContratoViolado(
+                "la particion de autonomia dual del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -18576,6 +19306,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_energia_dirichlet_tellegen,
             crudo_capacidad_corte_energia,
             crudo_autonomia_cheeger_modular,
+            crudo_sensibilidad_energetica_enlace,
+            crudo_centralidad_informacion_red,
+            crudo_particion_autonomia_dual,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

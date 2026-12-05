@@ -144,6 +144,9 @@ from protocol.composicion import (  # noqa: E402
     _energia_dirichlet_tellegen,
     _capacidad_corte_energia,
     _autonomia_cheeger_modular,
+    _sensibilidad_energetica_enlace,
+    _centralidad_informacion_red,
+    _particion_autonomia_dual,
     _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
@@ -13881,4 +13884,490 @@ class TestRedAnillo29(_unittest.TestCase):
         self.assertEqual(completa["autonomia_cheeger_h"], [2, 3])
         _sys.stderr.write(
             "MEDICION | P-291j | anillo 29 apagado conserva el 28 | intacto\n"
+        )
+
+
+class TestRedAnillo30(_unittest.TestCase):
+    """Falsadores del anillo 30: Rayleigh N-1, informacion y Gauss."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        energia_dirichlet_tellegen: bool = False,
+        capacidad_corte_energia: bool = False,
+        autonomia_cheeger_modular: bool = False,
+        sensibilidad_energetica_enlace: bool = False,
+        centralidad_informacion_red: bool = False,
+        particion_autonomia_dual: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+                zeta_ihara_bass=True,
+                curvatura_ricci_forman=True,
+                operador_hashimoto=True,
+                formula_explicita_ihara=True,
+                gauss_bonnet_2d=True,
+                geodesicas_primas_ihara=True,
+                ecuacion_funcional_ihara=True,
+                hodge_simplicial_2d=True,
+                energia_dirichlet_tellegen=energia_dirichlet_tellegen,
+                capacidad_corte_energia=capacidad_corte_energia,
+                autonomia_cheeger_modular=autonomia_cheeger_modular,
+                sensibilidad_energetica_enlace=sensibilidad_energetica_enlace,
+                centralidad_informacion_red=centralidad_informacion_red,
+                particion_autonomia_dual=particion_autonomia_dual,
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            energia_dirichlet_tellegen=True,
+            capacidad_corte_energia=True,
+            autonomia_cheeger_modular=True,
+            sensibilidad_energetica_enlace=True,
+            centralidad_informacion_red=True,
+            particion_autonomia_dual=True,
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo30", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p301a_la_sensibilidad_rayleigh_en_k4_y_k3(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0]
+        sensibilidad = k4.sensibilidad_energetica_enlace
+        assert sensibilidad is not None
+        self.assertEqual(
+            sensibilidad.aristas,
+            ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)),
+        )
+        self.assertEqual(
+            sensibilidad.potencias,
+            (
+                _Fraction(1, 4),
+                _Fraction(1),
+                _Fraction(9, 4),
+                _Fraction(1, 4),
+                _Fraction(1),
+                _Fraction(1, 4),
+            ),
+        )
+        self.assertEqual(
+            sensibilidad.resistencias, (_Fraction(1, 2),) * 6
+        )
+        self.assertEqual(
+            sensibilidad.energias,
+            (
+                _Fraction(1, 2),
+                _Fraction(2),
+                _Fraction(9, 2),
+                _Fraction(1, 2),
+                _Fraction(2),
+                _Fraction(1, 2),
+            ),
+        )
+        self.assertEqual(sensibilidad.suma_potencias, _Fraction(5))
+        self.assertEqual(sensibilidad.energia_util, _Fraction(5))
+        self.assertEqual(sensibilidad.arista_critica, (0, 3))
+        self.assertEqual(sensibilidad.potencia_critica, _Fraction(9, 4))
+        self.assertEqual(sensibilidad.energia_critica, _Fraction(9, 2))
+        self.assertTrue(sensibilidad.potencias_suman)
+        self.assertTrue(sensibilidad.n1_cierra)
+        self.assertTrue(sensibilidad.sensibilidad_cierra)
+        k3 = _sensibilidad_energetica_enlace(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.energia_util, _Fraction(8, 3))
+        self.assertEqual(k3.arista_critica, (0, 2))
+        self.assertEqual(k3.potencia_critica, _Fraction(16, 9))
+        self.assertEqual(k3.energia_critica, _Fraction(16, 3))
+        self.assertTrue(k3.n1_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-301a | Rayleigh N-1 de K4 y K3 | 9/2 y 16/3\n"
+        )
+
+    def test_p301b_la_sensibilidad_no_cobra_los_puentes(self) -> None:
+        p4 = _sensibilidad_energetica_enlace(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(p4.es_puente, (True, True, True))
+        self.assertEqual(p4.energias, (_Fraction(0),) * 3)
+        self.assertEqual(p4.arista_critica, (-1, -1))
+        self.assertEqual(p4.energia_critica, _Fraction(0))
+        self.assertTrue(p4.sensibilidad_cierra)
+        vacio = _sensibilidad_energetica_enlace((), 3)
+        self.assertEqual(vacio.energia_util, _Fraction(0))
+        self.assertEqual(vacio.arista_critica, (-1, -1))
+        self.assertTrue(vacio.n1_cierra)
+        self.assertTrue(vacio.sensibilidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-301b | arboles y vacio no pagan Rayleigh | 0\n"
+        )
+
+    def test_p301c_la_centralidad_de_informacion(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0].centralidad_informacion_red
+        assert k4 is not None
+        self.assertEqual(k4.componentes, ((0, 1, 2, 3),))
+        self.assertEqual(k4.resistencias_totales, (_Fraction(3, 2),) * 4)
+        self.assertEqual(k4.centralidades, (_Fraction(8, 3),) * 4)
+        self.assertEqual(k4.kirchhoff, (_Fraction(3),))
+        self.assertEqual(k4.nodo_central, 0)
+        self.assertEqual(k4.centralidad_maxima, _Fraction(8, 3))
+        self.assertEqual(k4.suma_resistencias, _Fraction(6))
+        self.assertEqual(k4.kirchhoff_total, _Fraction(3))
+        self.assertTrue(k4.kirchhoff_cierra)
+        self.assertTrue(k4.identidad_cierra)
+        self.assertTrue(k4.centralidad_cierra)
+        k3 = _centralidad_informacion_red(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.centralidades, (_Fraction(9, 4),) * 3)
+        c4 = _centralidad_informacion_red(((0, 1), (1, 2), (2, 3), (3, 0)), 4)
+        self.assertEqual(c4.centralidades, (_Fraction(8, 5),) * 4)
+        self.assertEqual(c4.kirchhoff, (_Fraction(5),))
+        p4 = _centralidad_informacion_red(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(
+            p4.centralidades,
+            (_Fraction(2, 3), _Fraction(1), _Fraction(1), _Fraction(2, 3)),
+        )
+        for centralidad in (k3, c4, p4):
+            self.assertTrue(centralidad.centralidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-301c | Stephenson-Zelen de K4, K3, C4, P4 | "
+            "8/3, 9/4, 8/5, 1\n"
+        )
+
+    def test_p301d_la_centralidad_en_grafos_partidos_y_aislados(self) -> None:
+        dos = _centralidad_informacion_red(((0, 1), (2, 3)), 4)
+        self.assertEqual(dos.componentes, ((0, 1), (2, 3)))
+        self.assertEqual(
+            dos.centralidades, (_Fraction(2), _Fraction(2), _Fraction(2), _Fraction(2))
+        )
+        self.assertEqual(dos.kirchhoff, (_Fraction(1), _Fraction(1)))
+        aislado = _centralidad_informacion_red(((0, 1),), 3)
+        self.assertEqual(aislado.centralidades, (_Fraction(2), _Fraction(2), _Fraction(0)))
+        self.assertEqual(aislado.nodo_central, 0)
+        vacio = _centralidad_informacion_red((), 3)
+        self.assertEqual(vacio.centralidades, (_Fraction(0),) * 3)
+        self.assertEqual(vacio.nodo_central, 0)
+        self.assertEqual(vacio.centralidad_maxima, _Fraction(0))
+        self.assertTrue(vacio.centralidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-301d | partidos y aislados publican 0 | 2, 2, 0\n"
+        )
+
+    def test_p301e_la_particion_dual_y_el_flujo_de_gauss(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0].particion_autonomia_dual
+        assert k4 is not None
+        self.assertEqual(k4.componentes, ((0, 1, 2, 3),))
+        self.assertEqual(k4.conjuntos, ((0, 1),))
+        self.assertEqual(k4.complementos, ((2, 3),))
+        self.assertEqual(k4.cortes, (4,))
+        self.assertEqual(k4.volumenes, (6,))
+        self.assertEqual(k4.volumenes_complemento, (6,))
+        self.assertEqual(k4.autonomias, (_Fraction(1, 3),))
+        self.assertEqual(k4.autonomias_complemento, (_Fraction(1, 3),))
+        self.assertEqual(k4.flujos_gauss, (-4,))
+        self.assertEqual(k4.flujos_frontera, (-4,))
+        self.assertTrue(k4.gauss_cierra)
+        self.assertTrue(k4.dual_cierra)
+        self.assertTrue(k4.particion_cierra)
+        k3 = _particion_autonomia_dual(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.conjuntos, ((0,),))
+        self.assertEqual(k3.complementos, ((1, 2),))
+        self.assertEqual(k3.autonomias, (_Fraction(0),))
+        self.assertEqual(k3.autonomias_complemento, (_Fraction(1, 2),))
+        self.assertEqual(k3.flujos_gauss, (-2,))
+        self.assertLessEqual(k3.autonomias[0], k3.autonomias_complemento[0])
+        self.assertTrue(k3.particion_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-301e | Gauss y particion dual de K4 y K3 | -4 y 0<1/2\n"
+        )
+
+    def test_p301f_la_particion_en_grafos_partidos_y_vacios(self) -> None:
+        dos = _particion_autonomia_dual(((0, 1), (2, 3)), 4)
+        self.assertEqual(dos.conjuntos, ((0,), (2,)))
+        self.assertEqual(dos.complementos, ((1,), (3,)))
+        self.assertEqual(dos.volumenes, (1, 1))
+        self.assertEqual(dos.volumenes_complemento, (1, 1))
+        self.assertTrue(dos.gauss_cierra)
+        self.assertTrue(dos.dual_cierra)
+        vacio = _particion_autonomia_dual((), 3)
+        self.assertEqual(vacio.conjuntos, ())
+        self.assertEqual(vacio.cortes, ())
+        self.assertTrue(vacio.gauss_cierra)
+        self.assertTrue(vacio.dual_cierra)
+        self.assertTrue(vacio.particion_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-301f | partidos y vacio cierran sin corte | conforme\n"
+        )
+
+    def test_p301g_las_banderas_30_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+            "cotas_potencia_gram": True,
+            "laplaciano_foster_global": True,
+            "cirugia_kirchhoff": True,
+            "dualidad_matrix_tree": True,
+            "zeta_espectral_laplaciano": True,
+            "zeta_ihara_bass": True,
+            "curvatura_ricci_forman": True,
+            "operador_hashimoto": True,
+            "formula_explicita_ihara": True,
+            "gauss_bonnet_2d": True,
+            "geodesicas_primas_ihara": True,
+            "ecuacion_funcional_ihara": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                sensibilidad_energetica_enlace=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                centralidad_informacion_red=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                particion_autonomia_dual=True,
+            )
+        FlujoTipado(
+            **base,
+            hodge_simplicial_2d=True,
+            energia_dirichlet_tellegen=True,
+            capacidad_corte_energia=True,
+            autonomia_cheeger_modular=True,
+            sensibilidad_energetica_enlace=True,
+            centralidad_informacion_red=True,
+            particion_autonomia_dual=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-301g | banderas 30 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p301h_la_red_refuta_cada_campo_del_anillo_30(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("sensibilidad_enlace_aristas", [[0, 1]]),
+            ("sensibilidad_enlace_potencias", [[1, 2]]),
+            ("sensibilidad_enlace_resistencias", [[1, 1]]),
+            ("sensibilidad_enlace_energias", [[1, 2]]),
+            ("sensibilidad_enlace_es_puente", [True, False, False, False, False, False]),
+            ("sensibilidad_enlace_suma_potencias", [4, 1]),
+            ("sensibilidad_enlace_energia_util", [6, 1]),
+            ("sensibilidad_enlace_arista_critica", [0, 2]),
+            ("sensibilidad_enlace_potencia_critica", [1, 1]),
+            ("sensibilidad_enlace_energia_critica", [9, 4]),
+            ("sensibilidad_enlace_potencias_suman", False),
+            ("sensibilidad_enlace_n1_cierra", False),
+            ("sensibilidad_enlace_cierra", False),
+            ("centralidad_informacion_componentes", [[0, 1, 2]]),
+            ("centralidad_informacion_resistencias_totales", [[1, 1]]),
+            ("centralidad_informacion_centralidades", [[1, 1]]),
+            ("centralidad_informacion_kirchhoff", [[2, 1]]),
+            ("centralidad_informacion_nodo_central", 1),
+            ("centralidad_informacion_maxima", [1, 1]),
+            ("centralidad_informacion_suma_resistencias", [4, 1]),
+            ("centralidad_informacion_kirchhoff_total", [2, 1]),
+            ("centralidad_informacion_kirchhoff_cierra", False),
+            ("centralidad_informacion_identidad_cierra", False),
+            ("centralidad_informacion_cierra", False),
+            ("particion_autonoma_componentes", [[0, 1, 2]]),
+            ("particion_autonoma_conjuntos", [[0]]),
+            ("particion_autonoma_complementos", [[1, 2, 3]]),
+            ("particion_autonoma_cortes", [3]),
+            ("particion_autonoma_volumenes", [3]),
+            ("particion_autonoma_volumenes_complemento", [9]),
+            ("particion_autonoma_autonomias", [[0, 1]]),
+            ("particion_autonoma_autonomias_complemento", [[1, 2]]),
+            ("particion_autonoma_flujos_gauss", [-2]),
+            ("particion_autonoma_flujos_frontera", [-3]),
+            ("particion_autonoma_gauss_cierra", False),
+            ("particion_autonoma_dual_cierra", False),
+            ("particion_autonoma_cierra", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), self._completa().digest())
+        _sys.stderr.write(
+            "MEDICION | P-301h | cada campo del anillo 30 refuta | %d\n"
+            % len(mutaciones)
+        )
+
+    def test_p301i_el_verificador_recomputa_el_anillo_30(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("sensibilidad_enlace_energia_util", [6, 1]),
+            ("sensibilidad_enlace_arista_critica", [0, 2]),
+            ("sensibilidad_enlace_energia_critica", [9, 4]),
+            ("sensibilidad_enlace_n1_cierra", False),
+            ("centralidad_informacion_centralidades", [[1, 1]]),
+            ("centralidad_informacion_kirchhoff", [[2, 1]]),
+            ("centralidad_informacion_cierra", False),
+            ("particion_autonoma_conjuntos", [[0]]),
+            ("particion_autonoma_flujos_gauss", [-2]),
+            ("particion_autonoma_dual_cierra", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        for bandera, previa in (
+            ("sensibilidad_energetica_enlace", "autonomia_cheeger_modular"),
+            ("centralidad_informacion_red", "sensibilidad_energetica_enlace"),
+            ("particion_autonomia_dual", "centralidad_informacion_red"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][previa] = False
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-301i | verificador autonomo recomputa el 30 | refuta\n"
+        )
+
+    def test_p301j_sin_banderas_el_anillo_29_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.sensibilidad_energetica_enlace)
+        self.assertIsNone(descomposicion.centralidad_informacion_red)
+        self.assertIsNone(descomposicion.particion_autonomia_dual)
+        publicada = a_dict_red(red)["descomposiciones_mobius"][0]
+        for campo in (
+            "sensibilidad_enlace_aristas",
+            "sensibilidad_enlace_potencias",
+            "sensibilidad_enlace_resistencias",
+            "sensibilidad_enlace_energias",
+            "sensibilidad_enlace_es_puente",
+            "sensibilidad_enlace_suma_potencias",
+            "sensibilidad_enlace_energia_util",
+            "sensibilidad_enlace_arista_critica",
+            "sensibilidad_enlace_potencia_critica",
+            "sensibilidad_enlace_energia_critica",
+            "sensibilidad_enlace_potencias_suman",
+            "sensibilidad_enlace_n1_cierra",
+            "sensibilidad_enlace_cierra",
+            "centralidad_informacion_componentes",
+            "centralidad_informacion_resistencias_totales",
+            "centralidad_informacion_centralidades",
+            "centralidad_informacion_kirchhoff",
+            "centralidad_informacion_nodo_central",
+            "centralidad_informacion_maxima",
+            "centralidad_informacion_suma_resistencias",
+            "centralidad_informacion_kirchhoff_total",
+            "centralidad_informacion_kirchhoff_cierra",
+            "centralidad_informacion_identidad_cierra",
+            "centralidad_informacion_cierra",
+            "particion_autonoma_componentes",
+            "particion_autonoma_conjuntos",
+            "particion_autonoma_complementos",
+            "particion_autonoma_cortes",
+            "particion_autonoma_volumenes",
+            "particion_autonoma_volumenes_complemento",
+            "particion_autonoma_autonomias",
+            "particion_autonoma_autonomias_complemento",
+            "particion_autonoma_flujos_gauss",
+            "particion_autonoma_flujos_frontera",
+            "particion_autonoma_gauss_cierra",
+            "particion_autonoma_dual_cierra",
+            "particion_autonoma_cierra",
+        ):
+            self.assertNotIn(campo, publicada)
+        base29 = self._red(
+            4,
+            energia_dirichlet_tellegen=True,
+            capacidad_corte_energia=True,
+            autonomia_cheeger_modular=True,
+        )
+        self.assertEqual(
+            base29.digest(),
+            "89ba7fc6d342e90e76108bd7a6a0c5d330d6ccaf6339e1eb5388e9287c446d0d",
+        )
+        completa28 = self._red(4)
+        self.assertEqual(
+            completa28.digest(),
+            "5302b59db41ac13bf1a0a899e506c5a1e6a7d5e6ff7cf0b5c52141f034b6873d",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(), red.digest()
+        )
+        self.assertEqual(
+            self._completa().digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-301j | anillo 30 apagado conserva el 29 | intacto\n"
         )

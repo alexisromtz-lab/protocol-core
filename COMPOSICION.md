@@ -2058,6 +2058,62 @@ verificador autónomo recompone la energía, el flujo máximo y la autonomía de
 Cheeger, y refuta cada campo movido a mano, una bandera sin su dependencia o
 un booleano falso (P-291g, P-291h, P-291i).
 
+### Sensibilidad Rayleigh N-1, centralidad de informacion y particion de Gauss
+
+El anillo 30 mide qué arista paga la energía y cómo se reparte la información
+en la red. Las tres banderas siguen la cascada opt-in del anillo 29:
+`sensibilidad_energetica_enlace` (exige `autonomia_cheeger_modular`),
+`centralidad_informacion_red` (exige `sensibilidad_energetica_enlace`) y
+`particion_autonomia_dual` (exige `centralidad_informacion_red`).
+
+**30a — la sensibilidad Rayleigh N-1.** Sobre el mismo flujo constante `f = 1`
+del anillo 29, cada arista `e` publica su potencia `P_e = g_e²` y su costo
+
+    ΔE_útil(e) = P_e / (1 − R_eff(e)),
+
+con `Σ_e P_e = E_útil`; un puente (`R_eff = 1`) publica `0` y la arista
+crítica maximiza `ΔE` con desempate lexicográfico. La identidad de
+Sherman–Morrison se certifica con **la misma** divergencia `b`, no
+recalculando el flujo tras borrar la arista:
+
+    E_{G\e}(b) = E_G(b) + P_e / (1 − R_eff(e)).
+
+En K4, `Σ P_e = 5` y la arista `(0, 3)` cuesta `9/2`; en K3 cuesta `16/3`; en
+un árbol toda arista es puente y el costo es `0` (P-301a, P-301b).
+
+**30b — la centralidad de información de Stephenson–Zelen.** Por componente
+conexa de `m ≥ 2` vértices, la resistencia total, el índice de Kirchhoff y la
+centralidad valen
+
+    R_tot(u) = Σ_{v∈C} R(u, v) = m L⁺_uu + Kf/m,
+    Kf = Σ_{u<v} R(u, v) = m Tr(L⁺),
+    I(u) = m / R_tot(u) = (L⁺_uu + Kf/m²)⁻¹,
+
+con `Σ_{u∈C} R_tot(u) = 2 Kf`; un vértice aislado publica `0`. En K4,
+`I = 8/3`; en K3, `9/4`; en C4, `8/5`; en P4, `1` en los interiores y `2/3`
+en los extremos (P-301c, P-301d).
+
+**30c — la partición de autonomía dual y Gauss.** Sobre el corte óptimo de
+Cheeger `(S*, C\S*)` con `vol(S*) ≤ vol(C\S*)`, el motor certifica que el
+flujo de Gauss que atraviesa la frontera coincide con la divergencia encerrada,
+
+    Φ_Gauss(S*) = Σ_{v∈S*} b_v,
+
+y la desigualdad dual `α(S*) ≤ α(C\S*)`, que es igualdad solo si los volúmenes
+coinciden, con la identidad de divergencia
+
+    α(C\S*) − α(S*) = |δ(S*)| (vol(C\S*) − vol(S*)) / (vol(S*) vol(C\S*)).
+
+En K4 ambas autonomías valen `1/3` con flujo `−4`; en K3, `α(S*) = 0` y
+`α(C\S*) = 1/2`, de modo que la desigualdad es estricta (P-301e, P-301f).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 30 y el cuerpo serializado
+y el digest de los anillos 5 a 29 son idénticos byte a byte (P-301j). El
+verificador autónomo recompone la sensibilidad, la centralidad y la partición,
+y refuta cada campo movido a mano, una bandera sin su dependencia o un booleano
+falso (P-301g, P-301h, P-301i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2484,3 +2540,13 @@ un booleano falso (P-291g, P-291h, P-291i).
 | cada campo del anillo 29 refuta su mutación | P-291h |
 | el verificador autónomo recomputa energía, flujo máximo y Cheeger | P-291i |
 | sin banderas el anillo 28 no cambia | P-291j |
+| la sensibilidad Rayleigh N-1 de K4 y K3 cuesta `9/2` y `16/3` | P-301a |
+| en árboles y en el vacío la sensibilidad vale `0` | P-301b |
+| la centralidad de información de K4, K3, C4 y P4 da `8/3`, `9/4`, `8/5` y `1` | P-301c |
+| en grafos partidos los pares publican `2` y los aislados `0` | P-301d |
+| el flujo de Gauss y la partición dual de K4 dan `−4` y `1/3` | P-301e |
+| en grafos partidos y vacíos la partición cierra sin corte | P-301f |
+| las banderas del anillo 30 exigen su lectura previa | P-301g |
+| cada campo del anillo 30 refuta su mutación | P-301h |
+| el verificador autónomo recomputa sensibilidad, centralidad y partición | P-301i |
+| sin banderas el anillo 29 no cambia | P-301j |

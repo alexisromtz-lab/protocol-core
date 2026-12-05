@@ -3906,6 +3906,9 @@ def _red_de_prueba(
     energia_dirichlet_tellegen: bool = False,
     capacidad_corte_energia: bool = False,
     autonomia_cheeger_modular: bool = False,
+    sensibilidad_energetica_enlace: bool = False,
+    centralidad_informacion_red: bool = False,
+    particion_autonomia_dual: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3981,6 +3984,9 @@ def _red_de_prueba(
             energia_dirichlet_tellegen,
             capacidad_corte_energia,
             autonomia_cheeger_modular,
+            sensibilidad_energetica_enlace,
+            centralidad_informacion_red,
+            particion_autonomia_dual,
         ),
     )
 
@@ -5770,6 +5776,171 @@ def _auto_test_anillo29(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo30(directorio: str) -> int:
+    """Ejercita Rayleigh N-1, la centralidad de informacion y Gauss (30).
+
+    Sobre K4 la potencia se reparte como `5 = 1/4 + 1 + 9/4 + 1/4 + 1 + 1/4`
+    y la arista critica `(0, 3)` cuesta `9/2`; la resistencia total vale `3/2`
+    y la centralidad de Stephenson-Zelen `8/3` con Kirchhoff `3`. Sobre K3 la
+    arista critica `(0, 2)` cuesta `16/3`, la centralidad vale `9/4` y la
+    particion de Cheeger separa un vertice con autonomias `0 <= 1/2`. El flujo
+    de Gauss coincide con el de frontera en ambos grafos.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+    )
+    banderas = dict(
+        base,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        **banderas,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("sensibilidad_energetica_enlace") is not True
+        or datos["flujo_tipado"].get("centralidad_informacion_red") is not True
+        or datos["flujo_tipado"].get("particion_autonomia_dual") is not True
+        or descomposicion.get("sensibilidad_enlace_suma_potencias") != [5, 1]
+        or descomposicion.get("sensibilidad_enlace_energia_util") != [5, 1]
+        or descomposicion.get("sensibilidad_enlace_arista_critica") != [0, 3]
+        or descomposicion.get("sensibilidad_enlace_potencia_critica") != [9, 4]
+        or descomposicion.get("sensibilidad_enlace_energia_critica") != [9, 2]
+        or descomposicion.get("sensibilidad_enlace_potencias_suman") is not True
+        or descomposicion.get("sensibilidad_enlace_n1_cierra") is not True
+        or descomposicion.get("sensibilidad_enlace_cierra") is not True
+        or descomposicion.get("centralidad_informacion_centralidades")
+        != [[8, 3], [8, 3], [8, 3], [8, 3]]
+        or descomposicion.get("centralidad_informacion_resistencias_totales")
+        != [[3, 2], [3, 2], [3, 2], [3, 2]]
+        or descomposicion.get("centralidad_informacion_kirchhoff") != [[3, 1]]
+        or descomposicion.get("centralidad_informacion_maxima") != [8, 3]
+        or descomposicion.get("centralidad_informacion_suma_resistencias")
+        != [6, 1]
+        or descomposicion.get("centralidad_informacion_kirchhoff_cierra")
+        is not True
+        or descomposicion.get("centralidad_informacion_identidad_cierra")
+        is not True
+        or descomposicion.get("centralidad_informacion_cierra") is not True
+        or descomposicion.get("particion_autonoma_conjuntos") != [[0, 1]]
+        or descomposicion.get("particion_autonoma_complementos") != [[2, 3]]
+        or descomposicion.get("particion_autonoma_cortes") != [4]
+        or descomposicion.get("particion_autonoma_autonomias") != [[1, 3]]
+        or descomposicion.get("particion_autonoma_autonomias_complemento")
+        != [[1, 3]]
+        or descomposicion.get("particion_autonoma_flujos_gauss") != [-4]
+        or descomposicion.get("particion_autonoma_flujos_frontera") != [-4]
+        or descomposicion.get("particion_autonoma_gauss_cierra") is not True
+        or descomposicion.get("particion_autonoma_dual_cierra") is not True
+        or descomposicion.get("particion_autonoma_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 30 no es exacto en K4")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 30 no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        **banderas,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("sensibilidad_enlace_energia_util") != [8, 3]
+        or triangulo_datos.get("sensibilidad_enlace_arista_critica") != [0, 2]
+        or triangulo_datos.get("sensibilidad_enlace_potencia_critica")
+        != [16, 9]
+        or triangulo_datos.get("sensibilidad_enlace_energia_critica")
+        != [16, 3]
+        or triangulo_datos.get("sensibilidad_enlace_n1_cierra") is not True
+        or triangulo_datos.get("centralidad_informacion_centralidades")
+        != [[9, 4], [9, 4], [9, 4]]
+        or triangulo_datos.get("centralidad_informacion_kirchhoff")
+        != [[2, 1]]
+        or triangulo_datos.get("centralidad_informacion_maxima") != [9, 4]
+        or triangulo_datos.get("particion_autonoma_conjuntos") != [[0]]
+        or triangulo_datos.get("particion_autonoma_complementos") != [[1, 2]]
+        or triangulo_datos.get("particion_autonoma_cortes") != [2]
+        or triangulo_datos.get("particion_autonoma_volumenes") != [2]
+        or triangulo_datos.get("particion_autonoma_volumenes_complemento")
+        != [4]
+        or triangulo_datos.get("particion_autonoma_autonomias") != [[0, 1]]
+        or triangulo_datos.get("particion_autonoma_autonomias_complemento")
+        != [[1, 2]]
+        or triangulo_datos.get("particion_autonoma_flujos_gauss") != [-2]
+        or triangulo_datos.get("particion_autonoma_flujos_frontera") != [-2]
+        or triangulo_datos.get("particion_autonoma_dual_cierra") is not True
+        or triangulo_datos.get("particion_autonoma_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 30 no es exacto en K3")
+        return 1
+    if desde_dict_red(a_dict_red(triangulo_red)).digest() != (
+        triangulo_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red triangular del anillo 30 no revalida")
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -5905,7 +6076,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # flujo maximo y autonomia de Cheeger) pasan por el verificador.
         if _auto_test_anillo29(segundo) != 0:
             return 1
-        print("AUTOTEST | 28 comprobaciones | conforme")
+        # 29 · los casos sinteticos del anillo 30 (Rayleigh N-1, centralidad
+        # de informacion y particion de Gauss) pasan por el verificador.
+        if _auto_test_anillo30(segundo) != 0:
+            return 1
+        print("AUTOTEST | 29 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)
