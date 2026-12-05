@@ -35,6 +35,10 @@
 # 2026-12-05, segundo acto: el anillo 23 anade el Gram orientado, el flujo de
 # Hodge y las cotas espectrales, la pagina del censo cambia de digest
 # (2e006d55… -> 332a5c69…). Se reancla en el commit que publica la pagina nueva.
+#
+# 2026-12-05, tercer acto: el anillo 24 anade Hodge-Helmholtz, el proyector de
+# Foster y el gauge unimodular; la pagina del censo cambia de digest
+# (332a5c69… -> 245053c8…). Se reancla en el commit que publica la pagina nueva.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=0bd58356c16458a8ce8051902e08b0133312ceec
+ancla=e2a6d5ace5472227e57ac6d1487c29ee8cc494f7
 ruta=examples/predicado-censo.json
