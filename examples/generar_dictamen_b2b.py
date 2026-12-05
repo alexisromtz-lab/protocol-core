@@ -65,6 +65,7 @@ from protocol.ausencia import pagina_desde_manifiesto  # noqa: E402
 from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
     LIMITE_CG,
+    LIMITE_FUERTE,
     LIMITE_MALLA,
     BrechaIntegralidad,
     CapacidadDeArista,
@@ -90,10 +91,13 @@ from protocol.composicion import (  # noqa: E402
     _certificado_minimalidad,
     _cliques_de_acoplamiento,
     _cota_dual_cg,
+    _cota_fuerte_cg,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
+    _descomposicion_mobius_de_corte,
     _mobius_de_defectos,
+    _radio_capacidad_balance,
     a_dict_red,
     componer_dag,
     componer_desde_externos,
@@ -2872,6 +2876,340 @@ def _auto_test_anillo17(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo18(directorio: str) -> int:
+    """Ejercita la pareja fuerte, el costo por celda y la Mobius publicada.
+
+    La pareja de filas `[[-4,-4],[-4,-4]]` con `b = [-1,1]`, caja `[0,1]^2`
+    y pesos `[2,1]` certifica la distancia 3 que ninguna cota escalar ve; con
+    cuatro filas `[1]` y `b = 0..3` la pareja no cierra y el 18a cede al
+    barrido. La malla `2 x1 + 3 x2 = 5` publica sus 25 celdas con costo
+    racional, entero y brecha exacta. La red con tres perturbaciones y el
+    acoplamiento en arbol publica la transformada de Mobius y su soporte.
+    El verificador autonomo recomputa las tres cosas y refuta su manipulacion.
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        ponderaciones=(),
+        perturbaciones=(),
+        acopladas=(),
+        capacidad_balance=(),
+        dualidad_fuerte: bool = False,
+        descomposicion_mobius: bool = False,
+    ) -> ReciboRed:
+        v = etapa("v", ("a", "u"))
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                (),
+                None,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                False,
+                tuple(acopladas),
+                False,
+                tuple(capacidad_balance),
+                dualidad_fuerte,
+                descomposicion_mobius,
+            ),
+        )
+
+    # 1 · la pareja fuerte domina a toda cota escalar y respeta su techo.
+    if _cota_fuerte_cg(
+        [[-4, -4], [-4, -4]], [-1, 1], [0, 0], [1, 1], [2, 1], 3, (0, 0)
+    ) != (3, (2, -1), 4, (0, 1), 1):
+        print("AUTOTEST | fallo | la pareja fuerte no certifica la distancia 3")
+        return 1
+    if LIMITE_FUERTE != 20000:
+        print("AUTOTEST | fallo | el techo de la pareja fuerte no es 20000")
+        return 1
+
+    # 2 · sin pareja que cierre el 18a cede al barrido sin publicar una cota
+    # floja; el certificado conserva el metodo del anillo 17.
+    if (
+        _cota_fuerte_cg(
+            [[1], [1], [1], [1]], [0, 1, 2, 3], [0], [3], [1, 1, 1, 1], 4, (1,)
+        )
+        is not None
+    ):
+        print("AUTOTEST | fallo | la pareja floja se publico como fuerte")
+        return 1
+    certificado_cede = _certificado_minimalidad(
+        [[1], [1], [1], [1]],
+        [0, 1, 2, 3],
+        [0],
+        [3],
+        [1, 1, 1, 1],
+        4,
+        (1,),
+        dualidad_fuerte=True,
+    )
+    if (
+        certificado_cede is None
+        or certificado_cede.metodo != "barrido_lexicografico"
+        or certificado_cede.igualdad_fuerte
+        or certificado_cede.multiplicadores_filas
+        or certificado_cede.pareja_fuerte
+    ):
+        print("AUTOTEST | fallo | el 18a no cede limpiamente al barrido")
+        return 1
+
+    # 3 · la malla conserva el cuerpo del anillo 17 y, con detalle, publica
+    # costo racional, entero y brecha en cada una de sus 25 celdas.
+    base_malla = _radio_capacidad_balance(
+        [[2, 3]], [5], [0, 0], [2, 2], 0, 1, 0, 1, 4, 4
+    )
+    if base_malla != (
+        3,
+        1,
+        1,
+        1,
+        True,
+        11,
+        8,
+        ((0, 4), (1, 2), (2, 0)),
+        "",
+    ):
+        print("AUTOTEST | fallo | la malla base no conserva el cuerpo 17")
+        return 1
+    detallada = _radio_capacidad_balance(
+        [[2, 3]], [5], [0, 0], [2, 2], 0, 1, 0, 1, 4, 4, detalle_celdas=True
+    )
+    if detallada is None or detallada[:9] != base_malla or len(detallada) != 10:
+        print("AUTOTEST | fallo | la malla detallada no conserva los radios 17")
+        return 1
+    celdas = {
+        (celda.capacidad, celda.balance): celda for celda in detallada[9]
+    }
+    if len(celdas) != 25:
+        print("AUTOTEST | fallo | la malla detallada no cubre 25 celdas")
+        return 1
+    if (
+        celdas[(2, 0)].estado,
+        celdas[(2, 0)].costo_racional,
+        celdas[(2, 0)].costo_entero,
+        celdas[(2, 0)].brecha_celda,
+        celdas[(2, 0)].obstruccion_local,
+    ) != ("racional", 0, 1, 1, (0,)):
+        print("AUTOTEST | fallo | la celda racional no separa costo de brecha")
+        return 1
+    if (
+        celdas[(0, 4)].estado,
+        celdas[(0, 4)].costo_racional,
+        celdas[(0, 4)].costo_entero,
+        celdas[(0, 4)].brecha_celda,
+    ) != ("racional", 0, 1, 1):
+        print("AUTOTEST | fallo | la celda de balance no separa costo de brecha")
+        return 1
+
+    # 4 · la red publica el detalle, lo revalida y el verificador emitido
+    # refuta un costo manipulado.
+    conjunta = PerturbacionCapacidadBalance(
+        "v", "a->v", 1, 1, 4, 4, detalle_celdas=True
+    )
+    red_malla = red_de(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        capacidad_balance=(conjunta,),
+    )
+    datos_malla = a_dict_red(red_malla)
+    if (
+        datos_malla["flujo_tipado"]["perturbaciones_capacidad_balance"][0].get(
+            "detalle_celdas"
+        )
+        is not True
+        or len(
+            datos_malla["estabilidades_capacidad_balance"][0][
+                "detalle_celdas"
+            ]
+        )
+        != 25
+    ):
+        print("AUTOTEST | fallo | la red no publica las 25 celdas")
+        return 1
+    if desde_dict_red(datos_malla).digest() != red_malla.digest():
+        print("AUTOTEST | fallo | la red con detalle por celda no revalida")
+        return 1
+    destino_malla = os.path.join(directorio, "autotest-anillo18-malla")
+    generar(datos_malla, destino_malla)
+    codigo, salida = _correr_verificador(destino_malla)
+    if codigo != 0:
+        print(
+            "AUTOTEST | fallo | el paquete de la malla detallada devolvio RC %d"
+            % codigo
+        )
+        print(salida)
+        return 1
+    ruta_malla = os.path.join(destino_malla, "recibo.json")
+    with open(ruta_malla, encoding="utf-8") as flujo:
+        manipulado_malla = json.load(flujo)
+    manipulado_malla["estabilidades_capacidad_balance"][0]["detalle_celdas"][0][
+        "costo_entero"
+    ] = 7
+    with open(ruta_malla, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_malla, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_malla)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el costo por celda manipulado no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+
+    # 5 · la red con tres perturbaciones publica la Mobius del corte, su
+    # soporte en el arbol y el verificador refuta un dividendo manipulado.
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    red_mobius = red_de(
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        perturbaciones=(p1, p2, p3),
+        acopladas=(
+            PerturbacionBidireccional(p1, p2),
+            PerturbacionBidireccional(p2, p3),
+        ),
+        descomposicion_mobius=True,
+    )
+    if len(red_mobius.descomposiciones_mobius) != 1:
+        print("AUTOTEST | fallo | la red no publica la Mobius del corte")
+        return 1
+    descomposicion = red_mobius.descomposiciones_mobius[0]
+    if (
+        dict(descomposicion.defectos_subconjuntos)[6],
+        dict(descomposicion.dividendos_mobius)[7],
+        descomposicion.clase_topologica,
+        descomposicion.soporte_en_cliques,
+    ) != (1, -1, "arbol", (1, 2, 3, 4, 6)):
+        print("AUTOTEST | fallo | la Mobius del arbol no mide el par y el triple")
+        return 1
+    datos_mobius = a_dict_red(red_mobius)
+    if desde_dict_red(datos_mobius).digest() != red_mobius.digest():
+        print("AUTOTEST | fallo | la red con Mobius no revalida")
+        return 1
+    destino_mobius = os.path.join(directorio, "autotest-anillo18-mobius")
+    generar(datos_mobius, destino_mobius)
+    codigo, salida = _correr_verificador(destino_mobius)
+    if codigo != 0:
+        print(
+            "AUTOTEST | fallo | el paquete de la Mobius devolvio RC %d" % codigo
+        )
+        print(salida)
+        return 1
+    ruta_mobius = os.path.join(destino_mobius, "recibo.json")
+    with open(ruta_mobius, encoding="utf-8") as flujo:
+        manipulado_mobius = json.load(flujo)
+    manipulado_mobius["descomposiciones_mobius"][0]["dividendos_mobius"][0][
+        "valor"
+    ] = [1, 1]
+    with open(ruta_mobius, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado_mobius, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino_mobius)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el dividendo manipulado no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+
+    # 6 · la bandera de dualidad fuerte viaja y la red revalida; sin pareja
+    # que cierre, el certificado conserva un metodo del anillo 17.
+    red_fuerte = red_de(
+        24,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        ponderaciones=(PonderacionDeVertice("v", 3),),
+        dualidad_fuerte=True,
+    )
+    datos_fuerte = a_dict_red(red_fuerte)
+    if datos_fuerte["flujo_tipado"].get("dualidad_fuerte") is not True:
+        print("AUTOTEST | fallo | el interruptor de dualidad fuerte no viajo")
+        return 1
+    if desde_dict_red(datos_fuerte).digest() != red_fuerte.digest():
+        print("AUTOTEST | fallo | la red de dualidad fuerte no revalida")
+        return 1
+    certificado_fuerte = datos_fuerte["reparaciones_enteras"][0]["certificado"]
+    if certificado_fuerte["metodo"] not in (
+        "dualidad_fuerte_cg",
+        "dual_cg",
+        "dual_entero",
+        "barrido_lexicografico",
+    ):
+        print("AUTOTEST | fallo | el certificado fuerte no declara un metodo")
+        return 1
+    if certificado_fuerte["metodo"] == "dualidad_fuerte_cg" and (
+        certificado_fuerte.get("igualdad_fuerte") is not True
+        or len(certificado_fuerte.get("pareja_fuerte", [])) != 2
+    ):
+        print("AUTOTEST | fallo | el certificado fuerte no declara su pareja")
+        return 1
+    destino_fuerte = os.path.join(directorio, "autotest-anillo18-fuerte")
+    generar(datos_fuerte, destino_fuerte)
+    codigo, salida = _correr_verificador(destino_fuerte)
+    if codigo != (0 if red_fuerte.conservado else 1) or "red |" not in salida:
+        print(
+            "AUTOTEST | fallo | el paquete de dualidad fuerte devolvio RC %d"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -2957,7 +3295,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # conjunta y descomposicion de Mobius) pasan por el verificador.
         if _auto_test_anillo17(segundo) != 0:
             return 1
-        print("AUTOTEST | 16 comprobaciones | conforme")
+        # 17 · los casos sinteticos del anillo 18 (pareja fuerte, costo por
+        # celda y Mobius publicada) pasan por el verificador.
+        if _auto_test_anillo18(segundo) != 0:
+            return 1
+        print("AUTOTEST | 17 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

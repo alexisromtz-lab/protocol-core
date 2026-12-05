@@ -1,6 +1,6 @@
-# Inventario B2B desde CSV: Proveedores -> Bodega -> Canal
+# Inventario B2B desde inventario-b2b.csv
 
-**Cliente:** cliente-de-ejemplo  
+**Cliente:** cliente no declarado  
 **Nodo final:** `canal`  
 **Etapas:** 2 · **fuentes raiz:** 3 · **masa:** 3 (ingenua 3)  
 **Veredicto:** `intacta` — **CONSERVA**  

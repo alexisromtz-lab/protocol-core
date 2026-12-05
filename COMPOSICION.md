@@ -1309,6 +1309,84 @@ Sin anillo 17 el cuerpo del anillo 16 conserva su digest byte a byte
 (P-171j). Toda bandera, certificado, malla o interferencia movida a mano
 levanta `ContratoViolado` (P-171i).
 
+### Pareja fuerte, costo por celda y Möbius cableada
+
+El anillo 18 lleva las tres piezas del 17 a su forma publicada. El 18a
+certifica con una **pareja** de filas en vez de una sola, el 18b publica el
+costo exacto de cada celda de la malla y el 18c cablea la transformada de
+Möbius al análisis, a la serialización y al verificador autónomo.
+
+**18a — dualidad fuerte de dos filas.** La cota escalar del 17a contrae la
+relajación a un multiplicador `λ` sobre una fila. El 18a explora parejas
+`(p, q)` y mide el mínimo exacto de
+`w_p |(M_p x − b_p)| + w_q |(M_q x − b_q)|` sobre la **proyección exacta**
+`{(M_p x, M_q x) : l ≤ x ≤ u}`, que `_proyeccion_pareja` enumera con una DP
+de pares y el techo `LIMITE_FUERTE = 20000` en el producto de rangos. Si el
+mínimo de una pareja iguala la distancia publicada, `_cota_fuerte_cg` devuelve
+`(cota, multiplicadores_filas, divisor_cg, pareja, exploradas)` y el
+certificado `metodo = "dualidad_fuerte_cg"` publica
+`igualdad_fuerte = True`, `multiplicadores_filas`, `divisor_cg`,
+`cota_fuerte_cg` y `pareja_fuerte`. Para `M = [[-4,-4],[-4,-4]]`,
+`b = [-1,1]`, caja `[0,1]²` y pesos `[2,1]`, la distancia ponderada es `3`
+en `(0,0)`; la pareja `(0,1)` con multiplicadores `(2,-1)` certifica `3`,
+mientras que la mejor cota escalar solo ve `2` y el 17a devuelve `None`
+(P-181a). Si ninguna pareja cierra la distancia, el 18a **no publica una
+cota floja**: cede al 17a, al 16a o al barrido del 15 (P-181b). El
+certificado fuerte se serializa sin duplicar `multiplicadores` ni
+`cota_dual`, viaja solo con su bandera y se revalida en el verificador con
+la misma enumeración (P-181c). La búsqueda es `O(m² · rango_p · rango_q)` y
+cada pareja se descarta en `O(m · k)` cuando el rango excede el techo.
+
+**18b — el costo exacto de cada celda.** La malla del 17b clasifica cada
+celda como entera, racional o vacía, pero no dice **cuánto cuesta** volver a
+la igualdad. El 18b añade `PerturbacionCapacidadBalance(..., detalle_celdas:
+bool = False)` y, cuando está activo, publica por celda `estado`,
+`costo_racional` (mínimo L1 racional exacto vía `_costo_racional_l1`),
+`costo_entero` (mínimo L1 entero de `_reparacion_entera`), `brecha_celda =
+costo_entero − costo_racional ≥ 0`, el testigo `testigo_x`, el `residuo` y
+la `obstruccion_local` —las filas con residuo no nulo—. `estado` es `entera`
+si `costo_entero = 0`, `racional` si solo el racional se anula, y `vacia` si
+ninguno; una caja imposible no inventa costos y publica `None`. Para
+`2 x₁ + 3 x₂ = 5`, caja `[0,2]²` y malla `4 × 4`, la celda `(capacidad 2,
+balance 0)` es racional con costos `0` y `1` y brecha `1`, la celda `(2,2)`
+es vacía con costos `1` y `1`, y la celda `(4,0)` es inalcanzable con costos
+`None` (P-181d). Los costos no decrecen al crecer la capacidad (la caja se
+encoge) y `costo_racional ≤ costo_entero` siempre (P-181f). Sin
+`detalle_celdas` la función devuelve los mismos nueve elementos y el cuerpo
+serializado del 17 byte a byte (P-181e). La bandera viaja en el flujo y en
+la estabilidad; un costo movido a mano levanta `ContratoViolado` (P-181g).
+La clave de unicidad de la malla ignora el detalle a propósito: dos
+perturbaciones idénticas con distinta bandera no se pueden declarar dos
+veces (P-181h).
+
+**18c — Möbius publicada, no solo calculada.** El 17c dejó la transformada
+como función pura. El 18c la cablea: cuando
+`FlujoTipado.descomposicion_mobius = True`, `_analisis_cortes` toma los
+módulos declarados sobre los vértices del corte en orden canónico
+`(vertice, direccion)`, exige `k ∈ {3,4}` y publica `DescomposicionMobius`
+con `defectos_subconjuntos` (`μ(S)`, el aumento de la distancia entera exacta
+al desplazar `S`), `dividendos_mobius` (`Δ(S)`), `clase_topologica` y
+`soporte_en_cliques` del grafo de acoplamiento declarado, más los
+`acoplamientos` normalizados. La verificación no confía en la lista: recalcula
+la distancia de cada subconjunto con `_reparacion_entera`, la transformada
+con `_mobius_de_defectos`, la clase con `_criterio_de_acoplamiento` y el
+soporte con los cliques maximales. Para tres perturbaciones
+`("V",1),("V",2),("V",3)` y el árbol `(0,1),(1,2)`, `μ({2,3}) = 1`,
+`Δ({2,3}) = 1`, `Δ({1,2,3}) = −1`, la clase es `arbol` y el soporte
+`(1,2,3,4,6)`; la inversa `μ(S) = Σ_{T⊆S} Δ(T)` reconstruye cada máscara
+(P-181i). Si `k ∉ {3,4}`, la caja es infinita o un subconjunto no tiene
+reparación exacta, no se publica una transformada parcial: el resultado es
+`None`. Sin la bandera no aparece `descomposiciones_mobius` ni la clave en el
+flujo; un dividendo o una clase movidos a mano levantan `ContratoViolado`
+(P-181j). El verificador autónomo recompone las tres piezas sin importar
+`protocol`.
+
+**La forma vieja no se rompe.** `dualidad_fuerte`, `detalle_celdas` y
+`descomposicion_mobius` son opt-in. Sin ellos, el cuerpo serializado y el
+digest de los anillos 5 a 17 son idénticos byte a byte (P-181b, P-181e,
+P-181j). Toda bandera, certificado, celda o dividendo movido a mano levanta
+`ContratoViolado` (P-181c, P-181g, P-181j).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1615,3 +1693,13 @@ levanta `ContratoViolado` (P-171i).
 | el árbol no genera triples y el triángulo mide `3` | P-171h |
 | la red publica el certificado CG y la caja segura de la malla | P-171i |
 | sin anillo 17 el cuerpo del anillo 16 conserva su digest; la malla manipulada levanta | P-171j |
+| la pareja fuerte certifica la distancia `3` que ninguna cota escalar ve | P-181a |
+| sin pareja que cierre, el 18a cede al barrido sin publicar una cota floja | P-181b |
+| la dualidad fuerte viaja, revalida y la bandera no booleana se rechaza | P-181c |
+| la malla publica costo racional, entero y brecha exacta por celda | P-181d |
+| sin `detalle_celdas` la malla conserva el cuerpo de 9 elementos del 17 | P-181e |
+| los costos son monótonos y la brecha nunca es negativa | P-181f |
+| el detalle viaja, se recomputa y un costo movido levanta | P-181g |
+| la clave de unicidad de la malla distingue el detalle y rechaza `detalle_celdas=1` | P-181h |
+| la Möbius del corte distingue el par del triple y la inversa reconstruye | P-181i |
+| sin bandera no se publica Möbius; `k ∉ {3,4}` y el dividendo movido se rechazan | P-181j |

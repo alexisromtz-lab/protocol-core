@@ -68,6 +68,7 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_RED,
     LIMITE_CG,
     LIMITE_DUALES,
+    LIMITE_FUERTE,
     LIMITE_MALLA,
     LIMITE_RACIONAL,
     LIMITE_RADIO,
@@ -77,6 +78,8 @@ from protocol.composicion import (  # noqa: E402
     CaudalDeRama,
     CertificadoMinimalidad,
     ConversionUnidad,
+    DescomposicionMobius,
+    DetalleCelda,
     EmpaqueDeArista,
     EstadoDeFrontera,
     EstabilidadBidireccional,
@@ -101,11 +104,14 @@ from protocol.composicion import (  # noqa: E402
     _certificado_compartido,
     _certificado_minimalidad,
     _cliques_de_acoplamiento,
+    _costo_racional_l1,
     _cota_dual_cg,
     _cota_dual_entera,
+    _cota_fuerte_cg,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
+    _descomposicion_mobius_de_corte,
     _dimension_racional,
     _distancia_a_reticulo,
     _factible_racional,
@@ -7916,4 +7922,627 @@ class TestRedAnillo17(_unittest.TestCase):
                 invalida()
         _sys.stderr.write(
             "MEDICION | P-171j | anillo 16 intacto sin anillo 17 | conserva\n"
+        )
+
+
+class TestRedAnillo18(_unittest.TestCase):
+    """Falsadores del anillo 18: pareja fuerte, costo por celda y Mobius."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
+        dual_cg: bool = False,
+        capacidad_balance=(),
+        dualidad_fuerte: bool = False,
+        descomposicion_mobius: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
+                dual_cg,
+                tuple(capacidad_balance),
+                dualidad_fuerte,
+                descomposicion_mobius,
+            ),
+        )
+
+    def test_p181a_la_pareja_fuerte_domina_a_toda_cota_escalar(self) -> None:
+        # M = [[-4,-4],[-4,-4]], b = [-1,1], caja [0,1]^2, w = [2,1]. La
+        # distancia ponderada es 3 en (0,0); la mejor cota escalar solo ve 2.
+        matriz = [[-4, -4], [-4, -4]]
+        terminos = [-1, 1]
+        lows = [0, 0]
+        highs = [1, 1]
+        pesos = [2, 1]
+        self.assertEqual(
+            _cota_fuerte_cg(
+                matriz, terminos, lows, highs, pesos, 3, (0, 0)
+            ),
+            (3, (2, -1), 4, (0, 1), 1),
+        )
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            3,
+        )
+        self.assertEqual(
+            _cota_dual_entera(matriz, terminos, lows, highs, pesos)[0], 2
+        )
+        self.assertIsNone(
+            _cota_dual_cg(matriz, terminos, lows, highs, pesos, 3)
+        )
+        certificado = _certificado_minimalidad(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            pesos,
+            3,
+            (0, 0),
+            dualidad_fuerte=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "dualidad_fuerte_cg")
+        self.assertTrue(certificado.igualdad_fuerte)
+        self.assertEqual(
+            (
+                certificado.multiplicadores_filas,
+                certificado.divisor_cg,
+                certificado.cota_fuerte_cg,
+                certificado.pareja_fuerte,
+            ),
+            ((2, -1), 4, 3, (0, 1)),
+        )
+        self.assertEqual(LIMITE_FUERTE, 20000)
+        _sys.stderr.write(
+            "MEDICION | P-181a | pareja 3 y escalar 2 | domina\n"
+        )
+
+    def test_p181b_sin_pareja_que_cierre_el_certificado_cede(self) -> None:
+        # Cuatro filas [1] con b = 0..3: la distancia es 4 y ninguna pareja
+        # supera 3, asi que el 18a no publica una cota floja: cede al barrido.
+        matriz = [[1], [1], [1], [1]]
+        terminos = [0, 1, 2, 3]
+        lows = [0]
+        highs = [3]
+        pesos = [1, 1, 1, 1]
+        self.assertEqual(
+            _reparacion_entera(
+                matriz, terminos, lows, highs, pesos=pesos
+            )[0],
+            4,
+        )
+        self.assertIsNone(
+            _cota_fuerte_cg(matriz, terminos, lows, highs, pesos, 4, (1,))
+        )
+        certificado = _certificado_minimalidad(
+            matriz,
+            terminos,
+            lows,
+            highs,
+            pesos,
+            4,
+            (1,),
+            dualidad_fuerte=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "barrido_lexicografico")
+        self.assertFalse(certificado.igualdad_fuerte)
+        self.assertEqual(certificado.multiplicadores_filas, ())
+        self.assertEqual(certificado.pareja_fuerte, ())
+        reparacion = ReparacionEntera(
+            vertices=("V",),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=("A->V",),
+            distancia_l1_minima=4,
+            testigo_x=(1,),
+            residuo_filas=(1, 0, -1, -2),
+            ponderaciones=(("V", 1),),
+            certificado=certificado,
+        )
+        cuerpo = _reparacion_entera_dict(reparacion)["certificado"]
+        self.assertEqual(cuerpo["metodo"], "barrido_lexicografico")
+        for clave in (
+            "multiplicadores_filas",
+            "divisor_cg",
+            "cota_fuerte_cg",
+            "pareja_fuerte",
+            "igualdad_fuerte",
+        ):
+            self.assertNotIn(clave, cuerpo)
+        _sys.stderr.write(
+            "MEDICION | P-181b | pareja maxima 3 y distancia 4 | cede\n"
+        )
+
+    def test_p181c_la_dualidad_fuerte_viaja_y_se_recomputa(self) -> None:
+        certificado = CertificadoMinimalidad(
+            metodo="dualidad_fuerte_cg",
+            filas=2,
+            columnas=2,
+            distancia=3,
+            modulo=4,
+            puntos_explorados=1,
+            limite_puntos=LIMITE_FUERTE,
+            multiplicadores=(2, -1),
+            cota_dual=3,
+            igualdad_fuerte=True,
+            multiplicadores_filas=(2, -1),
+            divisor_cg=4,
+            cota_fuerte_cg=3,
+            pareja_fuerte=(0, 1),
+        )
+        reparacion = ReparacionEntera(
+            vertices=("V",),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=("A->V", "U->V"),
+            distancia_l1_minima=3,
+            testigo_x=(0, 0),
+            residuo_filas=(1, -1),
+            ponderaciones=(("V", 2), ("V", 1)),
+            certificado=certificado,
+        )
+        self.assertEqual(
+            _reparacion_entera_dict(reparacion)["certificado"],
+            {
+                "metodo": "dualidad_fuerte_cg",
+                "filas": 2,
+                "columnas": 2,
+                "distancia": 3,
+                "limite_puntos": LIMITE_FUERTE,
+                "multiplicadores_filas": [2, -1],
+                "divisor_cg": 4,
+                "cota_fuerte_cg": 3,
+                "pareja_fuerte": [0, 1],
+                "igualdad_fuerte": True,
+            },
+        )
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+            dualidad_fuerte=True,
+        )
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["dualidad_fuerte"], True)
+        certificado_red = datos["reparaciones_enteras"][0]["certificado"]
+        self.assertIn(
+            certificado_red["metodo"],
+            ("dualidad_fuerte_cg", "barrido_lexicografico", "dual_entero"),
+        )
+        if certificado_red["metodo"] != "dualidad_fuerte_cg":
+            self.assertNotIn("pareja_fuerte", certificado_red)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["flujo_tipado"]["dualidad_fuerte"] = 1
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-181c | dualidad fuerte viaja y recomputa | fiel\n"
+        )
+
+    def test_p181d_la_malla_publica_costo_exacto_por_celda(self) -> None:
+        malla = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+        )
+        self.assertIsNotNone(malla)
+        assert malla is not None
+        self.assertEqual(
+            malla[:9],
+            (3, 1, 1, 1, True, 11, 8, ((0, 4), (1, 2), (2, 0)), ""),
+        )
+        self.assertEqual(len(malla), 10)
+        celdas = {(celda.capacidad, celda.balance): celda for celda in malla[9]}
+        self.assertEqual(len(celdas), 25)
+        self.assertEqual(
+            (
+                celdas[(0, 0)].estado,
+                celdas[(0, 0)].costo_racional,
+                celdas[(0, 0)].costo_entero,
+                celdas[(0, 0)].brecha_celda,
+            ),
+            ("entera", 0, 0, 0),
+        )
+        self.assertEqual(
+            (
+                celdas[(2, 0)].estado,
+                celdas[(2, 0)].costo_racional,
+                celdas[(2, 0)].costo_entero,
+                celdas[(2, 0)].brecha_celda,
+                celdas[(2, 0)].obstruccion_local,
+            ),
+            ("racional", 0, 1, 1, (0,)),
+        )
+        self.assertEqual(
+            (
+                celdas[(2, 2)].estado,
+                celdas[(2, 2)].costo_racional,
+                celdas[(2, 2)].costo_entero,
+                celdas[(2, 2)].brecha_celda,
+            ),
+            ("vacia", 1, 1, 0),
+        )
+        self.assertEqual(
+            (
+                celdas[(0, 4)].estado,
+                celdas[(0, 4)].costo_racional,
+                celdas[(0, 4)].costo_entero,
+                celdas[(0, 4)].brecha_celda,
+            ),
+            ("racional", 0, 1, 1),
+        )
+        self.assertEqual(
+            (
+                celdas[(4, 0)].estado,
+                celdas[(4, 0)].costo_racional,
+                celdas[(4, 0)].costo_entero,
+                celdas[(4, 0)].brecha_celda,
+            ),
+            ("vacia", None, None, None),
+        )
+        self.assertIsInstance(malla[9][0], DetalleCelda)
+        _sys.stderr.write(
+            "MEDICION | P-181d | 25 celdas con costo y brecha | exacto\n"
+        )
+
+    def test_p181e_sin_detalle_la_malla_conserva_el_cuerpo_17(self) -> None:
+        base = _radio_capacidad_balance(
+            [[2, 3]], [5], [0, 0], [2, 2], 0, 1, 0, 1, 4, 4
+        )
+        explicito = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            detalle_celdas=False,
+        )
+        self.assertEqual(base, explicito)
+        self.assertEqual(len(base), 9)
+        self.assertIsNone(
+            _radio_capacidad_balance(
+                [[2, 3]], [5], [0, 0], [2, None], 0, 1, 0, 1, 4, 4
+            )
+        )
+        conjunta = PerturbacionCapacidadBalance("V", "A->V", 1, 1, 4, 4)
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunta,),
+        )
+        self.assertEqual(red.estabilidades_capacidad_balance[0].detalle_celdas, ())
+        datos = a_dict_red(red)
+        self.assertNotIn(
+            "detalle_celdas",
+            datos["flujo_tipado"]["perturbaciones_capacidad_balance"][0],
+        )
+        self.assertNotIn(
+            "detalle_celdas", datos["estabilidades_capacidad_balance"][0]
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-181e | sin detalle la malla mide 9 | conserva\n"
+        )
+
+    def test_p181f_los_costos_son_monotonos_y_la_brecha_no_es_negativa(self) -> None:
+        malla = _radio_capacidad_balance(
+            [[2, 3]],
+            [5],
+            [0, 0],
+            [2, 2],
+            0,
+            1,
+            0,
+            1,
+            4,
+            4,
+            detalle_celdas=True,
+        )
+        self.assertIsNotNone(malla)
+        assert malla is not None
+        celdas = {(celda.capacidad, celda.balance): celda for celda in malla[9]}
+
+        def no_decreciente(valores) -> bool:
+            previo = None
+            for valor in valores:
+                if valor is None:
+                    previo = None
+                    continue
+                if previo is not None:
+                    if valor < previo:
+                        return False
+                previo = valor
+            return True
+
+        for balance in range(5):
+            enteros = [
+                celdas[(capacidad, balance)].costo_entero
+                for capacidad in range(5)
+            ]
+            racionales = [
+                celdas[(capacidad, balance)].costo_racional
+                for capacidad in range(5)
+            ]
+            self.assertTrue(no_decreciente(enteros), (balance, enteros))
+            self.assertTrue(no_decreciente(racionales), (balance, racionales))
+        for celda in celdas.values():
+            if celda.costo_entero is None:
+                self.assertIsNone(celda.costo_racional)
+                continue
+            assert celda.costo_racional is not None
+            assert celda.brecha_celda is not None
+            self.assertLessEqual(celda.costo_racional, celda.costo_entero)
+            self.assertEqual(
+                celda.brecha_celda,
+                _Fraction(celda.costo_entero) - celda.costo_racional,
+            )
+            self.assertGreaterEqual(celda.brecha_celda, 0)
+        _sys.stderr.write(
+            "MEDICION | P-181f | costos monotonos y brecha >= 0 | orden\n"
+        )
+
+    def test_p181g_el_detalle_viaja_y_el_testigo_no_se_inventa(self) -> None:
+        conjunta = PerturbacionCapacidadBalance(
+            "V", "A->V", 1, 1, 4, 4, detalle_celdas=True
+        )
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            capacidad_balance=(conjunta,),
+        )
+        estabilidad = red.estabilidades_capacidad_balance[0]
+        self.assertEqual(len(estabilidad.detalle_celdas), 25)
+        datos = a_dict_red(red)
+        self.assertIs(
+            datos["flujo_tipado"]["perturbaciones_capacidad_balance"][0][
+                "detalle_celdas"
+            ],
+            True,
+        )
+        celdas = datos["estabilidades_capacidad_balance"][0]["detalle_celdas"]
+        self.assertEqual(len(celdas), 25)
+        self.assertEqual(
+            set(celdas[0]),
+            {
+                "capacidad",
+                "balance",
+                "estado",
+                "costo_racional",
+                "costo_entero",
+                "brecha_celda",
+                "testigo_x",
+                "residuo",
+                "obstruccion_local",
+            },
+        )
+        self.assertEqual(celdas[0]["estado"], "entera")
+        self.assertEqual(celdas[0]["brecha_celda"], [0, 1])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["estabilidades_capacidad_balance"][0]["detalle_celdas"][0][
+            "costo_entero"
+        ] = 7
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-181g | detalle viaja y su costo se recomputa | fiel\n"
+        )
+
+    def test_p181h_la_clave_de_unicidad_ignora_el_detalle(self) -> None:
+        pagina = _pagina("a.tsv", "b.tsv")
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                (partida,),
+                (),
+                (),
+                (),
+                (),
+                None,
+                (),
+                (),
+                False,
+                (),
+                False,
+                (
+                    PerturbacionCapacidadBalance("V", "A->V", 1, 1, 4, 4),
+                    PerturbacionCapacidadBalance(
+                        "V", "A->V", 1, 1, 4, 4, detalle_celdas=True
+                    ),
+                ),
+            )
+        with self.assertRaises(ContratoViolado):
+            PerturbacionCapacidadBalance(
+                "V", "A->V", 1, 1, 4, 4, detalle_celdas=1  # type: ignore[arg-type]
+            )
+        self.assertEqual(pagina.filas, _pagina("a.tsv", "b.tsv").filas)
+        _sys.stderr.write(
+            "MEDICION | P-181h | misma malla y detalle distinto | rechaza\n"
+        )
+
+    def test_p181i_mobius_descompone_el_defecto_del_corte(self) -> None:
+        p1 = PerturbacionDeclarada("V", 1)
+        p2 = PerturbacionDeclarada("V", 2)
+        p3 = PerturbacionDeclarada("V", 3)
+        acopladas = (
+            PerturbacionBidireccional(p1, p2),
+            PerturbacionBidireccional(p2, p3),
+        )
+        red = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(p1, p2, p3),
+            perturbaciones_acopladas=acopladas,
+            descomposicion_mobius=True,
+        )
+        self.assertEqual(len(red.descomposiciones_mobius), 1)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsInstance(descomposicion, DescomposicionMobius)
+        self.assertEqual(
+            descomposicion.modulos, (("V", 1), ("V", 2), ("V", 3))
+        )
+        defectos = dict(descomposicion.defectos_subconjuntos)
+        dividendos = dict(descomposicion.dividendos_mobius)
+        self.assertEqual(
+            defectos, {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 1, 7: 0}
+        )
+        self.assertEqual(
+            dividendos, {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 1, 7: -1}
+        )
+        for mascara in range(1, 8):
+            reconstruido = sum(
+                valor
+                for subconjunto, valor in dividendos.items()
+                if subconjunto & mascara == subconjunto
+            )
+            self.assertEqual(reconstruido, defectos[mascara], mascara)
+        self.assertEqual(descomposicion.clase_topologica, "arbol")
+        self.assertEqual(
+            descomposicion.soporte_en_cliques, (1, 2, 3, 4, 6)
+        )
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["descomposicion_mobius"], True)
+        publicada = datos["descomposiciones_mobius"][0]
+        self.assertEqual(
+            publicada["modulos"],
+            [
+                {"vertice": "V", "direccion": 1},
+                {"vertice": "V", "direccion": 2},
+                {"vertice": "V", "direccion": 3},
+            ],
+        )
+        self.assertEqual(publicada["clase_topologica"], "arbol")
+        self.assertEqual(publicada["soporte_en_cliques"], [1, 2, 3, 4, 6])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-181i | Mobius 3 modulos e inversa | exacto\n"
+        )
+
+    def test_p181j_sin_bandera_no_hay_mobius_y_el_tamano_se_rechaza(self) -> None:
+        p1 = PerturbacionDeclarada("V", 1)
+        p2 = PerturbacionDeclarada("V", 2)
+        p3 = PerturbacionDeclarada("V", 3)
+        argumentos = dict(
+            cantidad=6,
+            empaques=(
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            capacidades=(
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(p1, p2, p3),
+            perturbaciones_acopladas=(
+                PerturbacionBidireccional(p1, p2),
+                PerturbacionBidireccional(p2, p3),
+            ),
+        )
+        sin = self._red_dos(**argumentos)
+        self.assertEqual(sin.descomposiciones_mobius, ())
+        datos = a_dict_red(sin)
+        self.assertNotIn("descomposicion_mobius", datos["flujo_tipado"])
+        self.assertNotIn("descomposiciones_mobius", datos)
+        assert _descomposicion_mobius_de_corte(
+            [[1, 0], [0, 1]],
+            [0, 0],
+            [0, 0],
+            [1, 1],
+            ("V",),
+            "SKU-1",
+            "pieza",
+            ("a", "b"),
+            (("V", 1), ("V", 2)),
+            (),
+        ) is None
+        con = self._red_dos(**argumentos, descomposicion_mobius=True)
+        datos_con = a_dict_red(con)
+        alterado = _json.loads(_json.dumps(datos_con))
+        alterado["descomposiciones_mobius"][0]["dividendos_mobius"][0][
+            "valor"
+        ] = [1, 1]
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        alterado = _json.loads(_json.dumps(datos_con))
+        alterado["flujo_tipado"]["descomposicion_mobius"] = "si"
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-181j | sin bandera calla y el tamano se rechaza | guarda\n"
         )
