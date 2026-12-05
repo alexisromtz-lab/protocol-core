@@ -91,19 +91,25 @@ from protocol.composicion import (  # noqa: E402
     Tramo,
     VeredictoDeComposicion,
     a_dict_dag,
+    _adjunta_entera,
     _alcanzables_cg,
+    _bosques_generadores_por_kirchhoff,
     _certificado_minimalidad,
     _cliques_de_acoplamiento,
     _cota_dual_cg,
     _cota_fuerte_cg,
     _cota_fuerte_rango2,
+    _cotas_espectrales_de_gram,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
     _descomposicion_mobius_de_corte,
     _energia_de_malla,
     _espectro_de_gram,
+    _gram_orientado,
+    _hodge_de_ciclos,
     _homologia_del_nervio,
+    _incidencia_orientada_de_ciclos,
     _smith_normal_form,
     _mobius_de_defectos,
     _radio_capacidad_balance,
@@ -3879,6 +3885,9 @@ def _red_de_prueba(
     espectro_gram: bool = False,
     congruencia_gram: bool = False,
     smith_gram: bool = False,
+    gram_orientado: bool = False,
+    hodge_ciclos: bool = False,
+    cotas_espectrales_gram: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3933,6 +3942,9 @@ def _red_de_prueba(
             espectro_gram,
             congruencia_gram,
             smith_gram,
+            gram_orientado,
+            hodge_ciclos,
+            cotas_espectrales_gram,
         ),
     )
 
@@ -4335,6 +4347,147 @@ def _auto_test_anillo22(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo23(directorio: str) -> int:
+    """Ejercita el Gram orientado, el flujo de Hodge y las cotas exactas.
+
+    Sobre K4 la incidencia orientada `B~_C` (3 x 6) da
+    `G~ = ((3,1,-1),(1,3,1),(-1,1,3))`, con `det(G~) = 16`, que es el numero
+    de bosques generadores, frente al Gram no orientado de determinante 20.
+    La adjunta entera `((8,-4,4),(-4,8,-4),(4,-4,8))` produce el flujo
+    armonico minimo `(-1/2, 0, 1/2, -1/2, 0, -1/2)`, de energia 1, y las
+    cotas `2/3 <= lambda <= 9`, con numero de condicion 27/2. El verificador
+    autonomo recomputa todo y refuta su manipulacion.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    acopladas = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=acopladas,
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("gram_orientado") is not True
+        or datos["flujo_tipado"].get("hodge_ciclos") is not True
+        or datos["flujo_tipado"].get("cotas_espectrales_gram") is not True
+        or descomposicion.get("matriz_gram_orientado")
+        != [[3, 1, -1], [1, 3, 1], [-1, 1, 3]]
+        or descomposicion.get("bosques_generadores") != 16
+        or descomposicion.get("determinante_no_orientado_gram") != 20
+        or descomposicion.get("diferencia_det_paridad") != 4
+        or descomposicion.get("invariantes_smith_orientado") != [1, 4, 4]
+        or descomposicion.get("rango_orientado_f2") != 3
+        or descomposicion.get("deficit_f2_orientado") != 0
+        or descomposicion.get("rango_gram_orientado_f2") != 1
+        or descomposicion.get("deficit_gram_orientado_f2") != 2
+        or descomposicion.get("valuacion_2_orientada") != 4
+        or descomposicion.get("holonomia_hodge") != [1, 1, 1]
+        or descomposicion.get("adjunta_gram_orientado")
+        != [[8, -4, 4], [-4, 8, -4], [4, -4, 8]]
+        or descomposicion.get("flujo_armonico_hodge")
+        != [[-1, 2], [0, 1], [1, 2], [-1, 2], [0, 1], [-1, 2]]
+        or descomposicion.get("energia_hodge") != [1, 1]
+        or descomposicion.get("lambda_min_cota_gram") != [2, 3]
+        or descomposicion.get("lambda_max_cota_gram") != 9
+        or descomposicion.get("kappa_cota_gram") != [27, 2]
+        or descomposicion.get("polinomio_caracteristico_orientado")
+        != [1, -9, 24, -16]
+    ):
+        print("AUTOTEST | fallo | el anillo 23 no es exacto en K4")
+        return 1
+    if _bosques_generadores_por_kirchhoff(
+        ((0, 1), (1, 2), (0, 2), (0, 3), (1, 3), (2, 3)), 4
+    ) != 16:
+        print("AUTOTEST | fallo | Kirchhoff no cuenta 16 bosques en K4")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red orientada no revalida")
+        return 1
+    try:
+        FlujoTipado(
+            partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+            descomposicion_mobius=True,
+            gram_ciclos=True,
+            hodge_ciclos=True,
+        )
+    except ContratoViolado:
+        pass
+    else:
+        print("AUTOTEST | fallo | Hodge acepto no tener Gram orientado")
+        return 1
+    sin_orientado = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=acopladas,
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        espectro_gram=True,
+        congruencia_gram=True,
+        smith_gram=True,
+    )
+    publicada = a_dict_red(sin_orientado)["descomposiciones_mobius"][0]
+    if (
+        "bosques_generadores" in publicada
+        or "energia_hodge" in publicada
+        or "kappa_cota_gram" in publicada
+        or publicada.get("determinante_gram") != 20
+        or publicada.get("polinomio_caracteristico_gram") != [1, -9, 24, -20]
+    ):
+        print("AUTOTEST | fallo | el anillo 23 cambio el anillo 22 apagado")
+        return 1
+    destino = os.path.join(directorio, "autotest-anillo23-orientado")
+    generar(datos, destino)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != (0 if red.conservado else 1):
+        print("AUTOTEST | fallo | el paquete orientado devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta = os.path.join(destino, "recibo.json")
+    with open(ruta, encoding="utf-8") as flujo:
+        manipulado = json.load(flujo)
+    manipulado["descomposiciones_mobius"][0]["bosques_generadores"] = 15
+    with open(ruta, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | los bosques manipulados no refutaron (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -4440,7 +4593,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # congruencia y Smith del Gram) pasan por el verificador.
         if _auto_test_anillo22(segundo) != 0:
             return 1
-        print("AUTOTEST | 21 comprobaciones | conforme")
+        # 22 · los casos sinteticos del anillo 23 (Gram orientado, Hodge y
+        # cotas exactas) pasan por el mismo verificador emitido.
+        if _auto_test_anillo23(segundo) != 0:
+            return 1
+        print("AUTOTEST | 22 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

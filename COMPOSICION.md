@@ -1665,6 +1665,61 @@ autónomo recompone el polinomio, la congruencia y los invariantes de Smith, y
 refuta cualquier bandera, polinomio, pivote, invariante o déficit movido a mano
 (P-221f, P-221h, P-221i).
 
+### Gram orientado, Hodge mínimo y cotas espectrales
+
+El anillo 23 corrige una carencia del 21c y del 22: el Gram `G = B_C B_C^T` con
+incidencia `{0,1}` no distingue una arista recorrida en un sentido de la misma
+arista recorrida en el otro, y por eso `det(G)` **no** es el número de bosques
+generadores (para K4 vale `20`, no `16`). La orientación canónica `(min, max)`
+de cada arista convierte `B_C` en una incidencia con signos
+`B̃_C ∈ {−1,0,+1}`; el Gram orientado `G̃ = B̃_C B̃_C^T` es entero, simétrico y
+definido positivo, y su determinante sí cuenta bosques. Tres banderas opt-in lo
+activan en cascada: `gram_orientado` (exige `gram_ciclos`), `hodge_ciclos`
+(exige `gram_orientado`) y `cotas_espectrales_gram` (exige `hodge_ciclos`).
+
+**23a — Gram orientado y bosques generadores.** Con `gram_orientado = True`,
+`DescomposicionMobius.gram_orientado` publica `matriz_incidencia` `B̃_C`,
+`matriz_gram` `G̃`, `bosques_generadores = τ(Γ) = det(G̃)`,
+`determinante_no_orientado` `det(G)`, la brecha
+`diferencia_det_paridad = det(G) − τ(Γ)`, los `invariantes_smith_orientado`, y
+las dos lecturas sobre `F₂`: `rango_orientado_f2`/`deficit_f2_orientado` de
+`B̃_C mod 2` y `rango_gram_orientado_f2`/`deficit_gram_orientado_f2` de
+`G̃ mod 2`, más `valuacion_2_orientada`. El determinante se contrasta por
+separado con el teorema de Kirchhoff (menor del laplaciano por componente
+conexa). Para K4, `B̃_C` es `((−1,1,0,−1,0,0),(−1,0,1,0,−1,0),(0,−1,1,0,0,−1))`,
+`G̃ = ((3,1,−1),(1,3,1),(−1,1,3))`, `τ = 16` frente a `det(G) = 20`, brecha `4`,
+Smith `(1,4,4)`, `B̃_C` con rango `F₂` `3` y déficit `0`, y `G̃ mod 2` —la
+matriz de unos— con rango `F₂` `1` y déficit `2` (P-231a, P-231b, P-231c).
+Las dos lecturas `F₂` se publican separadas porque miden objetos distintos: la
+incidencia conserva el rango, el Gram lo pierde; confundirlas sería publicar
+como defecto de los ciclos lo que es torsión par del retículo.
+
+**23b — flujo armónico mínimo de Hodge.** Con `hodge_ciclos = True` se publica
+la adjunta entera `adj(G̃)` (con `G̃ · adj(G̃) = τ I`), la holonomía
+`w = (1,…,1)`, el flujo armónico
+`f_arm = (1/τ) B̃_C^T adj(G̃) w ∈ Q^{|E|}` y la energía
+`E_Hodge(w) = (1/τ) w^T adj(G̃) w ∈ Q_{≥0}`. El flujo se verifica contra la
+holonomía, `B̃_C f_arm = w`, y su norma cuadrada se compara exactamente con la
+energía. Para K4, `adj(G̃) = ((8,−4,4),(−4,8,−4),(4,−4,8))`,
+`f_arm = (−1/2, 0, 1/2, −1/2, 0, −1/2)` y `E_Hodge = 1` (P-231f).
+
+**23c — cotas espectrales racionales exactas.** Con
+`cotas_espectrales_gram = True` se publican `λ_min_cota = τ / tr(adj(G̃))`,
+`λ_max_cota = tr(G̃)` y `κ_cota = λ_max_cota / λ_min_cota`, junto al
+`polinomio_caracteristico_orientado`. La lectura se cierra con
+`0 < λ_min_cota ≤ λ_max_cota`, `χ_G̃(0) = (−1)^{b₁} τ ≠ 0`, Cayley–Hamilton y
+la traza como segundo coeficiente. Estas cotas son racionales exactas, no
+aproximaciones: no se calcula ninguna raíz. Para K4, `tr(adj(G̃)) = 24`,
+`λ_min_cota = 2/3`, `λ_max_cota = 9`, `κ_cota = 27/2` y el polinomio es
+`x³ − 9x² + 24x − 16` (P-231f, P-231h).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas los campos del 23 no se emiten y el cuerpo serializado y
+el digest de los anillos 5 a 22 son idénticos byte a byte (P-231j). El
+verificador autónomo recompone la orientación, la adjunta, el flujo, la energía
+y las cotas, y refuta cada campo movido a mano, una bandera sin su dependencia
+o un booleano falso (P-231e, P-231g, P-231h, P-231i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2021,3 +2076,13 @@ refuta cualquier bandera, polinomio, pivote, invariante o déficit movido a mano
 | cada campo del espectro refuta su mutación | P-221h |
 | el verificador autónomo recomputa el espectro | P-221i |
 | sin banderas el anillo 21 no cambia | P-221j |
+| el Gram orientado cuenta `16` bosques en K4, no `20` | P-231a |
+| Kirchhoff contrasta el determinante sin pasar por los ciclos | P-231b |
+| Smith orientado mide la torsión par: `(1,4,4)` frente a `(1,2,10)` | P-231c |
+| las banderas del anillo 23 publican solo su lectura en cascada | P-231d |
+| el Gram orientado refuta ciclos, matrices y adjuntas inválidas | P-231e |
+| el flujo de Hodge de K4 tiene energía `1` y viaja en la red | P-231f |
+| las banderas exigen su lectura previa y un booleano | P-231g |
+| cada campo del anillo 23 refuta su mutación | P-231h |
+| el verificador autónomo recomputa orientación, Hodge y cotas | P-231i |
+| sin banderas el anillo 22 no cambia | P-231j |

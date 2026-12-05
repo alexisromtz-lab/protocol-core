@@ -6100,6 +6100,325 @@ def _espectro_de_gram(
     }
 
 
+def _incidencia_orientada_de_ciclos(
+    ciclos: Sequence[Tuple[int, ...]],
+    aristas: Sequence[Tuple[int, int]],
+    betti_1: int,
+) -> Tuple[Tuple[int, ...], ...]:
+    """Incidencia ciclo-arista con signos `B~_C` (anillo 23a)."""
+
+    aristas_orden = tuple(sorted(set(aristas)))
+    posicion = {arista: indice for indice, arista in enumerate(aristas_orden)}
+    filas: List[Tuple[int, ...]] = []
+    for ciclo in ciclos:
+        if len(ciclo) < 3:
+            raise ValueError("el ciclo fundamental no tiene tres vertices")
+        fila = [0] * len(aristas_orden)
+        pares = tuple(zip(ciclo, tuple(ciclo[1:]) + (ciclo[0],)))
+        for izquierda, derecha in pares:
+            if izquierda == derecha:
+                raise ValueError("el ciclo fundamental repite un vertice")
+            arista = (
+                (izquierda, derecha)
+                if izquierda < derecha
+                else (derecha, izquierda)
+            )
+            if arista not in posicion:
+                raise ValueError("el ciclo fundamental usa una arista del nervio")
+            fila[posicion[arista]] += 1 if izquierda < derecha else -1
+        if any(valor not in (-1, 0, 1) for valor in fila):
+            raise ValueError("el ciclo fundamental repite una arista")
+        if not any(fila):
+            raise ValueError("el ciclo fundamental no tiene aristas")
+        filas.append(tuple(fila))
+    if len(filas) != betti_1:
+        raise ValueError("los ciclos orientados no son una base")
+    if filas:
+        rango, _pivotes = _bareiss(filas)
+        if rango != betti_1:
+            raise ValueError("la incidencia orientada no tiene rango completo")
+    return tuple(filas)
+
+
+def _bosques_generadores_por_kirchhoff(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> int:
+    """Numero de bosques generadores por el teorema de Kirchhoff."""
+
+    if k < 1:
+        raise ValueError("el nervio no tiene modulos")
+    adyacencia: List[List[int]] = [[] for _ in range(k)]
+    unicas = set()
+    for primero, segundo in aristas:
+        if primero == segundo:
+            raise ValueError("la arista del nervio es un lazo")
+        if not (0 <= primero < k) or not (0 <= segundo < k):
+            raise ValueError("la arista del nervio sale del grafo")
+        unicas.add(
+            (primero, segundo) if primero < segundo else (segundo, primero)
+        )
+    for primero, segundo in sorted(unicas):
+        adyacencia[primero].append(segundo)
+        adyacencia[segundo].append(primero)
+    vistos = set()
+    total = 1
+    for inicio in range(k):
+        if inicio in vistos:
+            continue
+        componente: List[int] = []
+        pila = [inicio]
+        vistos.add(inicio)
+        while pila:
+            nodo = pila.pop()
+            componente.append(nodo)
+            for vecino in adyacencia[nodo]:
+                if vecino not in vistos:
+                    vistos.add(vecino)
+                    pila.append(vecino)
+        if len(componente) <= 1:
+            continue
+        componente.sort()
+        indice = {nodo: posicion for posicion, nodo in enumerate(componente)}
+        tamano = len(componente)
+        laplaciano = [[0] * tamano for _ in range(tamano)]
+        for primero, segundo in sorted(unicas):
+            if primero not in indice or segundo not in indice:
+                continue
+            fila = indice[primero]
+            columna = indice[segundo]
+            laplaciano[fila][fila] += 1
+            laplaciano[columna][columna] += 1
+            laplaciano[fila][columna] -= 1
+            laplaciano[columna][fila] -= 1
+        menor = [fila[:-1] for fila in laplaciano[:-1]]
+        tau_componente = _determinante_entero(menor)
+        if tau_componente <= 0:
+            raise ValueError("el menor del laplaciano no cuenta arboles")
+        total *= tau_componente
+    return total
+
+
+def _gram_orientado(
+    incidencia: Sequence[Sequence[int]],
+    matriz_no_orientada: Sequence[Sequence[int]],
+    aristas: Sequence[Tuple[int, int]],
+    k: int,
+    betti_1: int,
+) -> Optional[Dict[str, object]]:
+    """Gram orientado `G~ = B~_C B~_C^T` y conteo de bosques (anillo 23a)."""
+
+    n = len(incidencia)
+    if n != betti_1:
+        raise ValueError("la incidencia orientada no tiene el rango del nervio")
+    if n == 0:
+        tau_vacio = _bosques_generadores_por_kirchhoff(aristas, k)
+        if tau_vacio != 1:
+            raise ValueError("un bosque no tiene un unico bosque generador")
+        determinante_no_orientado = _determinante_entero(matriz_no_orientada)
+        return {
+            "matriz_incidencia": [],
+            "matriz_gram": [],
+            "bosques_generadores": 1,
+            "determinante_no_orientado": determinante_no_orientado,
+            "diferencia_det_paridad": determinante_no_orientado - 1,
+            "invariantes_smith": [],
+            "rango_orientado_f2": 0,
+            "deficit_f2_orientado": 0,
+            "rango_gram_orientado_f2": 0,
+            "deficit_gram_orientado_f2": 0,
+            "valuacion_2_orientada": 0,
+        }
+    columnas = len(incidencia[0])
+    if any(len(fila) != columnas for fila in incidencia):
+        raise ValueError("la incidencia orientada no es rectangular")
+    gram = tuple(
+        tuple(
+            sum(
+                incidencia[i][columna] * incidencia[j][columna]
+                for columna in range(columnas)
+            )
+            for j in range(n)
+        )
+        for i in range(n)
+    )
+    for i in range(n):
+        if gram[i][i] <= 0:
+            raise ValueError("un ciclo orientado no tiene aristas")
+        for j in range(i + 1, n):
+            if gram[i][j] != gram[j][i]:
+                raise ValueError("el Gram orientado no es simetrico")
+    tau = _determinante_entero(gram)
+    if tau <= 0:
+        raise ValueError("el Gram orientado no es definido positivo")
+    rango, pivotes = _bareiss(gram)
+    if rango != n or len(pivotes) != n:
+        raise ValueError("el Gram orientado no tiene rango completo")
+    tau_kirchhoff = _bosques_generadores_por_kirchhoff(aristas, k)
+    if tau != tau_kirchhoff:
+        raise ValueError("el determinante del Gram orientado no cuenta bosques")
+    invariantes = _smith_normal_form(gram)
+    if len(invariantes) != n or any(valor <= 0 for valor in invariantes):
+        raise ValueError("los invariantes de Smith orientados no son completos")
+    for anterior, actual in zip(invariantes, invariantes[1:]):
+        if actual % anterior != 0:
+            raise ValueError("los invariantes de Smith orientados no encadenan")
+    producto = 1
+    for valor in invariantes:
+        producto *= valor
+    if producto != tau:
+        raise ValueError("los invariantes orientados no multiplican el det")
+    rango_orientado_f2 = _rango_modulo(incidencia, 2)
+    if rango_orientado_f2 != n:
+        raise ValueError("la incidencia orientada pierde rango sobre F_2")
+    rango_gram_f2 = _rango_modulo(gram, 2)
+    esperado_gram_f2 = sum(1 for valor in invariantes if valor % 2 == 1)
+    if rango_gram_f2 != esperado_gram_f2:
+        raise ValueError("el rango F_2 del Gram orientado no coincide con Smith")
+    valuacion = sum(_valuacion_2(valor) for valor in invariantes)
+    if valuacion != _valuacion_2(tau):
+        raise ValueError("la valuacion 2 orientada no coincide con el det")
+    determinante_no_orientado = _determinante_entero(matriz_no_orientada)
+    return {
+        "matriz_incidencia": [list(fila) for fila in incidencia],
+        "matriz_gram": [list(fila) for fila in gram],
+        "bosques_generadores": tau,
+        "determinante_no_orientado": determinante_no_orientado,
+        "diferencia_det_paridad": determinante_no_orientado - tau,
+        "invariantes_smith": list(invariantes),
+        "rango_orientado_f2": rango_orientado_f2,
+        "deficit_f2_orientado": n - rango_orientado_f2,
+        "rango_gram_orientado_f2": rango_gram_f2,
+        "deficit_gram_orientado_f2": n - rango_gram_f2,
+        "valuacion_2_orientada": valuacion,
+    }
+
+
+def _adjunta_entera(
+    matriz: Sequence[Sequence[int]],
+) -> Tuple[Tuple[int, ...], ...]:
+    """Adjunta clasica entera, `adj(A)[i][j] = (-1)^(i+j) det(M_{j,i})`."""
+
+    n = len(matriz)
+    if n == 0:
+        return ()
+    if any(len(fila) != n for fila in matriz):
+        raise ValueError("la matriz de la adjunta no es cuadrada")
+    adjunta: List[Tuple[int, ...]] = []
+    for i in range(n):
+        fila: List[int] = []
+        for j in range(n):
+            menor = [
+                [matriz[r][c] for c in range(n) if c != i]
+                for r in range(n)
+                if r != j
+            ]
+            signo = -1 if (i + j) % 2 else 1
+            fila.append(signo * _determinante_entero(menor))
+        adjunta.append(tuple(fila))
+    return tuple(adjunta)
+
+
+def _hodge_de_ciclos(
+    incidencia: Sequence[Sequence[int]],
+    gram: Sequence[Sequence[int]],
+    adjunta: Sequence[Sequence[int]],
+    tau: int,
+    num_aristas: int,
+) -> Dict[str, object]:
+    """Flujo armonico minimo de `w = (1, ..., 1)` (anillo 23b)."""
+
+    n = len(gram)
+    if n == 0:
+        return {
+            "holonomia": [],
+            "adjunta_gram": [],
+            "flujo_armonico": [[0, 1] for _ in range(num_aristas)],
+            "energia_hodge": [0, 1],
+        }
+    if tau <= 0:
+        raise ValueError("la energia de Hodge exige determinante positivo")
+    if len(adjunta) != n or any(len(fila) != n for fila in adjunta):
+        raise ValueError("la adjunta del Gram orientado no es cuadrada")
+    for i in range(n):
+        for j in range(n):
+            valor = sum(gram[i][t] * adjunta[t][j] for t in range(n))
+            if valor != (tau if i == j else 0):
+                raise ValueError("la adjunta no invierte el Gram orientado")
+    holonomia = tuple(1 for _ in range(n))
+    if any(len(fila) != num_aristas for fila in incidencia):
+        raise ValueError("la incidencia orientada no cubre las aristas")
+    adj_w = [
+        sum(adjunta[i][j] * holonomia[j] for j in range(n))
+        for i in range(n)
+    ]
+    flujo: List[Fraction] = []
+    for columna in range(num_aristas):
+        numerador = sum(
+            incidencia[i][columna] * adj_w[i] for i in range(n)
+        )
+        flujo.append(Fraction(numerador, tau))
+    for i in range(n):
+        circulacion = sum(
+            incidencia[i][columna] * flujo[columna]
+            for columna in range(num_aristas)
+        )
+        if circulacion != holonomia[i]:
+            raise ValueError("el flujo armonico no reproduce la holonomia")
+    energia = Fraction(sum(holonomia[i] * adj_w[i] for i in range(n)), tau)
+    if energia != sum(valor * valor for valor in flujo):
+        raise ValueError("la energia de Hodge no coincide con la norma")
+    if energia < 0:
+        raise ValueError("la energia de Hodge es negativa")
+    return {
+        "holonomia": list(holonomia),
+        "adjunta_gram": [list(fila) for fila in adjunta],
+        "flujo_armonico": [
+            [valor.numerator, valor.denominator] for valor in flujo
+        ],
+        "energia_hodge": [energia.numerator, energia.denominator],
+    }
+
+
+def _cotas_espectrales_gram(
+    gram: Sequence[Sequence[int]],
+    adjunta: Sequence[Sequence[int]],
+    tau: int,
+) -> Optional[Dict[str, object]]:
+    """Cotas racionales exactas del espectro de `G~` (anillo 23c)."""
+
+    n = len(gram)
+    if n == 0:
+        return None
+    if tau <= 0:
+        raise ValueError("las cotas espectrales exigen determinante positivo")
+    polinomio = _polinomio_caracteristico(gram)
+    if len(polinomio) != n + 1 or polinomio[0] != 1:
+        raise ValueError("el polinomio caracteristico orientado no es monico")
+    if polinomio[-1] != ((-1) ** n) * tau:
+        raise ValueError("el termino constante no es (-1)^n tau")
+    if not _cayley_hamilton(gram, polinomio):
+        raise ValueError("el polinomio caracteristico no anula la matriz")
+    traza = sum(gram[i][i] for i in range(n))
+    if polinomio[1] != -traza:
+        raise ValueError("la traza no coincide con el segundo coeficiente")
+    traza_adjunta = sum(adjunta[i][i] for i in range(n))
+    if traza_adjunta <= 0:
+        raise ValueError("la traza de la adjunta no es positiva")
+    lambda_min_cota = Fraction(tau, traza_adjunta)
+    lambda_max_cota = traza
+    if not (Fraction(0) < lambda_min_cota <= Fraction(lambda_max_cota)):
+        raise ValueError("las cotas espectrales no se ordenan")
+    kappa_cota = Fraction(lambda_max_cota) / lambda_min_cota
+    if kappa_cota < 1:
+        raise ValueError("el numero de condicion acotado es menor que uno")
+    return {
+        "lambda_min_cota": lambda_min_cota,
+        "lambda_max_cota": lambda_max_cota,
+        "kappa_cota": kappa_cota,
+        "polinomio_caracteristico": list(polinomio),
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -6116,6 +6435,9 @@ def _descomposicion_mobius_de_corte(
     con_espectro: bool = False,
     con_congruencia: bool = False,
     con_smith: bool = False,
+    con_orientado: bool = False,
+    con_hodge: bool = False,
+    con_cotas: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -6198,6 +6520,35 @@ def _descomposicion_mobius_de_corte(
             con_congruencia=con_congruencia,
             con_smith=con_smith,
         )
+    orientado = None
+    hodge = None
+    cotas = None
+    if con_gram and con_orientado:
+        incidencia_orientada = _incidencia_orientada_de_ciclos(
+            ciclos_fundamentales, aristas_nervio, betti_1
+        )
+        orientado = _gram_orientado(
+            incidencia_orientada,
+            matriz_gram_ciclos,
+            aristas_nervio,
+            k,
+            betti_1,
+        )
+        if orientado is not None and con_hodge:
+            adjunta = _adjunta_entera(orientado["matriz_gram"])  # type: ignore[arg-type]
+            hodge = _hodge_de_ciclos(
+                incidencia_orientada,
+                orientado["matriz_gram"],  # type: ignore[arg-type]
+                adjunta,
+                int(orientado["bosques_generadores"]),
+                len(aristas_nervio),
+            )
+            if con_cotas:
+                cotas = _cotas_espectrales_gram(
+                    orientado["matriz_gram"],  # type: ignore[arg-type]
+                    adjunta,
+                    int(orientado["bosques_generadores"]),
+                )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -6263,6 +6614,54 @@ def _descomposicion_mobius_de_corte(
             else {}
         ),
     }
+    if orientado is not None:
+        cuerpo["incidencia_orientada_ciclos"] = [
+            list(fila) for fila in orientado["matriz_incidencia"]  # type: ignore[union-attr]
+        ]
+        cuerpo["matriz_gram_orientado"] = [
+            list(fila) for fila in orientado["matriz_gram"]  # type: ignore[union-attr]
+        ]
+        cuerpo["bosques_generadores"] = orientado["bosques_generadores"]
+        cuerpo["determinante_no_orientado_gram"] = orientado[
+            "determinante_no_orientado"
+        ]
+        cuerpo["diferencia_det_paridad"] = orientado["diferencia_det_paridad"]
+        cuerpo["invariantes_smith_orientado"] = list(
+            orientado["invariantes_smith"]  # type: ignore[arg-type]
+        )
+        cuerpo["rango_orientado_f2"] = orientado["rango_orientado_f2"]
+        cuerpo["deficit_f2_orientado"] = orientado["deficit_f2_orientado"]
+        cuerpo["rango_gram_orientado_f2"] = orientado[
+            "rango_gram_orientado_f2"
+        ]
+        cuerpo["deficit_gram_orientado_f2"] = orientado[
+            "deficit_gram_orientado_f2"
+        ]
+        cuerpo["valuacion_2_orientada"] = orientado["valuacion_2_orientada"]
+    if hodge is not None:
+        cuerpo["holonomia_hodge"] = list(hodge["holonomia"])  # type: ignore[arg-type]
+        cuerpo["adjunta_gram_orientado"] = [
+            list(fila) for fila in hodge["adjunta_gram"]  # type: ignore[union-attr]
+        ]
+        cuerpo["flujo_armonico_hodge"] = [
+            list(par) for par in hodge["flujo_armonico"]  # type: ignore[union-attr]
+        ]
+        cuerpo["energia_hodge"] = list(hodge["energia_hodge"])  # type: ignore[arg-type]
+    if cotas is not None:
+        minimo = cotas["lambda_min_cota"]
+        maximo = cotas["kappa_cota"]
+        cuerpo["lambda_min_cota_gram"] = [
+            minimo.numerator,  # type: ignore[union-attr]
+            minimo.denominator,  # type: ignore[union-attr]
+        ]
+        cuerpo["lambda_max_cota_gram"] = cotas["lambda_max_cota"]
+        cuerpo["kappa_cota_gram"] = [
+            maximo.numerator,  # type: ignore[union-attr]
+            maximo.denominator,  # type: ignore[union-attr]
+        ]
+        cuerpo["polinomio_caracteristico_orientado"] = list(
+            cotas["polinomio_caracteristico"]  # type: ignore[arg-type]
+        )
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -6317,6 +6716,9 @@ def _analisis_cortes_red(
     espectro_gram: bool = False,
     congruencia_gram: bool = False,
     smith_gram: bool = False,
+    gram_orientado: bool = False,
+    hodge_ciclos: bool = False,
+    cotas_espectrales_gram: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -7066,6 +7468,9 @@ def _analisis_cortes_red(
                         con_espectro=espectro_gram,
                         con_congruencia=congruencia_gram,
                         con_smith=smith_gram,
+                        con_orientado=gram_orientado,
+                        con_hodge=hodge_ciclos,
+                        con_cotas=cotas_espectrales_gram,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -7892,6 +8297,9 @@ def verificar_red(
             "espectro_gram",
             "congruencia_gram",
             "smith_gram",
+            "gram_orientado",
+            "hodge_ciclos",
+            "cotas_espectrales_gram",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -8448,6 +8856,27 @@ def verificar_red(
             raise ValueError(
                 "los invariantes de Smith exigen el gram de ciclos"
             )
+        gram_orientado_red = flujo_tipado.get("gram_orientado", False)
+        if not isinstance(gram_orientado_red, bool):
+            raise ValueError("el gram orientado del caudal no es un booleano")
+        if gram_orientado_red and not gram_ciclos_red:
+            raise ValueError("el gram orientado exige el gram de ciclos")
+        hodge_ciclos_red = flujo_tipado.get("hodge_ciclos", False)
+        if not isinstance(hodge_ciclos_red, bool):
+            raise ValueError("la energia de Hodge del caudal no es un booleano")
+        if hodge_ciclos_red and not gram_orientado_red:
+            raise ValueError("la energia de Hodge exige el gram orientado")
+        cotas_espectrales_gram_red = flujo_tipado.get(
+            "cotas_espectrales_gram", False
+        )
+        if not isinstance(cotas_espectrales_gram_red, bool):
+            raise ValueError(
+                "las cotas espectrales del caudal no son un booleano"
+            )
+        if cotas_espectrales_gram_red and not hodge_ciclos_red:
+            raise ValueError(
+                "las cotas espectrales exigen la energia de Hodge"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -8660,6 +9089,9 @@ def verificar_red(
             espectro_gram_red,
             congruencia_gram_red,
             smith_gram_red,
+            gram_orientado_red,
+            hodge_ciclos_red,
+            cotas_espectrales_gram_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

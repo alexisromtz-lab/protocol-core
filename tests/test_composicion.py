@@ -79,6 +79,7 @@ from protocol.composicion import (  # noqa: E402
     CaudalDeRama,
     CertificadoMinimalidad,
     ConversionUnidad,
+    CotasEspectralesGram,
     DescomposicionMobius,
     DetalleCelda,
     EspectroGram,
@@ -90,6 +91,8 @@ from protocol.composicion import (  # noqa: E402
     FlujoDeRed,
     FlujoTipado,
     GeometriaMalla,
+    GramOrientado,
+    HodgeCiclos,
     ObjetivoDeAristas,
     PartidaTipada,
     PerturbacionBidireccional,
@@ -103,7 +106,9 @@ from protocol.composicion import (  # noqa: E402
     Tramo,
     VeredictoDeComposicion,
     _acoplamientos_no_rectangulares,
+    _adjunta_entera,
     _alcanzables_cg,
+    _bosques_generadores_por_kirchhoff,
     _brecha_integralidad,
     _casco_entero,
     _certificado_compartido,
@@ -114,6 +119,7 @@ from protocol.composicion import (  # noqa: E402
     _cota_dual_entera,
     _cota_fuerte_cg,
     _cota_fuerte_rango2,
+    _cotas_espectrales_de_gram,
     _congruencia_de_gram,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
@@ -126,7 +132,10 @@ from protocol.composicion import (  # noqa: E402
     _factible_racional,
     _farkas_extendido,
     _geometria_de_malla,
+    _gram_orientado,
+    _hodge_de_ciclos,
     _homologia_del_nervio,
+    _incidencia_orientada_de_ciclos,
     _margen_entero_minimo,
     _mejor_cota_dual_cg,
     _mejor_cota_fuerte_cg,
@@ -10165,6 +10174,9 @@ class TestRedAnillo22(_unittest.TestCase):
         espectro_gram: bool = False,
         congruencia_gram: bool = False,
         smith_gram: bool = False,
+        gram_orientado: bool = False,
+        hodge_ciclos: bool = False,
+        cotas_espectrales_gram: bool = False,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U"))
@@ -10211,6 +10223,9 @@ class TestRedAnillo22(_unittest.TestCase):
                 espectro_gram=espectro_gram,
                 congruencia_gram=congruencia_gram,
                 smith_gram=smith_gram,
+                gram_orientado=gram_orientado,
+                hodge_ciclos=hodge_ciclos,
+                cotas_espectrales_gram=cotas_espectrales_gram,
             ),
         )
 
@@ -10499,4 +10514,402 @@ class TestRedAnillo22(_unittest.TestCase):
         self.assertEqual(desde_dict_red(datos).digest(), red.digest())
         _sys.stderr.write(
             "MEDICION | P-221j | anillo 22 apagado conserva el 21 | intacto\n"
+        )
+
+
+class TestRedAnillo23(_unittest.TestCase):
+    """Falsadores del anillo 23: Gram orientado, Hodge y cotas exactas."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int,
+        descomposicion_mobius: bool = True,
+        gram_ciclos: bool = True,
+        espectro_gram: bool = False,
+        congruencia_gram: bool = False,
+        smith_gram: bool = False,
+        gram_orientado: bool = False,
+        hodge_ciclos: bool = False,
+        cotas_espectrales_gram: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                dual_entero=False,
+                perturbaciones_acopladas=acopladas,
+                dual_cg=False,
+                perturbaciones_capacidad_balance=(),
+                dualidad_fuerte=False,
+                descomposicion_mobius=descomposicion_mobius,
+                dualidad_fuerte_rango2=False,
+                rango_cg_minimal=False,
+                descomposicion_brecha_cg=False,
+                gram_ciclos=gram_ciclos,
+                espectro_gram=espectro_gram,
+                congruencia_gram=congruencia_gram,
+                smith_gram=smith_gram,
+                gram_orientado=gram_orientado,
+                hodge_ciclos=hodge_ciclos,
+                cotas_espectrales_gram=cotas_espectrales_gram,
+            ),
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo23", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p231a_el_gram_orientado_cuenta_bosques(self) -> None:
+        # K4: la orientacion canonica `(min, max)` da
+        # G~ = ((3,1,-1),(1,3,1),(-1,1,3)), det 16, frente al Gram no
+        # orientado de determinante 20. La brecha 4 es la firma de la
+        # orientacion.
+        red = self._red(4, gram_orientado=True)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsInstance(descomposicion.gram_orientado, GramOrientado)
+        orientado = descomposicion.gram_orientado
+        assert orientado is not None
+        self.assertEqual(
+            orientado.matriz_incidencia,
+            ((-1, 1, 0, -1, 0, 0), (-1, 0, 1, 0, -1, 0), (0, -1, 1, 0, 0, -1)),
+        )
+        self.assertEqual(
+            orientado.matriz_gram, ((3, 1, -1), (1, 3, 1), (-1, 1, 3))
+        )
+        self.assertEqual(orientado.bosques_generadores, 16)
+        self.assertEqual(orientado.determinante_no_orientado, 20)
+        self.assertEqual(orientado.diferencia_det_paridad, 4)
+        _sys.stderr.write(
+            "MEDICION | P-231a | gram orientado cuenta bosques | tau 16\n"
+        )
+
+    def test_p231b_kirchhoff_contrasta_el_determinante(self) -> None:
+        # El determinante del Gram orientado es el numero de bosques
+        # generadores; el menor del laplaciano lo confirma sin ciclos.
+        self.assertEqual(
+            _bosques_generadores_por_kirchhoff(
+                ((0, 1), (1, 2), (0, 2)), 3
+            ),
+            3,
+        )
+        self.assertEqual(
+            _bosques_generadores_por_kirchhoff(
+                ((0, 1), (1, 2), (0, 2), (1, 3), (2, 3)), 4
+            ),
+            8,
+        )
+        self.assertEqual(
+            _bosques_generadores_por_kirchhoff(
+                ((0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5)), 6
+            ),
+            9,
+        )
+        self.assertEqual(
+            _bosques_generadores_por_kirchhoff(
+                ((0, 1), (1, 2), (0, 2), (0, 3), (1, 3), (2, 3)), 4
+            ),
+            16,
+        )
+        self.assertEqual(
+            _bosques_generadores_por_kirchhoff(((0, 1), (1, 2)), 3), 1
+        )
+        _sys.stderr.write(
+            "MEDICION | P-231b | Kirchhoff contrasta el determinante | 3/8/9/16\n"
+        )
+
+    def test_p231c_smith_orientado_vs_no_orientado(self) -> None:
+        # K4: el Gram orientado tiene Smith (1, 4, 4); el no orientado
+        # (1, 2, 10). La incidencia B~_C tiene rango F_2 3 (sin deficit)
+        # pero G~ mod 2 solo rango 1: dos unidades pares desaparecen.
+        red = self._red(4, gram_orientado=True)
+        orientado = red.descomposiciones_mobius[0].gram_orientado
+        assert orientado is not None
+        self.assertEqual(orientado.invariantes_smith, (1, 4, 4))
+        self.assertEqual(orientado.rango_orientado_f2, 3)
+        self.assertEqual(orientado.deficit_f2_orientado, 0)
+        self.assertEqual(orientado.rango_gram_orientado_f2, 1)
+        self.assertEqual(orientado.deficit_gram_orientado_f2, 2)
+        self.assertEqual(orientado.valuacion_2_orientada, 4)
+        self.assertEqual(
+            _smith_normal_form(((3, 1, 1), (1, 3, 1), (1, 1, 3))),
+            (1, 2, 10),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-231c | Smith orientado mide la torsion par | 1,4,4\n"
+        )
+
+    def test_p231d_las_banderas_publican_solo_su_lectura(self) -> None:
+        # `gram_orientado` sola no inventa Hodge ni cotas; `hodge_ciclos`
+        # sola no publica cotas; `cotas_espectrales_gram` exige Hodge.
+        red = self._red(4, gram_orientado=True)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNotNone(descomposicion.gram_orientado)
+        self.assertIsNone(descomposicion.hodge_ciclos)
+        self.assertIsNone(descomposicion.cotas_espectrales_gram)
+        red_hodge = self._red(4, gram_orientado=True, hodge_ciclos=True)
+        descomposicion_hodge = red_hodge.descomposiciones_mobius[0]
+        self.assertIsNotNone(descomposicion_hodge.hodge_ciclos)
+        self.assertIsNone(descomposicion_hodge.cotas_espectrales_gram)
+        red_cotas = self._red(
+            4,
+            gram_orientado=True,
+            hodge_ciclos=True,
+            cotas_espectrales_gram=True,
+        )
+        self.assertIsNotNone(
+            red_cotas.descomposiciones_mobius[0].cotas_espectrales_gram
+        )
+        _sys.stderr.write(
+            "MEDICION | P-231d | banderas aisladas no inventan campos | parcial\n"
+        )
+
+    def test_p231e_el_gram_orientado_refuta_entradas_invalidas(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            _incidencia_orientada_de_ciclos(((0, 1, 0),), ((0, 1), (1, 2)), 1)
+        with self.assertRaises(ContratoViolado):
+            _incidencia_orientada_de_ciclos(((0, 1),), ((0, 1),), 1)
+        with self.assertRaises(ContratoViolado):
+            _gram_orientado(((1, 0), (0, 1)), ((1, 0), (0, 1)), ((0, 1),), 2, 1)
+        with self.assertRaises(ContratoViolado):
+            _adjunta_entera(((1, 2, 3), (4, 5, 6)))
+        with self.assertRaises(ContratoViolado):
+            _hodge_de_ciclos(((1, 0),), ((3,),), ((1,),), 3, 1)
+        with self.assertRaises(ContratoViolado):
+            _cotas_espectrales_de_gram(((3,),), ((1,),), 0)
+        _sys.stderr.write(
+            "MEDICION | P-231e | entradas invalidas refutadas | refuta\n"
+        )
+
+    def test_p231f_el_hodge_viaja_en_la_red(self) -> None:
+        red = self._red(
+            4,
+            gram_orientado=True,
+            hodge_ciclos=True,
+            cotas_espectrales_gram=True,
+        )
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsInstance(descomposicion.hodge_ciclos, HodgeCiclos)
+        hodge = descomposicion.hodge_ciclos
+        assert hodge is not None
+        self.assertEqual(hodge.holonomia, (1, 1, 1))
+        self.assertEqual(
+            hodge.adjunta_gram,
+            ((8, -4, 4), (-4, 8, -4), (4, -4, 8)),
+        )
+        self.assertEqual(
+            hodge.flujo_armonico,
+            (
+                _Fraction(-1, 2),
+                _Fraction(0),
+                _Fraction(1, 2),
+                _Fraction(-1, 2),
+                _Fraction(0),
+                _Fraction(-1, 2),
+            ),
+        )
+        self.assertEqual(hodge.energia_hodge, _Fraction(1))
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        self.assertEqual(publicada["energia_hodge"], [1, 1])
+        self.assertEqual(publicada["bosques_generadores"], 16)
+        self.assertEqual(
+            publicada["flujo_armonico_hodge"],
+            [[-1, 2], [0, 1], [1, 2], [-1, 2], [0, 1], [-1, 2]],
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-231f | Hodge viaja y revalida | energia 1\n"
+        )
+
+    def test_p231g_las_banderas_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        for bandera in (
+            "gram_orientado",
+            "hodge_ciclos",
+            "cotas_espectrales_gram",
+        ):
+            with self.assertRaises(ContratoViolado):
+                FlujoTipado(partidas=(partida,), **{bandera: True})
+            dependencias = {
+                "partidas": (partida,),
+                "descomposicion_mobius": True,
+                "gram_ciclos": True,
+            }
+            if bandera != "gram_orientado":
+                dependencias["gram_orientado"] = True
+            if bandera == "cotas_espectrales_gram":
+                dependencias["hodge_ciclos"] = True
+            dependencias[bandera] = "si"
+            with self.assertRaises(ContratoViolado):
+                FlujoTipado(**dependencias)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                partidas=(partida,),
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                hodge_ciclos=True,
+            )
+        FlujoTipado(
+            partidas=(partida,),
+            descomposicion_mobius=True,
+            gram_ciclos=True,
+            gram_orientado=True,
+            hodge_ciclos=True,
+            cotas_espectrales_gram=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-231g | banderas exigen su lectura previa | guarda\n"
+        )
+
+    def test_p231h_la_red_refuta_cada_campo_manipulado(self) -> None:
+        datos = a_dict_red(
+            self._red(
+                4,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+            )
+        )
+        mutaciones = (
+            ("bosques_generadores", 15),
+            ("determinante_no_orientado_gram", 21),
+            ("diferencia_det_paridad", 5),
+            ("invariantes_smith_orientado", [1, 4, 5]),
+            ("rango_orientado_f2", 2),
+            ("deficit_f2_orientado", 1),
+            ("rango_gram_orientado_f2", 2),
+            ("deficit_gram_orientado_f2", 1),
+            ("valuacion_2_orientada", 3),
+            ("energia_hodge", [2, 1]),
+            ("lambda_min_cota_gram", [3, 4]),
+            ("lambda_max_cota_gram", 8),
+            ("kappa_cota_gram", [27, 3]),
+            ("polinomio_caracteristico_orientado", [1, -9, 24, -15]),
+            ("matriz_gram_orientado", [[3, 1, 1], [1, 3, 1], [1, 1, 3]]),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-231h | cada campo orientado refuta su mutacion | 15\n"
+        )
+
+    def test_p231i_el_verificador_recomputa_el_anillo_23(self) -> None:
+        red = self._red(
+            4,
+            gram_orientado=True,
+            hodge_ciclos=True,
+            cotas_espectrales_gram=True,
+        )
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("bosques_generadores", 15),
+            ("diferencia_det_paridad", 5),
+            ("energia_hodge", [2, 1]),
+            ("lambda_max_cota_gram", 8),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        sin_dependencia = _json.loads(_json.dumps(datos))
+        sin_dependencia["flujo_tipado"]["hodge_ciclos"] = False
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(sin_dependencia, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-231i | verificador autonomo recomputa | refuta\n"
+        )
+
+    def test_p231j_sin_banderas_el_anillo_22_no_cambia(self) -> None:
+        red = self._red(
+            4,
+            espectro_gram=True,
+            congruencia_gram=True,
+            smith_gram=True,
+        )
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.gram_orientado)
+        self.assertIsNone(descomposicion.hodge_ciclos)
+        self.assertIsNone(descomposicion.cotas_espectrales_gram)
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        for campo in (
+            "incidencia_orientada_ciclos",
+            "matriz_gram_orientado",
+            "bosques_generadores",
+            "determinante_no_orientado_gram",
+            "diferencia_det_paridad",
+            "invariantes_smith_orientado",
+            "rango_orientado_f2",
+            "deficit_f2_orientado",
+            "rango_gram_orientado_f2",
+            "deficit_gram_orientado_f2",
+            "valuacion_2_orientada",
+            "holonomia_hodge",
+            "adjunta_gram_orientado",
+            "flujo_armonico_hodge",
+            "energia_hodge",
+            "lambda_min_cota_gram",
+            "lambda_max_cota_gram",
+            "kappa_cota_gram",
+            "polinomio_caracteristico_orientado",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(publicada["determinante_gram"], 20)
+        self.assertEqual(publicada["invariantes_smith_gram"], [1, 2, 10])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-231j | anillo 23 apagado conserva el 22 | intacto\n"
         )
