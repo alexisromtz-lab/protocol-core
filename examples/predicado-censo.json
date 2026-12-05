@@ -31,7 +31,7 @@
     },
     {
       "ruta": "src/protocol/composicion.py",
-      "sha256": "173d3cd6c8afcef6706987c114334f27eed202ebcc0e3640202ea57fb2015074"
+      "sha256": "94cded883242899cc0d80c81227e1faa491f0afac30950399ee37861124f8e22"
     },
     {
       "ruta": "src/protocol/conservacion.py",

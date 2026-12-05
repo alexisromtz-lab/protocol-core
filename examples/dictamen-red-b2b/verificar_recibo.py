@@ -7414,6 +7414,12 @@ def _poli_potencia(poli: Sequence[int], exponente: int) -> Tuple[int, ...]:
     return resultado
 
 
+def _poli_derivada(poli: Sequence[int]) -> Tuple[int, ...]:
+    return _poli_limpiar(
+        tuple(indice * poli[indice] for indice in range(1, len(poli)))
+    )
+
+
 def _poli_division_con_resto(
     dividendo: Sequence[int], divisor: Sequence[int]
 ) -> Tuple[Tuple[int, ...], Tuple[int, ...]]:
@@ -7826,6 +7832,200 @@ def _curvatura_ricci_forman_dict(
     }
 
 
+def _adyacencia_de_arcos(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Tuple[
+    List[List[int]],
+    List[List[int]],
+    Tuple[Tuple[int, int], ...],
+    List[int],
+]:
+    aristas_orden = tuple(
+        sorted(
+            {
+                (min(primero, segundo), max(primero, segundo))
+                for primero, segundo in aristas
+                if primero != segundo
+            }
+        )
+    )
+    grados = [0] * num_vertices
+    for primero, segundo in aristas_orden:
+        if not (0 <= primero < num_vertices) or not (
+            0 <= segundo < num_vertices
+        ):
+            raise ValueError("la arista de Hashimoto sale del grafo")
+        grados[primero] += 1
+        grados[segundo] += 1
+    arcos: List[List[int]] = []
+    for primero, segundo in aristas_orden:
+        arcos.append([primero, segundo])
+        arcos.append([segundo, primero])
+    matriz: List[List[int]] = []
+    for origen, destino in arcos:
+        fila = []
+        for paso_origen, paso_destino in arcos:
+            fila.append(
+                1
+                if paso_origen == destino and paso_destino != origen
+                else 0
+            )
+        matriz.append(fila)
+    return arcos, matriz, aristas_orden, grados
+
+
+def _operador_hashimoto_dict(
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    coeficientes_bass: Sequence[int],
+) -> Dict[str, object]:
+    arcos, matriz, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    n = len(arcos)
+    matriz_poli = [
+        [
+            _poli_limpiar(((1 if i == j else 0), -matriz[i][j]))
+            for j in range(n)
+        ]
+        for i in range(n)
+    ]
+    determinante = _poli_limpiar(_determinante_polinomio(matriz_poli))
+    grado = len(determinante) - 1 if determinante else 0
+    cota_grado = 2 * len(aristas_orden)
+    esperado = sum(
+        grados[primero] + grados[segundo] - 2
+        for primero, segundo in aristas_orden
+    )
+    suma_salidas = sum(sum(fila) for fila in matriz)
+    matriz_cierra = suma_salidas == esperado
+    bass = _poli_limpiar(tuple(int(valor) for valor in coeficientes_bass))
+    coincide_con_bass = determinante == bass
+    if not (matriz_cierra and coincide_con_bass):
+        raise ValueError(
+            "el operador de Hashimoto no coincide con la zeta de Ihara-Bass"
+        )
+    return {
+        "arcos": [list(arco) for arco in arcos],
+        "matriz": [list(fila) for fila in matriz],
+        "coeficientes": list(determinante),
+        "grado": grado,
+        "cota_grado": cota_grado,
+        "numero_arcos": n,
+        "suma_salidas": suma_salidas,
+        "coincide_con_bass": coincide_con_bass,
+        "matriz_cierra": matriz_cierra,
+    }
+
+
+def _formula_explicita_ihara_dict(
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    coeficientes_bass: Sequence[int],
+) -> Dict[str, object]:
+    _, matriz, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    n = len(matriz)
+    base = [list(fila) for fila in matriz]
+    potencia: List[List[int]] = [
+        [1 if i == j else 0 for j in range(n)] for i in range(n)
+    ]
+    momentos: List[int] = []
+    for _exponente in range(6):
+        potencia = _producto_de_matrices(potencia, base)
+        momentos.append(sum(potencia[i][i] for i in range(n)))
+    adyacencia = [set() for _ in range(num_vertices)]
+    for primero, segundo in aristas_orden:
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    triangulos = (
+        sum(
+            len(adyacencia[primero] & adyacencia[segundo])
+            for primero, segundo in aristas_orden
+        )
+        // 3
+    )
+    primeros_cierran = (
+        momentos[0] == 0
+        and momentos[1] == 0
+        and momentos[2] == 6 * triangulos
+    )
+    serie = tuple(momentos)
+    bass = _poli_limpiar(tuple(int(valor) for valor in coeficientes_bass))
+    producto = _poli_mul(bass, serie)
+    derivada = _poli_derivada(bass)
+    diferencia = _poli_suma(producto, derivada)
+    identidad_cierra = all(
+        (diferencia[indice] if indice < len(diferencia) else 0) == 0
+        for indice in range(6)
+    )
+    if not (primeros_cierran and identidad_cierra):
+        raise ValueError("la formula explicita de Ihara no cierra")
+    return {
+        "momentos": momentos,
+        "orden_truncado": 6,
+        "identidad_cierra": identidad_cierra,
+        "primeros_cierran": primeros_cierran,
+    }
+
+
+def _gauss_bonnet_2d_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    adyacencia = [set() for _ in range(num_vertices)]
+    for primero, segundo in aristas_orden:
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    triangulos_por_arista = [
+        len(adyacencia[primero] & adyacencia[segundo])
+        for primero, segundo in aristas_orden
+    ]
+    triangulos = sum(triangulos_por_arista) // 3
+    suma_vertice = [0] * num_vertices
+    for indice, (primero, segundo) in enumerate(aristas_orden):
+        suma_vertice[primero] += triangulos_por_arista[indice]
+        suma_vertice[segundo] += triangulos_por_arista[indice]
+    curvaturas = [
+        6 - 2 * grados[vertice] + suma_vertice[vertice] // 2
+        for vertice in range(num_vertices)
+    ]
+    total = sum(curvaturas)
+    chi_2 = num_vertices - len(aristas_orden) + triangulos
+    delta_2d = 2 * len(aristas_orden) - 3 * triangulos
+    formula_total = 6 * chi_2 + delta_2d
+    curvaturas_cierran = all(
+        valor % 2 == 0 for valor in suma_vertice
+    ) and total == sum(curvaturas)
+    total_cierra = total == formula_total
+    aristas_en_dos_triangulos = (
+        len(aristas_orden) > 0
+        and all(valor == 2 for valor in triangulos_por_arista)
+    )
+    es_superficie = (
+        delta_2d == 0
+        and aristas_en_dos_triangulos
+        and len(aristas_orden) > 0
+    )
+    if not (curvaturas_cierran and total_cierra):
+        raise ValueError("la curvatura de Gauss-Bonnet 2D no cierra")
+    return {
+        "curvaturas": curvaturas,
+        "total": total,
+        "chi_2": chi_2,
+        "delta_2d": delta_2d,
+        "formula_total": formula_total,
+        "triangulos": triangulos,
+        "aristas_en_dos_triangulos": aristas_en_dos_triangulos,
+        "curvaturas_cierran": curvaturas_cierran,
+        "total_cierra": total_cierra,
+        "es_superficie_triangular_cerrada": es_superficie,
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -7854,6 +8054,9 @@ def _descomposicion_mobius_de_corte(
     con_zeta_espectral: bool = False,
     con_ihara: bool = False,
     con_ricci: bool = False,
+    con_hashimoto: bool = False,
+    con_formula: bool = False,
+    con_gauss: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -7948,6 +8151,9 @@ def _descomposicion_mobius_de_corte(
     zeta_espectral = None
     zeta_ihara = None
     curvatura_ricci = None
+    operador_hashimoto = None
+    formula_explicita = None
+    gauss_bonnet = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -8062,6 +8268,32 @@ def _descomposicion_mobius_de_corte(
                                                 aristas_nervio, k
                                             )
                                         )
+                                        if con_hashimoto:
+                                            operador_hashimoto = (
+                                                _operador_hashimoto_dict(
+                                                    aristas_nervio,
+                                                    k,
+                                                    zeta_ihara[
+                                                        "coeficientes"
+                                                    ],  # type: ignore[index]
+                                                )
+                                            )
+                                            if con_formula:
+                                                formula_explicita = (
+                                                    _formula_explicita_ihara_dict(
+                                                        aristas_nervio,
+                                                        k,
+                                                        zeta_ihara[
+                                                            "coeficientes"
+                                                        ],  # type: ignore[index]
+                                                    )
+                                                )
+                                                if con_gauss:
+                                                    gauss_bonnet = (
+                                                        _gauss_bonnet_2d_dict(
+                                                            aristas_nervio, k
+                                                        )
+                                                    )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -8431,6 +8663,64 @@ def _descomposicion_mobius_de_corte(
             "escalares_cierran"
         ]
         cuerpo["ricci_total_cierra"] = curvatura_ricci["total_cierra"]
+    if operador_hashimoto is not None:
+        cuerpo["hashimoto_arcos"] = [
+            list(arco)
+            for arco in operador_hashimoto["arcos"]  # type: ignore[union-attr]
+        ]
+        cuerpo["hashimoto_matriz"] = [
+            list(fila)
+            for fila in operador_hashimoto["matriz"]  # type: ignore[union-attr]
+        ]
+        cuerpo["hashimoto_coeficientes"] = list(
+            operador_hashimoto["coeficientes"]  # type: ignore[arg-type]
+        )
+        cuerpo["hashimoto_grado"] = operador_hashimoto["grado"]
+        cuerpo["hashimoto_cota_grado"] = operador_hashimoto["cota_grado"]
+        cuerpo["hashimoto_numero_arcos"] = operador_hashimoto[
+            "numero_arcos"
+        ]
+        cuerpo["hashimoto_suma_salidas"] = operador_hashimoto[
+            "suma_salidas"
+        ]
+        cuerpo["hashimoto_coincide_con_bass"] = operador_hashimoto[
+            "coincide_con_bass"
+        ]
+        cuerpo["hashimoto_matriz_cierra"] = operador_hashimoto[
+            "matriz_cierra"
+        ]
+    if formula_explicita is not None:
+        cuerpo["formula_momentos"] = list(
+            formula_explicita["momentos"]  # type: ignore[arg-type]
+        )
+        cuerpo["formula_orden_truncado"] = formula_explicita[
+            "orden_truncado"
+        ]
+        cuerpo["formula_identidad_cierra"] = formula_explicita[
+            "identidad_cierra"
+        ]
+        cuerpo["formula_primeros_cierran"] = formula_explicita[
+            "primeros_cierran"
+        ]
+    if gauss_bonnet is not None:
+        cuerpo["gauss_curvaturas"] = list(
+            gauss_bonnet["curvaturas"]  # type: ignore[arg-type]
+        )
+        cuerpo["gauss_total"] = gauss_bonnet["total"]
+        cuerpo["gauss_chi_2"] = gauss_bonnet["chi_2"]
+        cuerpo["gauss_delta_2d"] = gauss_bonnet["delta_2d"]
+        cuerpo["gauss_formula_total"] = gauss_bonnet["formula_total"]
+        cuerpo["gauss_triangulos"] = gauss_bonnet["triangulos"]
+        cuerpo["gauss_aristas_en_dos_triangulos"] = gauss_bonnet[
+            "aristas_en_dos_triangulos"
+        ]
+        cuerpo["gauss_curvaturas_cierran"] = gauss_bonnet[
+            "curvaturas_cierran"
+        ]
+        cuerpo["gauss_total_cierra"] = gauss_bonnet["total_cierra"]
+        cuerpo["gauss_es_superficie_triangular_cerrada"] = gauss_bonnet[
+            "es_superficie_triangular_cerrada"
+        ]
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -8497,6 +8787,9 @@ def _analisis_cortes_red(
     zeta_espectral_laplaciano: bool = False,
     zeta_ihara_bass: bool = False,
     curvatura_ricci_forman: bool = False,
+    operador_hashimoto: bool = False,
+    formula_explicita_ihara: bool = False,
+    gauss_bonnet_2d: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -9258,6 +9551,9 @@ def _analisis_cortes_red(
                         con_zeta_espectral=zeta_espectral_laplaciano,
                         con_ihara=zeta_ihara_bass,
                         con_ricci=curvatura_ricci_forman,
+                        con_hashimoto=operador_hashimoto,
+                        con_formula=formula_explicita_ihara,
+                        con_gauss=gauss_bonnet_2d,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -10096,6 +10392,9 @@ def verificar_red(
             "zeta_espectral_laplaciano",
             "zeta_ihara_bass",
             "curvatura_ricci_forman",
+            "operador_hashimoto",
+            "formula_explicita_ihara",
+            "gauss_bonnet_2d",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -10750,6 +11049,35 @@ def verificar_red(
             raise ValueError(
                 "la curvatura de Ricci-Forman exige la zeta de Ihara-Bass"
             )
+        operador_hashimoto_red = flujo_tipado.get(
+            "operador_hashimoto", False
+        )
+        if not isinstance(operador_hashimoto_red, bool):
+            raise ValueError("el operador de Hashimoto no es un booleano")
+        if operador_hashimoto_red and not curvatura_ricci_forman_red:
+            raise ValueError(
+                "el operador de Hashimoto exige la curvatura de Ricci-Forman"
+            )
+        formula_explicita_ihara_red = flujo_tipado.get(
+            "formula_explicita_ihara", False
+        )
+        if not isinstance(formula_explicita_ihara_red, bool):
+            raise ValueError(
+                "la formula explicita de Ihara no es un booleano"
+            )
+        if formula_explicita_ihara_red and not operador_hashimoto_red:
+            raise ValueError(
+                "la formula explicita de Ihara exige el operador de Hashimoto"
+            )
+        gauss_bonnet_2d_red = flujo_tipado.get("gauss_bonnet_2d", False)
+        if not isinstance(gauss_bonnet_2d_red, bool):
+            raise ValueError(
+                "la curvatura de Gauss-Bonnet no es un booleano"
+            )
+        if gauss_bonnet_2d_red and not formula_explicita_ihara_red:
+            raise ValueError(
+                "la curvatura de Gauss-Bonnet exige la formula explicita"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -10974,6 +11302,9 @@ def verificar_red(
             zeta_espectral_laplaciano_red,
             zeta_ihara_bass_red,
             curvatura_ricci_forman_red,
+            operador_hashimoto_red,
+            formula_explicita_ihara_red,
+            gauss_bonnet_2d_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

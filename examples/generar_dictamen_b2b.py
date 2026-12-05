@@ -3897,6 +3897,9 @@ def _red_de_prueba(
     zeta_espectral_laplaciano: bool = False,
     zeta_ihara_bass: bool = False,
     curvatura_ricci_forman: bool = False,
+    operador_hashimoto: bool = False,
+    formula_explicita_ihara: bool = False,
+    gauss_bonnet_2d: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3963,6 +3966,9 @@ def _red_de_prueba(
             zeta_espectral_laplaciano,
             zeta_ihara_bass,
             curvatura_ricci_forman,
+            operador_hashimoto,
+            formula_explicita_ihara,
+            gauss_bonnet_2d,
         ),
     )
 
@@ -5136,6 +5142,264 @@ def _auto_test_anillo26(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo27(directorio: str) -> int:
+    """Ejercita Hashimoto, la formula explicita y Gauss-Bonnet 2D (27).
+
+    Sobre K4 el operador de Hashimoto tiene `12` arcos, `24` unos y un
+    `det(I - uB)` de grado `12` que coincide con la zeta de Ihara-Bass
+    `(1, 0, 0, -8, -6, 0, 16, 24, -3, -16, -24, 0, 16)`. Los momentos
+    `tr(B^k)` valen `(0, 0, 24, 24, 0, 96)` y la formula explicita cierra. Las
+    cuatro curvaturas de Gauss-Bonnet valen `+3`, la identidad global da
+    `12 = 6 * 2 + 0` y el nervio es una superficie triangular cerrada. Sobre
+    K3 los arcos son `6`, los momentos `(0, 0, 6, 0, 0, 6)` y las curvaturas
+    `(3, 3, 3)` con `delta_2d = 3` (no cerrada).
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    banderas = dict(
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        **banderas,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("operador_hashimoto") is not True
+        or datos["flujo_tipado"].get("formula_explicita_ihara") is not True
+        or datos["flujo_tipado"].get("gauss_bonnet_2d") is not True
+        or descomposicion.get("hashimoto_coeficientes")
+        != [1, 0, 0, -8, -6, 0, 16, 24, -3, -16, -24, 0, 16]
+        or descomposicion.get("hashimoto_grado") != 12
+        or descomposicion.get("hashimoto_cota_grado") != 12
+        or descomposicion.get("hashimoto_numero_arcos") != 12
+        or descomposicion.get("hashimoto_suma_salidas") != 24
+        or descomposicion.get("hashimoto_coincide_con_bass") is not True
+        or descomposicion.get("hashimoto_matriz_cierra") is not True
+        or descomposicion.get("formula_momentos") != [0, 0, 24, 24, 0, 96]
+        or descomposicion.get("formula_orden_truncado") != 6
+        or descomposicion.get("formula_identidad_cierra") is not True
+        or descomposicion.get("formula_primeros_cierran") is not True
+        or descomposicion.get("gauss_curvaturas") != [3, 3, 3, 3]
+        or descomposicion.get("gauss_total") != 12
+        or descomposicion.get("gauss_chi_2") != 2
+        or descomposicion.get("gauss_delta_2d") != 0
+        or descomposicion.get("gauss_formula_total") != 12
+        or descomposicion.get("gauss_triangulos") != 4
+        or descomposicion.get("gauss_aristas_en_dos_triangulos") is not True
+        or descomposicion.get("gauss_curvaturas_cierran") is not True
+        or descomposicion.get("gauss_total_cierra") is not True
+        or descomposicion.get("gauss_es_superficie_triangular_cerrada")
+        is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 27 no es exacto en K4")
+        return 1
+    if len(descomposicion.get("hashimoto_arcos", [])) != 12:
+        print("AUTOTEST | fallo | los arcos de Hashimoto no son doce")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red de Hashimoto no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        **banderas,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("hashimoto_coeficientes") != [1, 0, 0, -2, 0, 0, 1]
+        or triangulo_datos.get("hashimoto_grado") != 6
+        or triangulo_datos.get("hashimoto_numero_arcos") != 6
+        or triangulo_datos.get("hashimoto_suma_salidas") != 6
+        or triangulo_datos.get("hashimoto_coincide_con_bass") is not True
+        or triangulo_datos.get("formula_momentos") != [0, 0, 6, 0, 0, 6]
+        or triangulo_datos.get("formula_identidad_cierra") is not True
+        or triangulo_datos.get("gauss_curvaturas") != [3, 3, 3]
+        or triangulo_datos.get("gauss_total") != 9
+        or triangulo_datos.get("gauss_chi_2") != 1
+        or triangulo_datos.get("gauss_delta_2d") != 3
+        or triangulo_datos.get("gauss_formula_total") != 9
+        or triangulo_datos.get("gauss_triangulos") != 1
+        or triangulo_datos.get("gauss_es_superficie_triangular_cerrada")
+        is not False
+    ):
+        print("AUTOTEST | fallo | el anillo 27 no es exacto en K3")
+        return 1
+    for base, argumentos, mensaje in (
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+                zeta_ihara_bass=True,
+            ),
+            dict(operador_hashimoto=True),
+            "el operador de Hashimoto acepto no tener la curvatura de Ricci",
+        ),
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+                zeta_ihara_bass=True,
+                curvatura_ricci_forman=True,
+            ),
+            dict(formula_explicita_ihara=True),
+            "la formula explicita acepto no tener el operador de Hashimoto",
+        ),
+        (
+            dict(
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+                zeta_ihara_bass=True,
+                curvatura_ricci_forman=True,
+                operador_hashimoto=True,
+            ),
+            dict(gauss_bonnet_2d=True),
+            "Gauss-Bonnet acepto no tener la formula explicita",
+        ),
+    ):
+        try:
+            FlujoTipado(
+                partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+                **base,
+                **argumentos,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print("AUTOTEST | fallo | %s" % mensaje)
+            return 1
+    sin_anillo = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+    )
+    publicada = a_dict_red(sin_anillo)["descomposiciones_mobius"][0]
+    if (
+        "hashimoto_grado" in publicada
+        or "formula_momentos" in publicada
+        or "gauss_total" in publicada
+        or publicada.get("ricci_total") != 24
+    ):
+        print("AUTOTEST | fallo | el anillo 27 cambio el anillo 26 apagado")
+        return 1
+    destino = os.path.join(directorio, "autotest-anillo27-hashimoto")
+    generar(datos, destino)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != (0 if red.conservado else 1):
+        print("AUTOTEST | fallo | el paquete de Hashimoto devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta = os.path.join(destino, "recibo.json")
+    with open(ruta, encoding="utf-8") as flujo:
+        manipulado = json.load(flujo)
+    manipulado["descomposiciones_mobius"][0]["hashimoto_grado"] = 11
+    with open(ruta, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el Hashimoto manipulado no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -5257,7 +5521,12 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # Ihara-Bass y curvatura de Ricci-Forman) pasan por el verificador.
         if _auto_test_anillo26(segundo) != 0:
             return 1
-        print("AUTOTEST | 25 comprobaciones | conforme")
+        # 26 · los casos sinteticos del anillo 27 (operador de Hashimoto,
+        # formula explicita de Ihara y Gauss-Bonnet 2D) pasan por el
+        # verificador.
+        if _auto_test_anillo27(segundo) != 0:
+            return 1
+        print("AUTOTEST | 26 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

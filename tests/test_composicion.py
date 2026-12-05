@@ -86,6 +86,8 @@ from protocol.composicion import (  # noqa: E402
     DescomposicionMobius,
     DetalleCelda,
     DualidadMatrixTree,
+    FormulaExplicitaIhara,
+    GaussBonnet2D,
     LaplacianoFosterGlobal,
     EspectroGram,
     EmpaqueDeArista,
@@ -100,6 +102,7 @@ from protocol.composicion import (  # noqa: E402
     HodgeCiclos,
     HodgeHelmholtz,
     ObjetivoDeAristas,
+    OperadorHashimoto,
     PartidaTipada,
     PerturbacionBidireccional,
     PerturbacionCapacidadBalance,
@@ -131,8 +134,11 @@ from protocol.composicion import (  # noqa: E402
     _cotas_espectrales_de_gram,
     _cotas_potencia_gram,
     _curvatura_ricci_forman,
-    _congruencia_de_gram,
     _conteo_de_arboles_conexo,
+    _congruencia_de_gram,
+    _formula_explicita_ihara,
+    _gauss_bonnet_2d,
+    _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
     _componentes_del_nervio,
@@ -12426,4 +12432,427 @@ class TestRedAnillo26(_unittest.TestCase):
         self.assertEqual(completa["ihara_grado"], 12)
         _sys.stderr.write(
             "MEDICION | P-261j | anillo 26 apagado conserva el 25 | intacto\n"
+        )
+
+
+class TestRedAnillo27(_unittest.TestCase):
+    """Falsadores del anillo 27: Hashimoto, formula explicita y Gauss-Bonnet."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        hodge_helmholtz: bool = False,
+        proyector_hodge_foster: bool = False,
+        cotas_potencia_gram: bool = False,
+        laplaciano_foster_global: bool = False,
+        cirugia_kirchhoff: bool = False,
+        dualidad_matrix_tree: bool = False,
+        zeta_espectral_laplaciano: bool = False,
+        zeta_ihara_bass: bool = False,
+        curvatura_ricci_forman: bool = False,
+        operador_hashimoto: bool = False,
+        formula_explicita_ihara: bool = False,
+        gauss_bonnet_2d: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=hodge_helmholtz,
+                proyector_hodge_foster=proyector_hodge_foster,
+                cotas_potencia_gram=cotas_potencia_gram,
+                laplaciano_foster_global=laplaciano_foster_global,
+                cirugia_kirchhoff=cirugia_kirchhoff,
+                dualidad_matrix_tree=dualidad_matrix_tree,
+                zeta_espectral_laplaciano=zeta_espectral_laplaciano,
+                zeta_ihara_bass=zeta_ihara_bass,
+                curvatura_ricci_forman=curvatura_ricci_forman,
+                operador_hashimoto=operador_hashimoto,
+                formula_explicita_ihara=formula_explicita_ihara,
+                gauss_bonnet_2d=gauss_bonnet_2d,
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+            curvatura_ricci_forman=True,
+            operador_hashimoto=True,
+            formula_explicita_ihara=True,
+            gauss_bonnet_2d=True,
+        )
+
+    def _bass(self, aristas, n: int):
+        return _zeta_ihara_bass(
+            aristas, n, _componentes_del_nervio(aristas, n)
+        ).coeficientes
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo27", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p271a_el_operador_de_hashimoto_de_k4(self) -> None:
+        # Sobre K4 el operador de Hashimoto tiene 12 arcos, 24 unos y
+        # `det(I - uB)` de grado 12 que iguala la zeta de Ihara-Bass.
+        hashimoto = self._completa().descomposiciones_mobius[0].operador_hashimoto
+        assert hashimoto is not None
+        self.assertEqual(hashimoto.numero_arcos, 12)
+        self.assertEqual(hashimoto.suma_salidas, 24)
+        self.assertEqual(hashimoto.grado, 12)
+        self.assertEqual(hashimoto.cota_grado, 12)
+        self.assertEqual(
+            hashimoto.coeficientes,
+            (1, 0, 0, -8, -6, 0, 16, 24, -3, -16, -24, 0, 16),
+        )
+        self.assertTrue(hashimoto.coincide_con_bass)
+        self.assertTrue(hashimoto.matriz_cierra)
+        self.assertEqual(len(hashimoto.matriz), 12)
+        self.assertEqual(sum(sum(fila) for fila in hashimoto.matriz), 24)
+        _sys.stderr.write(
+            "MEDICION | P-271a | Hashimoto de K4 | 12 arcos y 24 unos\n"
+        )
+
+    def test_p271b_hashimoto_de_k3_c4_y_arbol(self) -> None:
+        k3 = _operador_hashimoto(
+            ((0, 1), (1, 2), (2, 0)), 3, self._bass(((0, 1), (1, 2), (2, 0)), 3)
+        )
+        self.assertEqual(k3.numero_arcos, 6)
+        self.assertEqual(k3.suma_salidas, 6)
+        self.assertEqual(k3.grado, 6)
+        self.assertEqual(k3.coeficientes, (1, 0, 0, -2, 0, 0, 1))
+        c4 = _operador_hashimoto(
+            ((0, 1), (1, 2), (2, 3), (3, 0)),
+            4,
+            self._bass(((0, 1), (1, 2), (2, 3), (3, 0)), 4),
+        )
+        self.assertEqual(c4.numero_arcos, 8)
+        self.assertEqual(c4.suma_salidas, 8)
+        self.assertEqual(c4.grado, 8)
+        self.assertEqual(c4.coeficientes, (1, 0, 0, 0, -2, 0, 0, 0, 1))
+        p3 = _operador_hashimoto(((0, 1), (1, 2)), 3, self._bass(((0, 1), (1, 2)), 3))
+        self.assertEqual(p3.numero_arcos, 4)
+        self.assertEqual(p3.suma_salidas, 2)
+        self.assertEqual(p3.grado, 0)
+        self.assertEqual(p3.coeficientes, (1,))
+        enlace = _operador_hashimoto(((0, 1),), 2, self._bass(((0, 1),), 2))
+        self.assertEqual(enlace.numero_arcos, 2)
+        self.assertEqual(enlace.suma_salidas, 0)
+        self.assertEqual(enlace.coeficientes, (1,))
+        _sys.stderr.write(
+            "MEDICION | P-271b | Hashimoto de K3, C4 y arbol | 6, 8 y 0\n"
+        )
+
+    def test_p271c_la_formula_explicita_de_k4(self) -> None:
+        formula = self._completa().descomposiciones_mobius[0].formula_explicita_ihara
+        assert formula is not None
+        self.assertEqual(formula.momentos, (0, 0, 24, 24, 0, 96))
+        self.assertEqual(formula.orden_truncado, 6)
+        self.assertTrue(formula.primeros_cierran)
+        self.assertTrue(formula.identidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-271c | formula explicita de K4 | 0, 0, 24, 24, 0, 96\n"
+        )
+
+    def test_p271d_la_formula_explicita_de_k3_c4_y_arbol(self) -> None:
+        k3 = _formula_explicita_ihara(
+            ((0, 1), (1, 2), (2, 0)), 3, self._bass(((0, 1), (1, 2), (2, 0)), 3)
+        )
+        self.assertEqual(k3.momentos, (0, 0, 6, 0, 0, 6))
+        self.assertTrue(k3.identidad_cierra)
+        c4 = _formula_explicita_ihara(
+            ((0, 1), (1, 2), (2, 3), (3, 0)),
+            4,
+            self._bass(((0, 1), (1, 2), (2, 3), (3, 0)), 4),
+        )
+        self.assertEqual(c4.momentos, (0, 0, 0, 8, 0, 0))
+        self.assertTrue(c4.identidad_cierra)
+        p3 = _formula_explicita_ihara(
+            ((0, 1), (1, 2)), 3, self._bass(((0, 1), (1, 2)), 3)
+        )
+        self.assertEqual(p3.momentos, (0, 0, 0, 0, 0, 0))
+        self.assertTrue(p3.identidad_cierra)
+        enlace = _formula_explicita_ihara(((0, 1),), 2, self._bass(((0, 1),), 2))
+        self.assertEqual(enlace.momentos, (0, 0, 0, 0, 0, 0))
+        _sys.stderr.write(
+            "MEDICION | P-271d | formula explicita de K3, C4 y arbol | 6, 8 y 0\n"
+        )
+
+    def test_p271e_gauss_bonnet_de_k4(self) -> None:
+        gauss = self._completa().descomposiciones_mobius[0].gauss_bonnet_2d
+        assert gauss is not None
+        self.assertEqual(gauss.curvaturas, (3, 3, 3, 3))
+        self.assertEqual(gauss.total, 12)
+        self.assertEqual(gauss.chi_2, 2)
+        self.assertEqual(gauss.delta_2d, 0)
+        self.assertEqual(gauss.formula_total, 12)
+        self.assertEqual(gauss.triangulos, 4)
+        self.assertTrue(gauss.aristas_en_dos_triangulos)
+        self.assertTrue(gauss.curvaturas_cierran)
+        self.assertTrue(gauss.total_cierra)
+        self.assertTrue(gauss.es_superficie_triangular_cerrada)
+        _sys.stderr.write(
+            "MEDICION | P-271e | Gauss-Bonnet de K4 | 12 = 12 + 0 cerrada\n"
+        )
+
+    def test_p271f_gauss_bonnet_de_k3_c4_y_arbol(self) -> None:
+        k3 = _gauss_bonnet_2d(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.curvaturas, (3, 3, 3))
+        self.assertEqual(k3.total, 9)
+        self.assertEqual(k3.chi_2, 1)
+        self.assertEqual(k3.delta_2d, 3)
+        self.assertEqual(k3.formula_total, 9)
+        self.assertFalse(k3.es_superficie_triangular_cerrada)
+        c4 = _gauss_bonnet_2d(((0, 1), (1, 2), (2, 3), (3, 0)), 4)
+        self.assertEqual(c4.curvaturas, (2, 2, 2, 2))
+        self.assertEqual(c4.total, 8)
+        self.assertEqual(c4.chi_2, 0)
+        self.assertEqual(c4.delta_2d, 8)
+        self.assertFalse(c4.es_superficie_triangular_cerrada)
+        p3 = _gauss_bonnet_2d(((0, 1), (1, 2)), 3)
+        self.assertEqual(p3.curvaturas, (4, 2, 4))
+        self.assertEqual(p3.total, 10)
+        self.assertEqual(p3.delta_2d, 4)
+        enlace = _gauss_bonnet_2d(((0, 1),), 2)
+        self.assertEqual(enlace.curvaturas, (4, 4))
+        self.assertEqual(enlace.total, 8)
+        self.assertEqual(enlace.delta_2d, 2)
+        self.assertFalse(enlace.es_superficie_triangular_cerrada)
+        _sys.stderr.write(
+            "MEDICION | P-271f | Gauss-Bonnet de K3, C4 y enlace | 9, 8 y 8\n"
+        )
+
+    def test_p271g_las_banderas_27_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+            "cotas_potencia_gram": True,
+            "laplaciano_foster_global": True,
+            "cirugia_kirchhoff": True,
+            "dualidad_matrix_tree": True,
+            "zeta_espectral_laplaciano": True,
+            "zeta_ihara_bass": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(**base, operador_hashimoto=True)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                curvatura_ricci_forman=True,
+                formula_explicita_ihara=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                curvatura_ricci_forman=True,
+                operador_hashimoto=True,
+                gauss_bonnet_2d=True,
+            )
+        FlujoTipado(
+            **base,
+            curvatura_ricci_forman=True,
+            operador_hashimoto=True,
+            formula_explicita_ihara=True,
+            gauss_bonnet_2d=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-271g | banderas 27 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p271h_la_red_refuta_cada_campo_del_anillo_27(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("hashimoto_arcos", [[0, 1]]),
+            ("hashimoto_matriz", [[0]]),
+            ("hashimoto_coeficientes", [1]),
+            ("hashimoto_grado", 11),
+            ("hashimoto_cota_grado", 11),
+            ("hashimoto_numero_arcos", 11),
+            ("hashimoto_suma_salidas", 23),
+            ("hashimoto_coincide_con_bass", False),
+            ("hashimoto_matriz_cierra", False),
+            ("formula_momentos", [0, 0, 24, 24, 0, 95]),
+            ("formula_orden_truncado", 5),
+            ("formula_identidad_cierra", False),
+            ("formula_primeros_cierran", False),
+            ("gauss_curvaturas", [3, 3, 3, 2]),
+            ("gauss_total", 11),
+            ("gauss_chi_2", 1),
+            ("gauss_delta_2d", 3),
+            ("gauss_formula_total", 9),
+            ("gauss_triangulos", 3),
+            ("gauss_aristas_en_dos_triangulos", False),
+            ("gauss_curvaturas_cierran", False),
+            ("gauss_total_cierra", False),
+            ("gauss_es_superficie_triangular_cerrada", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), self._completa().digest())
+        _sys.stderr.write(
+            "MEDICION | P-271h | cada campo del anillo 27 refuta | 23\n"
+        )
+
+    def test_p271i_el_verificador_recomputa_el_anillo_27(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("hashimoto_grado", 11),
+            ("hashimoto_numero_arcos", 11),
+            ("hashimoto_suma_salidas", 23),
+            ("formula_momentos", [0, 0, 24, 24, 0, 95]),
+            ("gauss_total", 11),
+            ("gauss_curvaturas", [3, 3, 3, 2]),
+            ("gauss_es_superficie_triangular_cerrada", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+
+        alterado = _json.loads(_json.dumps(datos))
+        alterado["descomposiciones_mobius"][0]["hashimoto_coeficientes"][3] = -7
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(alterado, self._procedencia(red))
+        sin_dependencia = _json.loads(_json.dumps(datos))
+        sin_dependencia["flujo_tipado"]["formula_explicita_ihara"] = False
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(sin_dependencia, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-271i | verificador autonomo recomputa el 27 | refuta\n"
+        )
+
+    def test_p271j_sin_banderas_el_anillo_26_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.operador_hashimoto)
+        self.assertIsNone(descomposicion.formula_explicita_ihara)
+        self.assertIsNone(descomposicion.gauss_bonnet_2d)
+        publicada = a_dict_red(red)["descomposiciones_mobius"][0]
+        for campo in (
+            "hashimoto_arcos",
+            "hashimoto_matriz",
+            "hashimoto_coeficientes",
+            "hashimoto_grado",
+            "hashimoto_cota_grado",
+            "hashimoto_numero_arcos",
+            "hashimoto_suma_salidas",
+            "hashimoto_coincide_con_bass",
+            "hashimoto_matriz_cierra",
+            "formula_momentos",
+            "formula_orden_truncado",
+            "formula_identidad_cierra",
+            "formula_primeros_cierran",
+            "gauss_curvaturas",
+            "gauss_total",
+            "gauss_chi_2",
+            "gauss_delta_2d",
+            "gauss_formula_total",
+            "gauss_triangulos",
+            "gauss_aristas_en_dos_triangulos",
+            "gauss_curvaturas_cierran",
+            "gauss_total_cierra",
+            "gauss_es_superficie_triangular_cerrada",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(
+            red.digest(),
+            "8849a80a715b63aa82dde7d9d7277902088a2e556c457006232e68219914adae",
+        )
+        self.assertEqual(desde_dict_red(a_dict_red(red)).digest(), red.digest())
+        completa26 = self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+            laplaciano_foster_global=True,
+            cirugia_kirchhoff=True,
+            dualidad_matrix_tree=True,
+            zeta_espectral_laplaciano=True,
+            zeta_ihara_bass=True,
+            curvatura_ricci_forman=True,
+        )
+        self.assertEqual(
+            completa26.digest(),
+            "044550aa9a30116f6b714aac43f060507ce49e8c5b706f293e6219ba491ee3bc",
+        )
+        completa = a_dict_red(self._completa())["descomposiciones_mobius"][0]
+        self.assertEqual(completa["ihara_grado"], 12)
+        self.assertEqual(completa["hashimoto_grado"], 12)
+        self.assertTrue(completa["gauss_es_superficie_triangular_cerrada"])
+        _sys.stderr.write(
+            "MEDICION | P-271j | anillo 27 apagado conserva el 26 | intacto\n"
         )

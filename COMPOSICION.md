@@ -1877,6 +1877,63 @@ verificador autónomo recompone la zeta espectral, el polinomio de Ihara–Bass 
 la curvatura de Ricci–Forman, y refuta cada campo movido a mano, una bandera
 sin su dependencia o un booleano falso (P-261f, P-261g, P-261h, P-261i).
 
+### Operador de Hashimoto, fórmula explícita y Gauss–Bonnet 2D
+
+El anillo 27 continúa la cascada espectral con tres piezas nuevas, también
+opt-in y estrictamente enteras. Las banderas exigen su lectura previa:
+`operador_hashimoto` (exige `curvatura_ricci_forman`), `formula_explicita_ihara`
+(exige `operador_hashimoto`) y `gauss_bonnet_2d` (exige
+`formula_explicita_ihara`).
+
+**27a — el operador de Hashimoto.** Para el nervio con `m = |E|` aristas, sea
+`A` el conjunto de sus `2m` arcos orientados `(u, v)` y `(v, u)`. La matriz de
+Hashimoto `B` es la adyacencia de `A` a `A`: `B[(u, v)][(v, w)] = 1` si
+`w ≠ u` y `0` en otro caso; un arco no puede continuar retrocediendo sobre sí
+mismo. `B ∈ {0, 1}^{2m × 2m}` y su número de unos es
+`Σ_e (deg(u) + deg(v) − 2)`. El motor calcula `det(I − uB)` sobre `Z[u]` por
+Bareiss entero y lo contrasta, coeficiente a coeficiente, con la zeta de
+Ihara–Bass del 26b: la identidad `det(I − uB) = Z_Γ(u)^{−1}` debe cerrar. Para
+K4 hay `12` arcos, `24` unos y el polinomio de grado `12`
+`1 − 8u³ − 6u⁴ + 16u⁶ + 24u⁷ − 3u⁸ − 16u⁹ − 24u¹⁰ + 16u¹²`; para K3, `6`
+arcos, `6` unos y `1 − 2u³ + u⁶`; para C4, `8` arcos y `1 − 2u⁴ + u⁸`; para un
+árbol, `B` no tiene ciclos y `det(I − uB) = 1` (P-271a, P-271b).
+
+**27b — la fórmula explícita de Ihara.** Con `N_k = tr(B^k)` para
+`k = 1, …, 6`, la fórmula explícita afirma `N_1 = N_2 = 0`, `N_3 = 6T` (con `T`
+el número de triángulos) y la identidad entre la inversa de la zeta y su
+derivada:
+
+    Z^{−1}(u) · (Σ_{k=1..6} N_k u^{k−1}) ≡ −d/du Z^{−1}(u)  (mod u⁶).
+
+El motor trunca a grado `6` y comprueba en enteros puros que los seis primeros
+coeficientes de la diferencia se anulan. Para K4 los momentos valen
+`(0, 0, 24, 24, 0, 96)`; para K3, `(0, 0, 6, 0, 0, 6)`; para C4,
+`(0, 0, 0, 8, 0, 0)`; para un árbol, todos cero (P-271c, P-271d).
+
+**27c — la curvatura de Gauss–Bonnet 2D.** Con `t(e)` triángulos que contienen
+la arista `e` y `t(v) = ½ Σ_{e ∋ v} t(e)` (entero, porque cada triángulo
+aporta dos aristas al vértice),
+
+    κ_v = 6 − 2 deg(v) + t(v),
+
+y la identidad global cierra en enteros puros:
+
+    Σ_v κ_v = 6 χ₂ + (2|E| − 3T),   χ₂ = |V| − |E| + T.
+
+`es_superficie_triangular_cerrada` exige `2|E| − 3T = 0`, `|E| > 0` y que cada
+arista pertenezca exactamente a dos triángulos (certificado por arista). En K4
+las cuatro curvaturas valen `+3`, la identidad da `12 = 6 · 2 + 0` y el nervio
+es una superficie triangular cerrada; en K3, `(3, 3, 3)` con `Δ₂ = 3`; en C4,
+`(2, 2, 2, 2)` con `Δ₂ = 8`; en un enlace, `(4, 4)` con `Δ₂ = 2`, ninguno
+cerrado (P-271e, P-271f).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 27 y el cuerpo serializado
+y el digest de los anillos 5 a 26 son idénticos byte a byte (P-271j). El
+verificador autónomo recompone el operador de Hashimoto, la fórmula explícita y
+la curvatura de Gauss–Bonnet, y refuta cada campo movido a mano, una bandera
+sin su dependencia o un booleano falso (P-271f, P-271g, P-271h, P-271i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2273,3 +2330,13 @@ sin su dependencia o un booleano falso (P-261f, P-261g, P-261h, P-261i).
 | cada campo del anillo 26 refuta su mutación | P-261h |
 | el verificador autónomo recomputa zeta espectral, Ihara–Bass y Ricci–Forman | P-261i |
 | sin banderas el anillo 25 no cambia | P-261j |
+| el operador de Hashimoto de K4 tiene `12` arcos y `24` unos | P-271a |
+| Hashimoto de K3, C4 y árbol cierra con `6`, `8` y `0` ciclos | P-271b |
+| la fórmula explícita de K4 da `0, 0, 24, 24, 0, 96` | P-271c |
+| la fórmula explícita de K3, C4 y árbol cierra con `6`, `8` y `0` | P-271d |
+| Gauss–Bonnet de K4 da `12 = 12 + 0` y superficie cerrada | P-271e |
+| Gauss–Bonnet de K3, C4 y enlace da `9`, `8` y `8` con `Δ₂ ≠ 0` | P-271f |
+| las banderas del anillo 27 exigen su lectura previa | P-271g |
+| cada campo del anillo 27 refuta su mutación | P-271h |
+| el verificador autónomo recomputa Hashimoto, fórmula explícita y Gauss–Bonnet | P-271i |
+| sin banderas el anillo 26 no cambia | P-271j |
