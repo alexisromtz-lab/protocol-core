@@ -141,6 +141,9 @@ from protocol.composicion import (  # noqa: E402
     _geodesicas_primas_ihara,
     _ecuacion_funcional_ihara,
     _hodge_simplicial_2d,
+    _energia_dirichlet_tellegen,
+    _capacidad_corte_energia,
+    _autonomia_cheeger_modular,
     _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
@@ -13354,4 +13357,528 @@ class TestRedAnillo28(_unittest.TestCase):
         self.assertEqual(completa["hodge_simplicial_chi"], 2)
         _sys.stderr.write(
             "MEDICION | P-281j | anillo 28 apagado conserva el 27 | intacto\n"
+        )
+
+
+class TestRedAnillo29(_unittest.TestCase):
+    """Falsadores del anillo 29: Tellegen, corte minimo y Cheeger."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        energia_dirichlet_tellegen: bool = False,
+        capacidad_corte_energia: bool = False,
+        autonomia_cheeger_modular: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+                laplaciano_foster_global=True,
+                cirugia_kirchhoff=True,
+                dualidad_matrix_tree=True,
+                zeta_espectral_laplaciano=True,
+                zeta_ihara_bass=True,
+                curvatura_ricci_forman=True,
+                operador_hashimoto=True,
+                formula_explicita_ihara=True,
+                gauss_bonnet_2d=True,
+                geodesicas_primas_ihara=True,
+                ecuacion_funcional_ihara=True,
+                hodge_simplicial_2d=True,
+                energia_dirichlet_tellegen=energia_dirichlet_tellegen,
+                capacidad_corte_energia=capacidad_corte_energia,
+                autonomia_cheeger_modular=autonomia_cheeger_modular,
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            energia_dirichlet_tellegen=True,
+            capacidad_corte_energia=True,
+            autonomia_cheeger_modular=True,
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo29", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p291a_la_energia_de_tellegen_en_k4_k3_c4_y_arbol(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0].energia_dirichlet_tellegen
+        assert k4 is not None
+        self.assertEqual(k4.energia_total, _Fraction(6))
+        self.assertEqual(k4.energia_util, _Fraction(5))
+        self.assertEqual(k4.energia_parasita, _Fraction(1))
+        self.assertEqual(k4.energia_rizo, _Fraction(1))
+        self.assertEqual(k4.energia_armonica, _Fraction(0))
+        self.assertEqual(k4.tellegen, _Fraction(5))
+        self.assertTrue(k4.gradiente_reconstruye)
+        self.assertTrue(k4.divergencia_nula)
+        self.assertTrue(k4.pitagoras_cierra)
+        self.assertTrue(k4.tellegen_cierra)
+        self.assertTrue(k4.rizo_cierra)
+        self.assertTrue(k4.descomposicion_cierra)
+        k3 = _energia_dirichlet_tellegen(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.energia_total, _Fraction(3))
+        self.assertEqual(k3.energia_util, _Fraction(8, 3))
+        self.assertEqual(k3.energia_rizo, _Fraction(1, 3))
+        self.assertEqual(k3.energia_armonica, _Fraction(0))
+        c4 = _energia_dirichlet_tellegen(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+        )
+        self.assertEqual(c4.energia_total, _Fraction(4))
+        self.assertEqual(c4.energia_util, _Fraction(3))
+        self.assertEqual(c4.energia_rizo, _Fraction(0))
+        self.assertEqual(c4.energia_armonica, _Fraction(1))
+        p4 = _energia_dirichlet_tellegen(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(p4.energia_total, _Fraction(3))
+        self.assertEqual(p4.energia_util, _Fraction(3))
+        self.assertEqual(p4.energia_parasita, _Fraction(0))
+        for energia in (k3, c4, p4):
+            self.assertTrue(energia.descomposicion_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-291a | Tellegen de K4, K3, C4 y P4 | "
+            "6=5+1+0, 3=8/3+1/3, 4=3+0+1, 3=3\n"
+        )
+
+    def test_p291b_la_energia_sin_aristas_y_la_divergencia(self) -> None:
+        vacio = _energia_dirichlet_tellegen((), 3)
+        self.assertEqual(vacio.aristas, ())
+        self.assertEqual(vacio.divergencia, (0, 0, 0))
+        self.assertEqual(vacio.energia_total, _Fraction(0))
+        self.assertEqual(vacio.energia_util, _Fraction(0))
+        self.assertEqual(vacio.tellegen, _Fraction(0))
+        self.assertTrue(vacio.descomposicion_cierra)
+        k4 = _energia_dirichlet_tellegen(
+            ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)), 4
+        )
+        self.assertEqual(k4.divergencia, (-3, -1, 1, 3))
+        self.assertEqual(
+            k4.potencial,
+            (
+                _Fraction(-3, 4),
+                _Fraction(-1, 4),
+                _Fraction(1, 4),
+                _Fraction(3, 4),
+            ),
+        )
+        self.assertEqual(
+            k4.gradiente,
+            (
+                _Fraction(1, 2),
+                _Fraction(1),
+                _Fraction(3, 2),
+                _Fraction(1, 2),
+                _Fraction(1),
+                _Fraction(1, 2),
+            ),
+        )
+        self.assertEqual(
+            k4.parasita,
+            (
+                _Fraction(1, 2),
+                _Fraction(0),
+                _Fraction(-1, 2),
+                _Fraction(1, 2),
+                _Fraction(0),
+                _Fraction(1, 2),
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-291b | grafo vacio y divergencia de K4 | 0 y (-3,-1,1,3)\n"
+        )
+
+    def test_p291c_el_flujo_maximo_entero_por_par(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0].capacidad_corte_energia
+        assert k4 is not None
+        self.assertEqual(k4.flujo_global, 3)
+        self.assertEqual(k4.par_critico, (0, 1))
+        self.assertEqual(k4.corte_global, 3)
+        self.assertEqual(k4.flujos, (3, 3, 3, 3, 3, 3))
+        self.assertTrue(all(producto >= 1 for producto in k4.productos))
+        self.assertTrue(k4.foster_cierra)
+        self.assertTrue(k4.cota_grado_cierra)
+        self.assertTrue(k4.corte_cierra)
+        self.assertTrue(k4.capacidad_cierra)
+        k3 = _capacidad_corte_energia(((0, 1), (1, 2), (2, 0)), 3)
+        self.assertEqual(k3.flujo_global, 2)
+        self.assertEqual(k3.flujos, (2, 2, 2))
+        c4 = _capacidad_corte_energia(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+        )
+        self.assertEqual(c4.flujo_global, 2)
+        p4 = _capacidad_corte_energia(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(p4.flujo_global, 1)
+        estrella = _capacidad_corte_energia(
+            ((0, 1), (0, 2), (0, 3)), 4
+        )
+        self.assertEqual(estrella.flujo_global, 1)
+        _sys.stderr.write(
+            "MEDICION | P-291c | flujo maximo de K4, K3, C4, P4, estrella | "
+            "3, 2, 2, 1, 1\n"
+        )
+
+    def test_p291d_el_flujo_maximo_en_grafos_partidos_y_vacios(self) -> None:
+        dos = _capacidad_corte_energia(((0, 1), (2, 3)), 4)
+        self.assertEqual(dos.pares, ((0, 1), (2, 3)))
+        self.assertEqual(dos.flujos, (1, 1))
+        self.assertEqual(dos.flujo_global, 1)
+        self.assertTrue(dos.foster_cierra)
+        vacio = _capacidad_corte_energia((), 3)
+        self.assertEqual(vacio.pares, ())
+        self.assertEqual(vacio.flujo_global, 0)
+        self.assertEqual(vacio.par_critico, (-1, -1))
+        self.assertEqual(vacio.corte_global, 0)
+        self.assertTrue(vacio.capacidad_cierra)
+        aislado = _capacidad_corte_energia(((0, 1),), 3)
+        self.assertEqual(aislado.pares, ((0, 1),))
+        self.assertEqual(aislado.flujo_global, 1)
+        self.assertTrue(aislado.capacidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-291d | flujo en dos aristas, vacio y aislado | 1, 0, 1\n"
+        )
+
+    def test_p291e_la_autonomia_y_la_constante_de_cheeger(self) -> None:
+        k4 = self._completa().descomposiciones_mobius[0].autonomia_cheeger_modular
+        assert k4 is not None
+        self.assertEqual(k4.volumen, 12)
+        self.assertEqual(k4.h, _Fraction(2, 3))
+        self.assertEqual(k4.autonomia, _Fraction(1, 3))
+        self.assertEqual(k4.conjunto_critico, (0, 1))
+        self.assertEqual(k4.volumen_critico, 6)
+        self.assertEqual(k4.corte_critico, 4)
+        self.assertEqual(k4.internas_criticas, 1)
+        self.assertEqual(k4.rayleigh, _Fraction(4, 3))
+        self.assertEqual(k4.cota_inferior, _Fraction(2, 9))
+        self.assertEqual(k4.cota_superior, _Fraction(4, 3))
+        self.assertTrue(k4.rayleigh_en_banda)
+        self.assertTrue(k4.rayleigh_cierra)
+        self.assertTrue(k4.autonomia_cierra)
+        self.assertTrue(k4.cheeger_cierra)
+        c4 = _autonomia_cheeger_modular(
+            ((0, 1), (1, 2), (2, 3), (3, 0)), 4
+        )
+        self.assertEqual(c4.h, _Fraction(1, 2))
+        self.assertEqual(c4.autonomia, _Fraction(1, 2))
+        self.assertEqual(c4.rayleigh, _Fraction(1))
+        p4 = _autonomia_cheeger_modular(((0, 1), (1, 2), (2, 3)), 4)
+        self.assertEqual(p4.h, _Fraction(1, 3))
+        self.assertEqual(p4.autonomia, _Fraction(2, 3))
+        estrella = _autonomia_cheeger_modular(((0, 1), (0, 2), (0, 3)), 4)
+        self.assertEqual(estrella.h, _Fraction(1))
+        self.assertEqual(estrella.autonomia, _Fraction(0))
+        for cheeger in (c4, p4, estrella):
+            self.assertTrue(cheeger.cheeger_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-291e | Cheeger de K4, C4, P4, estrella | "
+            "h=2/3, 1/2, 1/3, 1\n"
+        )
+
+    def test_p291f_cheeger_en_grafos_partidos_y_vacios(self) -> None:
+        dos = _autonomia_cheeger_modular(((0, 1), (2, 3)), 4)
+        self.assertEqual(dos.volumen, 4)
+        self.assertEqual(dos.h, _Fraction(0))
+        self.assertEqual(dos.autonomia, _Fraction(1))
+        self.assertEqual(dos.conjunto_critico, (0, 1))
+        self.assertEqual(dos.rayleigh, _Fraction(0))
+        self.assertTrue(dos.cheeger_cierra)
+        vacio = _autonomia_cheeger_modular((), 3)
+        self.assertEqual(vacio.volumen, 0)
+        self.assertEqual(vacio.h, _Fraction(0))
+        self.assertEqual(vacio.autonomia, _Fraction(1))
+        self.assertEqual(vacio.conjuntos, ())
+        self.assertTrue(vacio.cheeger_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-291f | Cheeger partido y vacio | h=0 y h=0\n"
+        )
+
+    def test_p291g_las_banderas_29_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+            "hodge_helmholtz": True,
+            "proyector_hodge_foster": True,
+            "cotas_potencia_gram": True,
+            "laplaciano_foster_global": True,
+            "cirugia_kirchhoff": True,
+            "dualidad_matrix_tree": True,
+            "zeta_espectral_laplaciano": True,
+            "zeta_ihara_bass": True,
+            "curvatura_ricci_forman": True,
+            "operador_hashimoto": True,
+            "formula_explicita_ihara": True,
+            "gauss_bonnet_2d": True,
+            "geodesicas_primas_ihara": True,
+            "ecuacion_funcional_ihara": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(**base, energia_dirichlet_tellegen=True)
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                hodge_simplicial_2d=True,
+                capacidad_corte_energia=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **base,
+                hodge_simplicial_2d=True,
+                energia_dirichlet_tellegen=True,
+                autonomia_cheeger_modular=True,
+            )
+        FlujoTipado(
+            **base,
+            hodge_simplicial_2d=True,
+            energia_dirichlet_tellegen=True,
+            capacidad_corte_energia=True,
+            autonomia_cheeger_modular=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-291g | banderas 29 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p291h_la_red_refuta_cada_campo_del_anillo_29(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("energia_tellegen_aristas", [[0, 1]]),
+            ("energia_tellegen_divergencia", [0, 0, 0, 0]),
+            ("energia_tellegen_potencial", [[0, 1]]),
+            ("energia_tellegen_gradiente", [[0, 1]]),
+            ("energia_tellegen_parasita", [[0, 1]]),
+            ("energia_tellegen_total", [5, 1]),
+            ("energia_tellegen_util", [6, 1]),
+            ("energia_tellegen_parasita_total", [1, 2]),
+            ("energia_tellegen_rizo", [0, 1]),
+            ("energia_tellegen_armonica", [1, 1]),
+            ("energia_tellegen_tellegen", [4, 1]),
+            ("energia_tellegen_gradiente_reconstruye", False),
+            ("energia_tellegen_divergencia_nula", False),
+            ("energia_tellegen_pitagoras", False),
+            ("energia_tellegen_identidad", False),
+            ("energia_tellegen_rizo_cierra", False),
+            ("energia_tellegen_cierra", False),
+            ("capacidad_corte_aristas", [[0, 1]]),
+            ("capacidad_corte_grados", [1, 1, 1, 1]),
+            ("capacidad_corte_pares", [[0, 2]]),
+            ("capacidad_corte_flujos", [1]),
+            ("capacidad_corte_resistencias", [[1, 1]]),
+            ("capacidad_corte_productos", [[1, 2]]),
+            ("capacidad_corte_lados", [[0]]),
+            ("capacidad_corte_tamanos", [1]),
+            ("capacidad_corte_flujo_global", 2),
+            ("capacidad_corte_par_critico", [0, 2]),
+            ("capacidad_corte_corte_global", 2),
+            ("capacidad_corte_foster", False),
+            ("capacidad_corte_cota_grado", False),
+            ("capacidad_corte_corte_cierra", False),
+            ("capacidad_corte_global_cierra", False),
+            ("capacidad_corte_cierra", False),
+            ("autonomia_cheeger_grados", [1, 1, 1, 1]),
+            ("autonomia_cheeger_volumen", 11),
+            ("autonomia_cheeger_conjuntos", [[0]]),
+            ("autonomia_cheeger_cortes", [0]),
+            ("autonomia_cheeger_ratios", [[1, 1]]),
+            ("autonomia_cheeger_h", [1, 2]),
+            ("autonomia_cheeger_autonomia", [1, 2]),
+            ("autonomia_cheeger_conjunto_critico", [1]),
+            ("autonomia_cheeger_volumen_critico", 1),
+            ("autonomia_cheeger_corte_critico", 0),
+            ("autonomia_cheeger_internas_criticas", 0),
+            ("autonomia_cheeger_vector_prueba", [[1, 1]]),
+            ("autonomia_cheeger_rayleigh", [1, 1]),
+            ("autonomia_cheeger_cota_inferior", [0, 1]),
+            ("autonomia_cheeger_cota_superior", [1, 1]),
+            ("autonomia_cheeger_rayleigh_en_banda", False),
+            ("autonomia_cheeger_rayleigh_cierra", False),
+            ("autonomia_cheeger_autonomia_cierra", False),
+            ("autonomia_cheeger_cierra", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), self._completa().digest())
+        _sys.stderr.write(
+            "MEDICION | P-291h | cada campo del anillo 29 refuta | %d\n"
+            % len(mutaciones)
+        )
+
+    def test_p291i_el_verificador_recomputa_el_anillo_29(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("energia_tellegen_total", [5, 1]),
+            ("energia_tellegen_util", [6, 1]),
+            ("energia_tellegen_identidad", False),
+            ("capacidad_corte_flujo_global", 2),
+            ("capacidad_corte_par_critico", [0, 2]),
+            ("capacidad_corte_foster", False),
+            ("autonomia_cheeger_h", [1, 2]),
+            ("autonomia_cheeger_rayleigh", [1, 1]),
+            ("autonomia_cheeger_cierra", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        for bandera, previa in (
+            ("energia_dirichlet_tellegen", "hodge_simplicial_2d"),
+            ("capacidad_corte_energia", "energia_dirichlet_tellegen"),
+            ("autonomia_cheeger_modular", "capacidad_corte_energia"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][previa] = False
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-291i | verificador autonomo recomputa el 29 | refuta\n"
+        )
+
+    def test_p291j_sin_banderas_el_anillo_28_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.energia_dirichlet_tellegen)
+        self.assertIsNone(descomposicion.capacidad_corte_energia)
+        self.assertIsNone(descomposicion.autonomia_cheeger_modular)
+        publicada = a_dict_red(red)["descomposiciones_mobius"][0]
+        for campo in (
+            "energia_tellegen_aristas",
+            "energia_tellegen_divergencia",
+            "energia_tellegen_potencial",
+            "energia_tellegen_gradiente",
+            "energia_tellegen_parasita",
+            "energia_tellegen_total",
+            "energia_tellegen_util",
+            "energia_tellegen_parasita_total",
+            "energia_tellegen_rizo",
+            "energia_tellegen_armonica",
+            "energia_tellegen_tellegen",
+            "energia_tellegen_gradiente_reconstruye",
+            "energia_tellegen_divergencia_nula",
+            "energia_tellegen_pitagoras",
+            "energia_tellegen_identidad",
+            "energia_tellegen_rizo_cierra",
+            "energia_tellegen_cierra",
+            "capacidad_corte_aristas",
+            "capacidad_corte_grados",
+            "capacidad_corte_pares",
+            "capacidad_corte_flujos",
+            "capacidad_corte_resistencias",
+            "capacidad_corte_productos",
+            "capacidad_corte_lados",
+            "capacidad_corte_tamanos",
+            "capacidad_corte_flujo_global",
+            "capacidad_corte_par_critico",
+            "capacidad_corte_corte_global",
+            "capacidad_corte_foster",
+            "capacidad_corte_cota_grado",
+            "capacidad_corte_corte_cierra",
+            "capacidad_corte_global_cierra",
+            "capacidad_corte_cierra",
+            "autonomia_cheeger_grados",
+            "autonomia_cheeger_volumen",
+            "autonomia_cheeger_conjuntos",
+            "autonomia_cheeger_cortes",
+            "autonomia_cheeger_ratios",
+            "autonomia_cheeger_h",
+            "autonomia_cheeger_autonomia",
+            "autonomia_cheeger_conjunto_critico",
+            "autonomia_cheeger_volumen_critico",
+            "autonomia_cheeger_corte_critico",
+            "autonomia_cheeger_internas_criticas",
+            "autonomia_cheeger_vector_prueba",
+            "autonomia_cheeger_rayleigh",
+            "autonomia_cheeger_cota_inferior",
+            "autonomia_cheeger_cota_superior",
+            "autonomia_cheeger_rayleigh_en_banda",
+            "autonomia_cheeger_rayleigh_cierra",
+            "autonomia_cheeger_autonomia_cierra",
+            "autonomia_cheeger_cierra",
+        ):
+            self.assertNotIn(campo, publicada)
+        completa28 = self._red(
+            4,
+            energia_dirichlet_tellegen=False,
+            capacidad_corte_energia=False,
+            autonomia_cheeger_modular=False,
+        )
+        self.assertEqual(
+            completa28.digest(),
+            "5302b59db41ac13bf1a0a899e506c5a1e6a7d5e6ff7cf0b5c52141f034b6873d",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(), red.digest()
+        )
+        completa = a_dict_red(self._completa())["descomposiciones_mobius"][0]
+        self.assertEqual(completa["energia_tellegen_total"], [6, 1])
+        self.assertEqual(completa["capacidad_corte_flujo_global"], 3)
+        self.assertEqual(completa["autonomia_cheeger_h"], [2, 3])
+        _sys.stderr.write(
+            "MEDICION | P-291j | anillo 29 apagado conserva el 28 | intacto\n"
         )

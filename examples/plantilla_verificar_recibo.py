@@ -8454,6 +8454,470 @@ def _hodge_simplicial_2d_dict(
     }
 
 
+def _laplaciano_nodal(
+    incidencia: Sequence[Sequence[int]], num_vertices: int
+) -> List[List[int]]:
+    """`L = D D^T` cuadrado, incluso sin aristas (anillo 29a)."""
+
+    columnas = len(incidencia[0]) if incidencia else 0
+    return [
+        [
+            sum(
+                incidencia[i][columna] * incidencia[j][columna]
+                for columna in range(columnas)
+            )
+            for j in range(num_vertices)
+        ]
+        for i in range(num_vertices)
+    ]
+
+
+def _flujo_maximo_entero(
+    aristas: Sequence[Tuple[int, int]],
+    num_vertices: int,
+    origen: int,
+    destino: int,
+) -> Tuple[int, Tuple[int, ...]]:
+    """Flujo maximo entero Edmonds-Karp en capacidad unitaria (anillo 29b)."""
+
+    if not (0 <= origen < num_vertices) or not (0 <= destino < num_vertices):
+        raise ValueError("el par de flujo sale del grafo")
+    if origen == destino:
+        return 0, (origen,)
+    aristas_orden = tuple(sorted(set(aristas)))
+    grafo: List[List[List[int]]] = [[] for _ in range(num_vertices)]
+    for primero, segundo in aristas_orden:
+        if primero == segundo:
+            continue
+        if not (0 <= primero < num_vertices) or not (0 <= segundo < num_vertices):
+            raise ValueError("la arista del flujo sale del grafo")
+        grafo[primero].append([segundo, 1, len(grafo[segundo])])
+        grafo[segundo].append([primero, 1, len(grafo[primero]) - 1])
+    flujo = 0
+    while True:
+        padre: List[Tuple[int, int]] = [(-1, -1)] * num_vertices
+        padre[origen] = (origen, -1)
+        cola = [origen]
+        cabeza = 0
+        while cabeza < len(cola) and padre[destino][0] < 0:
+            actual = cola[cabeza]
+            cabeza += 1
+            for indice, (vecino, capacidad, _reverso) in enumerate(
+                grafo[actual]
+            ):
+                if capacidad > 0 and padre[vecino][0] < 0:
+                    padre[vecino] = (actual, indice)
+                    cola.append(vecino)
+        if padre[destino][0] < 0:
+            break
+        aumento: Optional[int] = None
+        vertice = destino
+        while vertice != origen:
+            anterior, indice = padre[vertice]
+            capacidad = grafo[anterior][indice][1]
+            aumento = (
+                capacidad if aumento is None else min(aumento, capacidad)
+            )
+            vertice = anterior
+        if aumento is None or aumento <= 0:
+            raise ValueError("el flujo maximo no encontro aumento positivo")
+        vertice = destino
+        while vertice != origen:
+            anterior, indice = padre[vertice]
+            arco = grafo[anterior][indice]
+            arco[1] -= aumento
+            grafo[vertice][arco[2]][1] += aumento
+            vertice = anterior
+        flujo += aumento
+    visto = [False] * num_vertices
+    visto[origen] = True
+    cola = [origen]
+    cabeza = 0
+    while cabeza < len(cola):
+        actual = cola[cabeza]
+        cabeza += 1
+        for vecino, capacidad, _reverso in grafo[actual]:
+            if capacidad > 0 and not visto[vecino]:
+                visto[vecino] = True
+                cola.append(vecino)
+    lado = tuple(indice for indice in range(num_vertices) if visto[indice])
+    return flujo, lado
+
+
+def _energia_dirichlet_tellegen_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, _grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    num_aristas = len(aristas_orden)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    flujo = tuple(Fraction(1) for _ in range(num_aristas))
+    divergencia = tuple(
+        sum(
+            (incidencia[vertice][columna] for columna in range(num_aristas)),
+            0,
+        )
+        for vertice in range(num_vertices)
+    )
+    potencial = tuple(
+        sum(
+            (pseudo[i][j] * divergencia[j] for j in range(num_vertices)),
+            Fraction(0),
+        )
+        for i in range(num_vertices)
+    )
+    gradiente = tuple(
+        sum(
+            (
+                incidencia[vertice][columna] * potencial[vertice]
+                for vertice in range(num_vertices)
+            ),
+            Fraction(0),
+        )
+        for columna in range(num_aristas)
+    )
+    parasita = tuple(flujo[i] - gradiente[i] for i in range(num_aristas))
+    energia_total = _producto_punto(flujo, flujo)
+    energia_util = _producto_punto(gradiente, gradiente)
+    energia_parasita = _producto_punto(parasita, parasita)
+    tellegen = sum(
+        (potencial[i] * divergencia[i] for i in range(num_vertices)),
+        Fraction(0),
+    )
+    hodge = _hodge_simplicial_2d_dict(aristas_orden, num_vertices)
+    rizo = tuple(
+        Fraction(valor[0], valor[1])
+        for valor in hodge["hodge_simplicial_rizo"]  # type: ignore[union-attr]
+    )
+    armonico = tuple(
+        Fraction(valor[0], valor[1])
+        for valor in hodge["hodge_simplicial_armonico"]  # type: ignore[union-attr]
+    )
+    gradiente_reconstruye = gradiente == tuple(
+        Fraction(valor[0], valor[1])
+        for valor in hodge["hodge_simplicial_gradiente"]  # type: ignore[union-attr]
+    )
+    energia_rizo_h = Fraction(
+        hodge["hodge_simplicial_energia_rizo"][0],  # type: ignore[index]
+        hodge["hodge_simplicial_energia_rizo"][1],  # type: ignore[index]
+    )
+    energia_armonica_h = Fraction(
+        hodge["hodge_simplicial_energia_armonica"][0],  # type: ignore[index]
+        hodge["hodge_simplicial_energia_armonica"][1],  # type: ignore[index]
+    )
+    divergencia_nula = sum(divergencia, 0) == 0
+    pitagoras_cierra = energia_total == energia_util + energia_parasita
+    tellegen_cierra = energia_util == tellegen
+    rizo_cierra = (
+        all(
+            parasita[i] == rizo[i] + armonico[i]
+            for i in range(num_aristas)
+        )
+        and energia_parasita == energia_rizo_h + energia_armonica_h
+    )
+    descomposicion_cierra = all(
+        (
+            gradiente_reconstruye,
+            divergencia_nula,
+            pitagoras_cierra,
+            tellegen_cierra,
+            rizo_cierra,
+        )
+    )
+    if not descomposicion_cierra:
+        raise ValueError("la energia de Tellegen no cierra")
+    return {
+        "energia_tellegen_aristas": [
+            list(arista) for arista in aristas_orden
+        ],
+        "energia_tellegen_divergencia": list(divergencia),
+        "energia_tellegen_potencial": [
+            [valor.numerator, valor.denominator] for valor in potencial
+        ],
+        "energia_tellegen_gradiente": [
+            [valor.numerator, valor.denominator] for valor in gradiente
+        ],
+        "energia_tellegen_parasita": [
+            [valor.numerator, valor.denominator] for valor in parasita
+        ],
+        "energia_tellegen_total": [
+            energia_total.numerator,
+            energia_total.denominator,
+        ],
+        "energia_tellegen_util": [
+            energia_util.numerator,
+            energia_util.denominator,
+        ],
+        "energia_tellegen_parasita_total": [
+            energia_parasita.numerator,
+            energia_parasita.denominator,
+        ],
+        "energia_tellegen_rizo": [
+            energia_rizo_h.numerator,
+            energia_rizo_h.denominator,
+        ],
+        "energia_tellegen_armonica": [
+            energia_armonica_h.numerator,
+            energia_armonica_h.denominator,
+        ],
+        "energia_tellegen_tellegen": [
+            tellegen.numerator,
+            tellegen.denominator,
+        ],
+        "energia_tellegen_gradiente_reconstruye": gradiente_reconstruye,
+        "energia_tellegen_divergencia_nula": divergencia_nula,
+        "energia_tellegen_pitagoras": pitagoras_cierra,
+        "energia_tellegen_identidad": tellegen_cierra,
+        "energia_tellegen_rizo_cierra": rizo_cierra,
+        "energia_tellegen_cierra": descomposicion_cierra,
+    }
+
+
+def _capacidad_corte_energia_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    componente_de = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    pares: List[Tuple[int, int]] = []
+    flujos: List[int] = []
+    resistencias: List[Fraction] = []
+    productos: List[Fraction] = []
+    lados: List[Tuple[int, ...]] = []
+    tamanos: List[int] = []
+    for primero in range(num_vertices):
+        for segundo in range(primero + 1, num_vertices):
+            if componente_de[primero] != componente_de[segundo]:
+                continue
+            flujo, lado = _flujo_maximo_entero(
+                aristas_orden, num_vertices, primero, segundo
+            )
+            resistencia = (
+                pseudo[primero][primero]
+                + pseudo[segundo][segundo]
+                - 2 * pseudo[primero][segundo]
+            )
+            corte = tuple(
+                (a, b)
+                for a, b in aristas_orden
+                if ((a in lado) != (b in lado))
+            )
+            pares.append((primero, segundo))
+            flujos.append(flujo)
+            resistencias.append(resistencia)
+            productos.append(resistencia * flujo)
+            lados.append(lado)
+            tamanos.append(len(corte))
+    if pares:
+        indice_critico = 0
+        for indice in range(1, len(pares)):
+            if flujos[indice] < flujos[indice_critico]:
+                indice_critico = indice
+        flujo_global = flujos[indice_critico]
+        par_critico = pares[indice_critico]
+        corte_global = tamanos[indice_critico]
+    else:
+        flujo_global = 0
+        par_critico = (-1, -1)
+        corte_global = 0
+    foster_cierra = all(producto >= 1 for producto in productos)
+    cota_grado_cierra = all(
+        flujos[indice] <= min(grados[pares[indice][0]], grados[pares[indice][1]])
+        for indice in range(len(pares))
+    )
+    corte_cierra = all(
+        tamanos[indice] == flujos[indice] for indice in range(len(pares))
+    )
+    global_cierra = corte_global == flujo_global
+    capacidad_cierra = all(
+        (foster_cierra, cota_grado_cierra, corte_cierra, global_cierra)
+    )
+    if not capacidad_cierra:
+        raise ValueError("la capacidad de corte no cierra")
+    return {
+        "capacidad_corte_aristas": [
+            list(arista) for arista in aristas_orden
+        ],
+        "capacidad_corte_grados": list(grados),
+        "capacidad_corte_pares": [list(par) for par in pares],
+        "capacidad_corte_flujos": list(flujos),
+        "capacidad_corte_resistencias": [
+            [valor.numerator, valor.denominator] for valor in resistencias
+        ],
+        "capacidad_corte_productos": [
+            [valor.numerator, valor.denominator] for valor in productos
+        ],
+        "capacidad_corte_lados": [list(lado) for lado in lados],
+        "capacidad_corte_tamanos": list(tamanos),
+        "capacidad_corte_flujo_global": flujo_global,
+        "capacidad_corte_par_critico": list(par_critico),
+        "capacidad_corte_corte_global": corte_global,
+        "capacidad_corte_foster": foster_cierra,
+        "capacidad_corte_cota_grado": cota_grado_cierra,
+        "capacidad_corte_corte_cierra": corte_cierra,
+        "capacidad_corte_global_cierra": global_cierra,
+        "capacidad_corte_cierra": capacidad_cierra,
+    }
+
+
+def _autonomia_cheeger_modular_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    _, _, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    volumen = sum(grados, 0)
+    candidatos: List[Tuple[Fraction, Tuple[int, ...], int, int, int]] = []
+    if volumen > 0:
+        for mascara in range(1, (1 << num_vertices) - 1):
+            conjunto = tuple(
+                vertice
+                for vertice in range(num_vertices)
+                if mascara & (1 << vertice)
+            )
+            volumen_conjunto = sum(grados[vertice] for vertice in conjunto)
+            if volumen_conjunto == 0:
+                continue
+            if 2 * volumen_conjunto > volumen:
+                continue
+            corte = sum(
+                1
+                for a, b in aristas_orden
+                if ((mascara >> a) & 1) != ((mascara >> b) & 1)
+            )
+            internas = sum(
+                1
+                for a, b in aristas_orden
+                if ((mascara >> a) & 1) and ((mascara >> b) & 1)
+            )
+            candidatos.append(
+                (
+                    Fraction(corte, volumen_conjunto),
+                    conjunto,
+                    volumen_conjunto,
+                    corte,
+                    internas,
+                )
+            )
+    candidatos.sort(key=lambda fila: (fila[0], fila[1]))
+    conjuntos = tuple(fila[1] for fila in candidatos)
+    cortes = tuple(fila[3] for fila in candidatos)
+    ratios = tuple(fila[0] for fila in candidatos)
+    if not candidatos:
+        h = Fraction(0)
+        autonomia = Fraction(1)
+        conjunto_critico: Tuple[int, ...] = ()
+        volumen_critico = 0
+        corte_critico = 0
+        internas_criticas = 0
+        vector_prueba: Tuple[Fraction, ...] = ()
+        rayleigh = Fraction(0)
+    else:
+        h, conjunto_critico, volumen_critico, corte_critico, internas_criticas = (
+            candidatos[0]
+        )
+        autonomia = 1 - h
+        critico = set(conjunto_critico)
+        fraccion = Fraction(volumen_critico, volumen)
+        vector_prueba = tuple(
+            (Fraction(1) - fraccion if vertice in critico else -fraccion)
+            for vertice in range(num_vertices)
+        )
+        numerador = _producto_punto(
+            vector_prueba, _matriz_por_vector(laplaciano, vector_prueba)
+        )
+        denominador = sum(
+            (
+                Fraction(grados[vertice]) * vector_prueba[vertice] ** 2
+                for vertice in range(num_vertices)
+            ),
+            Fraction(0),
+        )
+        rayleigh = numerador / denominador
+    cota_inferior = h * h / 2
+    cota_superior = 2 * h
+    if candidatos:
+        rayleigh_cierra = rayleigh == Fraction(
+            corte_critico * volumen,
+            volumen_critico * (volumen - volumen_critico),
+        )
+        identidad_internas = (
+            2 * internas_criticas + corte_critico == volumen_critico
+        )
+        identidad_autonomia = autonomia == Fraction(
+            2 * internas_criticas, volumen_critico
+        )
+        rayleigh_en_banda = cota_inferior <= rayleigh <= cota_superior
+    else:
+        rayleigh_cierra = True
+        identidad_internas = True
+        identidad_autonomia = True
+        rayleigh_en_banda = cota_inferior <= rayleigh <= cota_superior
+    autonomia_cierra = (
+        identidad_internas
+        and identidad_autonomia
+        and Fraction(0) <= h <= Fraction(1)
+    )
+    cheeger_cierra = all(
+        (rayleigh_en_banda, rayleigh_cierra, autonomia_cierra)
+    )
+    if not cheeger_cierra:
+        raise ValueError("la autonomia de Cheeger no cierra")
+    return {
+        "autonomia_cheeger_grados": list(grados),
+        "autonomia_cheeger_volumen": volumen,
+        "autonomia_cheeger_conjuntos": [
+            list(conjunto) for conjunto in conjuntos
+        ],
+        "autonomia_cheeger_cortes": list(cortes),
+        "autonomia_cheeger_ratios": [
+            [valor.numerator, valor.denominator] for valor in ratios
+        ],
+        "autonomia_cheeger_h": [h.numerator, h.denominator],
+        "autonomia_cheeger_autonomia": [
+            autonomia.numerator,
+            autonomia.denominator,
+        ],
+        "autonomia_cheeger_conjunto_critico": list(conjunto_critico),
+        "autonomia_cheeger_volumen_critico": volumen_critico,
+        "autonomia_cheeger_corte_critico": corte_critico,
+        "autonomia_cheeger_internas_criticas": internas_criticas,
+        "autonomia_cheeger_vector_prueba": [
+            [valor.numerator, valor.denominator] for valor in vector_prueba
+        ],
+        "autonomia_cheeger_rayleigh": [
+            rayleigh.numerator,
+            rayleigh.denominator,
+        ],
+        "autonomia_cheeger_cota_inferior": [
+            cota_inferior.numerator,
+            cota_inferior.denominator,
+        ],
+        "autonomia_cheeger_cota_superior": [
+            cota_superior.numerator,
+            cota_superior.denominator,
+        ],
+        "autonomia_cheeger_rayleigh_en_banda": rayleigh_en_banda,
+        "autonomia_cheeger_rayleigh_cierra": rayleigh_cierra,
+        "autonomia_cheeger_autonomia_cierra": autonomia_cierra,
+        "autonomia_cheeger_cierra": cheeger_cierra,
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -8488,6 +8952,9 @@ def _descomposicion_mobius_de_corte(
     con_geodesicas: bool = False,
     con_funcional: bool = False,
     con_hodge_simplicial: bool = False,
+    con_energia_tellegen: bool = False,
+    con_capacidad_corte: bool = False,
+    con_autonomia_cheeger: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -8588,6 +9055,9 @@ def _descomposicion_mobius_de_corte(
     geodesicas_primas = None
     ecuacion_funcional = None
     hodge_simplicial = None
+    energia_tellegen = None
+    capacidad_corte = None
+    autonomia_cheeger = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -8752,6 +9222,27 @@ def _descomposicion_mobius_de_corte(
                                                                         k,
                                                                     )
                                                                 )
+                                                                if con_energia_tellegen:
+                                                                    energia_tellegen = (
+                                                                        _energia_dirichlet_tellegen_dict(
+                                                                            aristas_nervio,
+                                                                            k,
+                                                                        )
+                                                                    )
+                                                                    if con_capacidad_corte:
+                                                                        capacidad_corte = (
+                                                                            _capacidad_corte_energia_dict(
+                                                                                aristas_nervio,
+                                                                                k,
+                                                                            )
+                                                                        )
+                                                                        if con_autonomia_cheeger:
+                                                                            autonomia_cheeger = (
+                                                                                _autonomia_cheeger_modular_dict(
+                                                                                    aristas_nervio,
+                                                                                    k,
+                                                                                )
+                                                                            )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -9336,6 +9827,15 @@ def _descomposicion_mobius_de_corte(
         cuerpo["hodge_simplicial_cierra"] = hodge_simplicial[
             "hodge_simplicial_cierra"
         ]
+    if energia_tellegen is not None:
+        for clave, valor in energia_tellegen.items():
+            cuerpo[clave] = valor
+    if capacidad_corte is not None:
+        for clave, valor in capacidad_corte.items():
+            cuerpo[clave] = valor
+    if autonomia_cheeger is not None:
+        for clave, valor in autonomia_cheeger.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -9408,6 +9908,9 @@ def _analisis_cortes_red(
     geodesicas_primas_ihara: bool = False,
     ecuacion_funcional_ihara: bool = False,
     hodge_simplicial_2d: bool = False,
+    energia_dirichlet_tellegen: bool = False,
+    capacidad_corte_energia: bool = False,
+    autonomia_cheeger_modular: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -10175,6 +10678,9 @@ def _analisis_cortes_red(
                         con_geodesicas=geodesicas_primas_ihara,
                         con_funcional=ecuacion_funcional_ihara,
                         con_hodge_simplicial=hodge_simplicial_2d,
+                        con_energia_tellegen=energia_dirichlet_tellegen,
+                        con_capacidad_corte=capacidad_corte_energia,
+                        con_autonomia_cheeger=autonomia_cheeger_modular,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -11019,6 +11525,9 @@ def verificar_red(
             "geodesicas_primas_ihara",
             "ecuacion_funcional_ihara",
             "hodge_simplicial_2d",
+            "energia_dirichlet_tellegen",
+            "capacidad_corte_energia",
+            "autonomia_cheeger_modular",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -11736,6 +12245,39 @@ def verificar_red(
             raise ValueError(
                 "el Hodge simplicial 2D exige la ecuacion funcional"
             )
+        energia_dirichlet_tellegen_red = flujo_tipado.get(
+            "energia_dirichlet_tellegen", False
+        )
+        if not isinstance(energia_dirichlet_tellegen_red, bool):
+            raise ValueError("la energia de Dirichlet-Tellegen no es un booleano")
+        if energia_dirichlet_tellegen_red and not hodge_simplicial_2d_red:
+            raise ValueError(
+                "la energia de Dirichlet-Tellegen exige el Hodge simplicial"
+            )
+        capacidad_corte_energia_red = flujo_tipado.get(
+            "capacidad_corte_energia", False
+        )
+        if not isinstance(capacidad_corte_energia_red, bool):
+            raise ValueError("la capacidad de corte no es un booleano")
+        if (
+            capacidad_corte_energia_red
+            and not energia_dirichlet_tellegen_red
+        ):
+            raise ValueError(
+                "la capacidad de corte exige la energia de Dirichlet-Tellegen"
+            )
+        autonomia_cheeger_modular_red = flujo_tipado.get(
+            "autonomia_cheeger_modular", False
+        )
+        if not isinstance(autonomia_cheeger_modular_red, bool):
+            raise ValueError("la autonomia de Cheeger no es un booleano")
+        if (
+            autonomia_cheeger_modular_red
+            and not capacidad_corte_energia_red
+        ):
+            raise ValueError(
+                "la autonomia de Cheeger exige la capacidad de corte"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -11966,6 +12508,9 @@ def verificar_red(
             geodesicas_primas_ihara_red,
             ecuacion_funcional_ihara_red,
             hodge_simplicial_2d_red,
+            energia_dirichlet_tellegen_red,
+            capacidad_corte_energia_red,
+            autonomia_cheeger_modular_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

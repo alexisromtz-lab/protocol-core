@@ -2010,6 +2010,54 @@ verificador autónomo recompone las geodésicas primas, la ecuación funcional y
 el Hodge simplicial, y refuta cada campo movido a mano, una bandera sin su
 dependencia o un booleano falso (P-281g, P-281h, P-281i).
 
+### Energia de Dirichlet–Tellegen, corte minimo y autonomia de Cheeger
+
+El anillo 29 convierte el Hodge simplicial en una lectura energética y de
+conectividad. Las banderas siguen siendo opt-in y exigen su lectura previa:
+`energia_dirichlet_tellegen` (exige `hodge_simplicial_2d`),
+`capacidad_corte_energia` (exige `energia_dirichlet_tellegen`) y
+`autonomia_cheeger_modular` (exige `capacidad_corte_energia`).
+
+**29a — la energia de Tellegen.** Sobre el flujo constante `f = 1`, la
+divergencia entera `b = D f` y el potencial `φ = L⁺ b` separan
+
+    gradiente = Dᵀ φ,
+    E_útil = ‖gradiente‖² = ⟨φ, b⟩,
+    E_parásita = ‖f‖² − E_útil = ‖rizo‖² + ‖armónica‖².
+
+El motor recomputa `L⁺` con la pseudoinversa nodal y publica la identidad de
+Tellegen `E_útil = ⟨φ, b⟩`, la reconstrucción del gradiente y la suma de
+Pitágoras. En K4, `6 = 5 + 1 + 0`; en K3, `3 = 8/3 + 1/3 + 0`; en C4,
+`4 = 3 + 0 + 1`; en P4, `3 = 3 + 0 + 0` (P-291a, P-291b).
+
+**29b — el flujo maximo y el corte minimo.** Sobre capacidades unitarias y
+cada par de vértices de una misma componente, un Edmonds–Karp entero calcula
+`Φ(u, v)` sin salir de `int`. La resistencia efectiva `R(u, v)` sale de `L⁺`
+y el motor certifica la cota de Foster `R · Φ ≥ 1`, la cota de grado
+`Φ ≤ min(deg u, deg v)` y un testigo de corte `|δ(S)| = Φ`. El valor global
+es el mínimo sobre los pares y el par crítico se elige lexicográficamente. En
+K4, `Φ = 3`; en K3 y C4, `Φ = 2`; en P4 y en la estrella, `Φ = 1`; sin pares,
+`Φ = 0` (P-291c, P-291d).
+
+**29c — la autonomia modular y Cheeger.** Para `S` no vacío con
+`vol(S) ≤ vol(G)/2` el motor publica
+
+    α_aut(S) = 1 − |δ(S)| / vol(S) = 2 |E(S)| / vol(S),
+    h(Γ) = min_S |δ(S)| / vol(S),
+    R(S) = |δ(S)| vol(G) / [vol(S)(vol(G) − vol(S))],
+
+y certifica la banda `h²/2 ≤ R(S) ≤ 2h`. En K4, `h = 2/3`, `α = 1/3`,
+`R = 4/3`; en K3, `h = 1`, `α = 0`, `R = 3/2`; en C4, `h = 1/2`; en P4,
+`h = 1/3`; en la estrella, `h = 1` con `α = 0`; en un grafo partido,
+`h = 0` con `α = 1` (P-291e, P-291f).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 29 y el cuerpo serializado
+y el digest de los anillos 5 a 28 son idénticos byte a byte (P-291j). El
+verificador autónomo recompone la energía, el flujo máximo y la autonomía de
+Cheeger, y refuta cada campo movido a mano, una bandera sin su dependencia o
+un booleano falso (P-291g, P-291h, P-291i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2426,3 +2474,13 @@ dependencia o un booleano falso (P-281g, P-281h, P-281i).
 | cada campo del anillo 28 refuta su mutación | P-281h |
 | el verificador autónomo recomputa primas, ecuación funcional y Hodge | P-281i |
 | sin banderas el anillo 27 no cambia | P-281j |
+| la energía de Tellegen de K4, K3, C4 y P4 da `6 = 5 + 1 + 0`, `3 = 8/3 + 1/3`, `4 = 3 + 0 + 1` y `3 = 3` | P-291a |
+| el grafo vacío no emite energía y la divergencia de K4 vale `(-3, -1, 1, 3)` | P-291b |
+| el flujo máximo de K4, K3, C4, P4 y la estrella vale `3`, `2`, `2`, `1` y `1` | P-291c |
+| el flujo en dos aristas, vacío y aislado vale `1`, `0` y `1` | P-291d |
+| Cheeger de K4, C4, P4 y la estrella da `h = 2/3`, `1/2`, `1/3` y `1` | P-291e |
+| Cheeger de un grafo partido y vacío da `h = 0` con autonomía `1` | P-291f |
+| las banderas del anillo 29 exigen su lectura previa | P-291g |
+| cada campo del anillo 29 refuta su mutación | P-291h |
+| el verificador autónomo recomputa energía, flujo máximo y Cheeger | P-291i |
+| sin banderas el anillo 28 no cambia | P-291j |

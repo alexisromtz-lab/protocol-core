@@ -3903,6 +3903,9 @@ def _red_de_prueba(
     geodesicas_primas_ihara: bool = False,
     ecuacion_funcional_ihara: bool = False,
     hodge_simplicial_2d: bool = False,
+    energia_dirichlet_tellegen: bool = False,
+    capacidad_corte_energia: bool = False,
+    autonomia_cheeger_modular: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3975,6 +3978,9 @@ def _red_de_prueba(
             geodesicas_primas_ihara,
             ecuacion_funcional_ihara,
             hodge_simplicial_2d,
+            energia_dirichlet_tellegen,
+            capacidad_corte_energia,
+            autonomia_cheeger_modular,
         ),
     )
 
@@ -5634,6 +5640,136 @@ def _auto_test_anillo28(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo29(directorio: str) -> int:
+    """Ejercita la energia de Tellegen, el corte minimo y Cheeger (29).
+
+    Sobre K4 la energia constante se parte como `6 = 5 + 1 + 0`, el flujo
+    maximo global vale `3` y la autonomia modular es `1/3` con `h = 2/3`.
+    Sobre K3 la energia vale `3 = 8/3 + 1/3 + 0`, el flujo maximo `2` y la
+    autonomia `0` con `h = 1`. En ambos casos la cota de Foster `R Phi >= 1`
+    y la banda `h^2/2 <= R <= 2h` cierran por enteros y fracciones.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+    )
+    banderas = dict(
+        base,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        **banderas,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("energia_dirichlet_tellegen") is not True
+        or datos["flujo_tipado"].get("capacidad_corte_energia") is not True
+        or datos["flujo_tipado"].get("autonomia_cheeger_modular") is not True
+        or descomposicion.get("energia_tellegen_total") != [6, 1]
+        or descomposicion.get("energia_tellegen_util") != [5, 1]
+        or descomposicion.get("energia_tellegen_rizo") != [1, 1]
+        or descomposicion.get("energia_tellegen_armonica") != [0, 1]
+        or descomposicion.get("energia_tellegen_tellegen") != [5, 1]
+        or descomposicion.get("energia_tellegen_pitagoras") is not True
+        or descomposicion.get("energia_tellegen_identidad") is not True
+        or descomposicion.get("energia_tellegen_cierra") is not True
+        or descomposicion.get("capacidad_corte_flujo_global") != 3
+        or descomposicion.get("capacidad_corte_par_critico") != [0, 1]
+        or descomposicion.get("capacidad_corte_foster") is not True
+        or descomposicion.get("capacidad_corte_cota_grado") is not True
+        or descomposicion.get("capacidad_corte_cierra") is not True
+        or descomposicion.get("autonomia_cheeger_h") != [2, 3]
+        or descomposicion.get("autonomia_cheeger_autonomia") != [1, 3]
+        or descomposicion.get("autonomia_cheeger_rayleigh") != [4, 3]
+        or descomposicion.get("autonomia_cheeger_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 29 no es exacto en K4")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 29 no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        **banderas,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("energia_tellegen_total") != [3, 1]
+        or triangulo_datos.get("energia_tellegen_util") != [8, 3]
+        or triangulo_datos.get("energia_tellegen_rizo") != [1, 3]
+        or triangulo_datos.get("energia_tellegen_armonica") != [0, 1]
+        or triangulo_datos.get("capacidad_corte_flujo_global") != 2
+        or triangulo_datos.get("autonomia_cheeger_h") != [1, 1]
+        or triangulo_datos.get("autonomia_cheeger_autonomia") != [0, 1]
+        or triangulo_datos.get("autonomia_cheeger_rayleigh") != [3, 2]
+        or triangulo_datos.get("autonomia_cheeger_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 29 no es exacto en K3")
+        return 1
+    if desde_dict_red(a_dict_red(triangulo_red)).digest() != (
+        triangulo_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red triangular del anillo 29 no revalida")
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -5765,7 +5901,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # verificador.
         if _auto_test_anillo28(segundo) != 0:
             return 1
-        print("AUTOTEST | 27 comprobaciones | conforme")
+        # 28 · los casos sinteticos del anillo 29 (energia de Tellegen,
+        # flujo maximo y autonomia de Cheeger) pasan por el verificador.
+        if _auto_test_anillo29(segundo) != 0:
+            return 1
+        print("AUTOTEST | 28 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)
