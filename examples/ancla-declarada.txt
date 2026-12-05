@@ -43,6 +43,11 @@
 # 2026-12-05, cuarto acto: el anillo 25 anade el laplaciano nodal, la cirugia de
 # Kirchhoff y la dualidad nodal-ciclica; la pagina del censo cambia de digest
 # (245053c8… -> ca015005…). Se reancla en el commit que publica la pagina nueva.
+#
+# 2026-12-05, quinto acto: el anillo 26 anade la zeta espectral del laplaciano,
+# la zeta de Ihara-Bass y la curvatura de Ricci-Forman; la pagina del censo
+# cambia de digest (ca015005… -> a95a8b00…). Se reancla en el commit que publica
+# la pagina nueva.
 repositorio=github.com/alexisromtz-lab/protocol-core
-ancla=5ceb43c1f7747028136fe26dca70fd97ac03fe9a
+ancla=cb347dccfb11741a7ae588dfcdbf7c9b9c4789e1
 ruta=examples/predicado-censo.json
