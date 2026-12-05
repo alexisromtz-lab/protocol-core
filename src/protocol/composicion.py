@@ -76,7 +76,7 @@ from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
 from functools import lru_cache
-from math import gcd
+from math import gcd, isqrt
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .ausencia import Testigo, VeredictoDeAusencia
@@ -2182,6 +2182,16 @@ class FlujoTipado:
     #: Anillo 23c: publica cotas racionales exactas del espectro de `G~`.
     #: Exige `hodge_ciclos`.
     cotas_espectrales_gram: bool = False
+    #: Anillo 24a: publica la descomposicion discreta de Hodge-Helmholtz del
+    #: flujo canonico en parte gradiente y parte ciclica. Exige
+    #: `cotas_espectrales_gram`; apagado por defecto.
+    hodge_helmholtz: bool = False
+    #: Anillo 24b: publica el proyector ciclico entero escalado y la ley
+    #: exacta de Foster. Exige `hodge_helmholtz`.
+    proyector_hodge_foster: bool = False
+    #: Anillo 24c: publica la invariancia de gauge y el refinamiento
+    #: cuadratico del espectro. Exige `proyector_hodge_foster`.
+    cotas_potencia_gram: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2394,6 +2404,21 @@ class FlujoTipado:
                 "cotas_espectrales_gram",
                 self.cotas_espectrales_gram,
                 self.hodge_ciclos,
+            ),
+            (
+                "hodge_helmholtz",
+                self.hodge_helmholtz,
+                self.cotas_espectrales_gram,
+            ),
+            (
+                "proyector_hodge_foster",
+                self.proyector_hodge_foster,
+                self.hodge_helmholtz,
+            ),
+            (
+                "cotas_potencia_gram",
+                self.cotas_potencia_gram,
+                self.proyector_hodge_foster,
             ),
         ):
             if not isinstance(valor, bool):
@@ -3439,6 +3464,104 @@ class CotasEspectralesGram:
 
 
 @dataclass(frozen=True)
+class HodgeHelmholtz:
+    """Descomposicion ortogonal discreta de un flujo de interfaz (anillo 24a).
+
+    Sea `D` la incidencia nodo-arista orientada `(min, max)` del nervio y
+    `f` el flujo canonico de prueba `(1, ..., 1) in Z^{|E|}`. El flujo se
+    separa de forma exacta en
+
+        f = f_grad + f_ciclo,
+        f_ciclo = (1 / tau) B~_C^T adj(G~) B~_C f,
+        f_grad = f - f_ciclo.
+
+    `f_ciclo` es la proyeccion ortogonal de `f` sobre el espacio de ciclos:
+    `D f_ciclo = 0` (solenoidal puro) y `B~_C f_grad = 0` (irrotacional puro).
+    Las energias son racionales exactas y cumplen el **Teorema de Pitagoras
+    discreto** `||f||^2 = ||f_grad||^2 + ||f_ciclo||^2`; la razon de
+    frustracion ciclica `rho = ||f_ciclo||^2 / ||f||^2` vive en `[0, 1]`.
+    Ningun campo usa `float`: enteros y `Fraction` solamente.
+    """
+
+    incidencia_nodos: Tuple[Tuple[int, ...], ...] = ()
+    flujo_interfaz: Tuple[int, ...] = ()
+    flujo_ciclico: Tuple[Fraction, ...] = ()
+    flujo_gradiente: Tuple[Fraction, ...] = ()
+    energia_total: int = 0
+    energia_gradiente: Fraction = Fraction(0)
+    energia_ciclica: Fraction = Fraction(0)
+    razon_frustracion_ciclica: Fraction = Fraction(0)
+    conservacion_nodal: bool = True
+    holonomia_nula_gradiente: bool = True
+    ortogonalidad_hodge: bool = True
+    pitagoras_discreto: bool = True
+
+
+@dataclass(frozen=True)
+class ProyectorHodgeFoster:
+    """Proyector ciclico entero escalado y ley exacta de Foster (anillo 24b).
+
+    Con `Pi_C = B~_C^T adj(G~) B~_C in Z^{|E| x |E|}` y
+    `Pi_grad = tau I - Pi_C`, se verifica `Pi_C^2 = tau Pi_C`,
+    `Pi_grad^2 = tau Pi_grad` y `Pi_C Pi_grad = 0`. Las trazas cuentan los
+    grados de libertad: `tr(Pi_C) = tau b_1` y
+    `tr(Pi_grad) = tau (|V| - c)`. La resistencia efectiva por interfaz es
+
+        R_eff(e) = (Pi_grad)_{ee} / tau in Q cap [0, 1],
+
+    y la **ley exacta de Foster** cierra `sum_e R_eff(e) = |V| - c`: un puente
+    aporta `1`, una arista en un triangulo `2/3`, cada arista de K4 `1/2`.
+    """
+
+    proyector_ciclico: Tuple[Tuple[int, ...], ...] = ()
+    proyector_gradiente: Tuple[Tuple[int, ...], ...] = ()
+    tau: int = 1
+    idempotencia_ciclica: bool = True
+    idempotencia_gradiente: bool = True
+    ortogonalidad_proyectores: bool = True
+    traza_ciclica: int = 0
+    traza_gradiente: int = 0
+    traza_ciclica_esperada: int = 0
+    traza_gradiente_esperada: int = 0
+    resistencias_efectivas: Tuple[Fraction, ...] = ()
+    suma_resistencias: Fraction = Fraction(0)
+    suma_resistencias_esperada: int = 0
+    ley_foster: bool = True
+
+
+@dataclass(frozen=True)
+class CotasPotenciaGram:
+    """Invariancia de gauge y refinamiento cuadratico del espectro (24c).
+
+    Un cambio de base unimodular `U in GL_{b_1}(Z)` de los ciclos
+    fundamentales transforma `B~_C -> U B~_C`, pero deja intactos el proyector
+    `Pi_C` y las resistencias efectivas `R_eff`: son objetos del espacio de
+    interfaces, no de la base elegida. El refinamiento cuadratico usa los
+    rastros `tr(G~^2)` y `tr(adj(G~)^2)` para acotar sin raices ni `float`:
+
+        lambda_max <= ceil(sqrt(tr(G~^2))),
+        lambda_min >= tau / ceil(sqrt(tr(adj(G~)^2))).
+
+    Las dos cotas racionales quedan dentro de las cotas lineales del anillo
+    23c. El signo del polinomio caracteristico se comprueba fuera del intervalo
+    refinado: `(-1)^{b_1} chi(x) > 0` por debajo y `chi(x) > 0` por encima.
+    """
+
+    matriz_gauge: Tuple[Tuple[int, ...], ...] = ()
+    proyector_ciclico_invariante: bool = True
+    resistencias_invariantes: bool = True
+    traza_gram_cuadrado: int = 0
+    traza_adjunta_cuadrado: int = 0
+    raiz_techo_gram: int = 0
+    raiz_techo_adjunta: int = 0
+    lambda_min_cuad: Fraction = Fraction(0)
+    lambda_max_cuad: int = 0
+    kappa_cuad: Fraction = Fraction(0)
+    signo_bajo_positivo: bool = True
+    signo_alto_positivo: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -3504,6 +3627,15 @@ class DescomposicionMobius:
     #: Anillo 23c: cotas racionales del espectro de `G~`. Exige
     #: `cotas_espectrales_gram`.
     cotas_espectrales_gram: Optional[CotasEspectralesGram] = None
+    #: Anillo 24a: descomposicion discreta de Hodge-Helmholtz del flujo
+    #: canonico en parte gradiente y parte ciclica. Exige `hodge_helmholtz`.
+    hodge_helmholtz: Optional[HodgeHelmholtz] = None
+    #: Anillo 24b: proyector ciclico entero escalado y ley exacta de Foster.
+    #: Exige `proyector_hodge_foster`.
+    proyector_hodge_foster: Optional[ProyectorHodgeFoster] = None
+    #: Anillo 24c: invariancia de gauge y refinamiento cuadratico del
+    #: espectro. Exige `cotas_potencia_gram`.
+    cotas_potencia_gram: Optional[CotasPotenciaGram] = None
 
 
 def _granularidad_de_conversiones(
@@ -8706,6 +8838,507 @@ def _cotas_espectrales_de_gram(
     )
 
 
+def _techo_raiz_entera(valor: int) -> int:
+    """Menor entero `q >= 0` con `q^2 >= valor` (sin `float`, sin `math.ceil`)."""
+
+    if valor < 0:
+        raise ContratoViolado("la raiz techo exige un valor no negativo", valor=valor)
+    raiz = isqrt(valor)
+    return raiz if raiz * raiz == valor else raiz + 1
+
+
+def _incidencia_nodo_arista(
+    aristas: Sequence[Tuple[int, int]], k: int
+) -> Tuple[Tuple[int, ...], ...]:
+    """Incidencia nodo-arista orientada `D` (anillo 24a).
+
+    Cada columna es una arista canonica `(min, max)` del nervio: `-1` en el
+    vertice menor y `+1` en el mayor. Su propiedad central es `D B~_C^T = 0`:
+    toda circulacion de ciclos tiene divergencia nodal nula.
+    """
+
+    if k < 1:
+        raise ContratoViolado("el nervio no tiene modulos", valor=k)
+    aristas_orden = tuple(sorted(set(aristas)))
+    incidencia = [[0] * len(aristas_orden) for _ in range(k)]
+    for columna, (primero, segundo) in enumerate(aristas_orden):
+        if (
+            primero == segundo
+            or not (0 <= primero < k)
+            or not (0 <= segundo < k)
+        ):
+            raise ContratoViolado(
+                "la arista del nervio sale del grafo", valor=(primero, segundo)
+            )
+        minimo, maximo = (
+            (primero, segundo) if primero < segundo else (segundo, primero)
+        )
+        incidencia[minimo][columna] = -1
+        incidencia[maximo][columna] = 1
+    return tuple(tuple(fila) for fila in incidencia)
+
+
+def _hodge_helmholtz(
+    incidencia_nodos: Sequence[Sequence[int]],
+    incidencia_ciclos: Sequence[Sequence[int]],
+    gram: Sequence[Sequence[int]],
+    adjunta: Sequence[Sequence[int]],
+    tau: int,
+    num_aristas: int,
+    num_vertices: int,
+) -> HodgeHelmholtz:
+    """Descompone `f = (1, ..., 1)` en gradiente exacto y ciclo `(24a)`.
+
+    La parte ciclica es `f_ciclo = (1/tau) B~_C^T adj(G~) B~_C f`; la parte
+    gradiente es `f_grad = f - f_ciclo`. Se comprueban las cuatro identidades
+    del teorema: `D f_ciclo = 0`, `B~_C f_grad = 0`, ortogonalidad y el
+    teorema de Pitagoras discreto. Sin ciclos publica `f_ciclo = 0` y
+    `f_grad = f`.
+    """
+
+    n = len(incidencia_ciclos)
+    if len(incidencia_nodos) != num_vertices:
+        raise ContratoViolado(
+            "la incidencia nodal no cubre los vertices",
+            filas=len(incidencia_nodos),
+            vertices=num_vertices,
+        )
+    for fila in incidencia_nodos:
+        if len(fila) != num_aristas:
+            raise ContratoViolado("la incidencia nodal no cubre las aristas")
+    if n != len(gram):
+        raise ContratoViolado(
+            "la incidencia ciclica no concuerda con el Gram orientado",
+            filas=n,
+            gram=len(gram),
+        )
+    for fila in incidencia_ciclos:
+        if len(fila) != num_aristas:
+            raise ContratoViolado("la incidencia ciclica no cubre las aristas")
+    if n:
+        for vertice in range(num_vertices):
+            for ciclo in range(n):
+                valor = sum(
+                    incidencia_nodos[vertice][columna]
+                    * incidencia_ciclos[ciclo][columna]
+                    for columna in range(num_aristas)
+                )
+                if valor != 0:
+                    raise ContratoViolado(
+                        "la incidencia nodal no anula los ciclos",
+                        valor=(vertice, ciclo, valor),
+                    )
+    flujo = tuple(1 for _ in range(num_aristas))
+    if n == 0:
+        flujo_ciclico = tuple(Fraction(0) for _ in range(num_aristas))
+    else:
+        if tau <= 0:
+            raise ContratoViolado(
+                "la descomposicion de Hodge exige determinante positivo",
+                valor=tau,
+            )
+        holonomia = [
+            sum(
+                incidencia_ciclos[i][columna]
+                for columna in range(num_aristas)
+            )
+            for i in range(n)
+        ]
+        adj_w = [
+            sum(adjunta[i][j] * holonomia[j] for j in range(n))
+            for i in range(n)
+        ]
+        flujo_ciclico = tuple(
+            Fraction(
+                sum(
+                    incidencia_ciclos[i][columna] * adj_w[i]
+                    for i in range(n)
+                ),
+                tau,
+            )
+            for columna in range(num_aristas)
+        )
+    flujo_gradiente = tuple(
+        Fraction(flujo[columna]) - flujo_ciclico[columna]
+        for columna in range(num_aristas)
+    )
+    conservacion_nodal = all(
+        sum(
+            incidencia_nodos[vertice][columna] * flujo_ciclico[columna]
+            for columna in range(num_aristas)
+        )
+        == 0
+        for vertice in range(num_vertices)
+    )
+    holonomia_nula = all(
+        sum(
+            incidencia_ciclos[i][columna] * flujo_gradiente[columna]
+            for columna in range(num_aristas)
+        )
+        == 0
+        for i in range(n)
+    )
+    ortogonalidad = (
+        sum(
+            flujo_ciclico[columna] * flujo_gradiente[columna]
+            for columna in range(num_aristas)
+        )
+        == 0
+    )
+    energia_total = sum(valor * valor for valor in flujo)
+    energia_gradiente = sum(valor * valor for valor in flujo_gradiente)
+    energia_ciclica = sum(valor * valor for valor in flujo_ciclico)
+    pitagoras = Fraction(energia_total) == energia_gradiente + energia_ciclica
+    razon = (
+        Fraction(0)
+        if energia_total == 0
+        else energia_ciclica / Fraction(energia_total)
+    )
+    if not (Fraction(0) <= razon <= Fraction(1)):
+        raise ContratoViolado(
+            "la razon de frustracion ciclica sale de la unidad",
+            valor=str(razon),
+        )
+    if not (
+        conservacion_nodal and holonomia_nula and ortogonalidad and pitagoras
+    ):
+        raise ContratoViolado(
+            "la descomposicion de Hodge no cierra",
+            conservacion=conservacion_nodal,
+            holonomia_nula=holonomia_nula,
+            ortogonalidad=ortogonalidad,
+            pitagoras=pitagoras,
+        )
+    return HodgeHelmholtz(
+        incidencia_nodos=tuple(tuple(fila) for fila in incidencia_nodos),
+        flujo_interfaz=flujo,
+        flujo_ciclico=flujo_ciclico,
+        flujo_gradiente=flujo_gradiente,
+        energia_total=energia_total,
+        energia_gradiente=energia_gradiente,
+        energia_ciclica=energia_ciclica,
+        razon_frustracion_ciclica=razon,
+        conservacion_nodal=conservacion_nodal,
+        holonomia_nula_gradiente=holonomia_nula,
+        ortogonalidad_hodge=ortogonalidad,
+        pitagoras_discreto=pitagoras,
+    )
+
+
+def _proyector_hodge_foster(
+    incidencia_ciclos: Sequence[Sequence[int]],
+    gram: Sequence[Sequence[int]],
+    adjunta: Sequence[Sequence[int]],
+    tau: int,
+    num_aristas: int,
+    num_vertices: int,
+    componentes: int,
+) -> ProyectorHodgeFoster:
+    """Proyector ciclico entero escalado y ley exacta de Foster `(24b)`.
+
+    `Pi_C = B~_C^T adj(G~) B~_C` y `Pi_grad = tau I - Pi_C`. Se verifica la
+    idempotencia escalada `Pi_C^2 = tau Pi_C`, `Pi_grad^2 = tau Pi_grad`, la
+    ortogonalidad `Pi_C Pi_grad = 0` y las trazas `tau b_1` y `tau(|V|-c)`.
+    La resistencia efectiva `R_eff(e) = (Pi_grad)_{ee}/tau` cierra
+    `sum_e R_eff(e) = |V| - c` (ley de Foster).
+    """
+
+    n = len(incidencia_ciclos)
+    if len(gram) != n:
+        raise ContratoViolado(
+            "la incidencia ciclica no concuerda con el Gram orientado"
+        )
+    if tau <= 0:
+        raise ContratoViolado(
+            "el proyector de Hodge exige determinante positivo", valor=tau
+        )
+    if num_vertices < 1 or componentes < 1:
+        raise ContratoViolado("el nervio no tiene vertices o componentes")
+    proyector = [[0] * num_aristas for _ in range(num_aristas)]
+    for a in range(num_aristas):
+        for b in range(num_aristas):
+            total = 0
+            for i in range(n):
+                izquierda = incidencia_ciclos[i][a]
+                if izquierda == 0:
+                    continue
+                for j in range(n):
+                    total += (
+                        izquierda
+                        * adjunta[i][j]
+                        * incidencia_ciclos[j][b]
+                    )
+            proyector[a][b] = total
+    gradiente = [
+        [
+            (tau if a == b else 0) - proyector[a][b]
+            for b in range(num_aristas)
+        ]
+        for a in range(num_aristas)
+    ]
+
+    def producto(izquierda, derecha):
+        return [
+            [
+                sum(
+                    izquierda[i][t] * derecha[t][j]
+                    for t in range(num_aristas)
+                )
+                for j in range(num_aristas)
+            ]
+            for i in range(num_aristas)
+        ]
+
+    cuadrado_ciclico = producto(proyector, proyector)
+    cuadrado_gradiente = producto(gradiente, gradiente)
+    cruzado = producto(proyector, gradiente)
+    idempotencia_ciclica = all(
+        cuadrado_ciclico[i][j] == tau * proyector[i][j]
+        for i in range(num_aristas)
+        for j in range(num_aristas)
+    )
+    idempotencia_gradiente = all(
+        cuadrado_gradiente[i][j] == tau * gradiente[i][j]
+        for i in range(num_aristas)
+        for j in range(num_aristas)
+    )
+    ortogonalidad = all(
+        cruzado[i][j] == 0
+        for i in range(num_aristas)
+        for j in range(num_aristas)
+    )
+    traza_ciclica = sum(proyector[i][i] for i in range(num_aristas))
+    traza_gradiente = sum(gradiente[i][i] for i in range(num_aristas))
+    traza_ciclica_esperada = tau * n
+    traza_gradiente_esperada = tau * (num_vertices - componentes)
+    resistencias = tuple(
+        Fraction(gradiente[i][i], tau) for i in range(num_aristas)
+    )
+    if any(
+        not (Fraction(0) <= resistencia <= Fraction(1))
+        for resistencia in resistencias
+    ):
+        raise ContratoViolado(
+            "una resistencia efectiva sale de [0, 1]",
+            resistencias=[str(valor) for valor in resistencias],
+        )
+    suma_resistencias = sum(resistencias, Fraction(0))
+    suma_esperada = num_vertices - componentes
+    ley_foster = suma_resistencias == Fraction(suma_esperada)
+    if not (
+        idempotencia_ciclica
+        and idempotencia_gradiente
+        and ortogonalidad
+        and traza_ciclica == traza_ciclica_esperada
+        and traza_gradiente == traza_gradiente_esperada
+        and ley_foster
+    ):
+        raise ContratoViolado(
+            "el proyector de Hodge no cierra",
+            idempotencia_ciclica=idempotencia_ciclica,
+            idempotencia_gradiente=idempotencia_gradiente,
+            ortogonalidad=ortogonalidad,
+            traza_ciclica=traza_ciclica,
+            traza_ciclica_esperada=traza_ciclica_esperada,
+            traza_gradiente=traza_gradiente,
+            traza_gradiente_esperada=traza_gradiente_esperada,
+            ley_foster=ley_foster,
+        )
+    return ProyectorHodgeFoster(
+        proyector_ciclico=tuple(tuple(fila) for fila in proyector),
+        proyector_gradiente=tuple(tuple(fila) for fila in gradiente),
+        tau=tau,
+        idempotencia_ciclica=idempotencia_ciclica,
+        idempotencia_gradiente=idempotencia_gradiente,
+        ortogonalidad_proyectores=ortogonalidad,
+        traza_ciclica=traza_ciclica,
+        traza_gradiente=traza_gradiente,
+        traza_ciclica_esperada=traza_ciclica_esperada,
+        traza_gradiente_esperada=traza_gradiente_esperada,
+        resistencias_efectivas=resistencias,
+        suma_resistencias=suma_resistencias,
+        suma_resistencias_esperada=suma_esperada,
+        ley_foster=ley_foster,
+    )
+
+
+def _matriz_unimodular_de_gauge(n: int) -> Tuple[Tuple[int, ...], ...]:
+    """Cambio de base determinista `U in GL_n(Z)` para el gauge `(24c)`.
+
+    Para `n = 1` el unico cambio distinto de la identidad es `-1`; para
+    `n >= 2` se usa la transveccion `fila_0 -> fila_0 + fila_1`, de
+    determinante `1`. Ambos son unimodulares y dejan intacto el espacio de
+    ciclos, de modo que solo cambian la base, no el proyector.
+    """
+
+    if n == 1:
+        return ((-1,),)
+    if n < 1:
+        return ()
+    matriz = [[1 if i == j else 0 for j in range(n)] for i in range(n)]
+    matriz[0][1] = 1
+    return tuple(tuple(fila) for fila in matriz)
+
+
+def _cotas_potencia_gram(
+    incidencia_ciclos: Sequence[Sequence[int]],
+    gram: Sequence[Sequence[int]],
+    adjunta: Sequence[Sequence[int]],
+    tau: int,
+    proyector: ProyectorHodgeFoster,
+    lambda_min_lin: Fraction,
+    lambda_max_lin: int,
+) -> Optional[CotasPotenciaGram]:
+    """Invariancia de gauge y refinamiento cuadratico del espectro `(24c)`.
+
+    Comprueba que un cambio unimodular de base `B~_C -> U B~_C` deja intactos
+    `Pi_C` y las resistencias efectivas. Con `tr(G~^2)` y `tr(adj(G~)^2)`
+    afina las cotas sin raices ni `float`:
+
+        lambda_max <= ceil(sqrt(tr(G~^2))),
+        lambda_min >= tau / ceil(sqrt(tr(adj(G~)^2))).
+
+    Las cotas refinadas quedan dentro de las lineales del anillo 23c y el
+    signo de `chi` se comprueba fuera del intervalo refinado. Sin ciclos no
+    hay espectro que acotar y devuelve `None`.
+    """
+
+    n = len(gram)
+    if n == 0:
+        return None
+    if tau <= 0:
+        raise ContratoViolado(
+            "las cotas de potencia exigen determinante positivo", valor=tau
+        )
+    if len(incidencia_ciclos) != n:
+        raise ContratoViolado(
+            "la incidencia ciclica no concuerda con el Gram orientado"
+        )
+    num_aristas = len(incidencia_ciclos[0]) if incidencia_ciclos else 0
+    gauge = _matriz_unimodular_de_gauge(n)
+    if _determinante_entero(gauge) not in (-1, 1):
+        raise ContratoViolado("la matriz de gauge no es unimodular")
+    incidencia_gauge = tuple(
+        tuple(
+            sum(gauge[i][t] * incidencia_ciclos[t][columna] for t in range(n))
+            for columna in range(num_aristas)
+        )
+        for i in range(n)
+    )
+    gram_gauge = tuple(
+        tuple(
+            sum(
+                incidencia_gauge[i][columna]
+                * incidencia_gauge[j][columna]
+                for columna in range(num_aristas)
+            )
+            for j in range(n)
+        )
+        for i in range(n)
+    )
+    if _determinante_entero(gram_gauge) != tau:
+        raise ContratoViolado(
+            "el cambio unimodular no conserva el determinante del Gram"
+        )
+    adjunta_gauge = _adjunta_entera(gram_gauge)
+    proyector_gauge = [[0] * num_aristas for _ in range(num_aristas)]
+    for a in range(num_aristas):
+        for b in range(num_aristas):
+            total = 0
+            for i in range(n):
+                izquierda = incidencia_gauge[i][a]
+                if izquierda == 0:
+                    continue
+                for j in range(n):
+                    total += (
+                        izquierda
+                        * adjunta_gauge[i][j]
+                        * incidencia_gauge[j][b]
+                    )
+            proyector_gauge[a][b] = total
+    proyector_ciclico_invariante = all(
+        proyector_gauge[a][b] == proyector.proyector_ciclico[a][b]
+        for a in range(num_aristas)
+        for b in range(num_aristas)
+    )
+    proyector_gradiente_gauge = [
+        [
+            (tau if a == b else 0) - proyector_gauge[a][b]
+            for b in range(num_aristas)
+        ]
+        for a in range(num_aristas)
+    ]
+    resistencias_gauge = tuple(
+        Fraction(proyector_gradiente_gauge[i][i], tau)
+        for i in range(num_aristas)
+    )
+    resistencias_invariantes = resistencias_gauge == (
+        proyector.resistencias_efectivas
+    )
+    if not proyector_ciclico_invariante or not resistencias_invariantes:
+        raise ContratoViolado(
+            "el cambio de base de ciclos mueve el proyector",
+            proyector=proyector_ciclico_invariante,
+            resistencias=resistencias_invariantes,
+        )
+    gram_cuadrado = _producto_de_matrices(gram, gram)
+    traza_gram_cuadrado = sum(gram_cuadrado[i][i] for i in range(n))
+    adjunta_cuadrado = _producto_de_matrices(adjunta, adjunta)
+    traza_adjunta_cuadrado = sum(adjunta_cuadrado[i][i] for i in range(n))
+    raiz_techo_gram = _techo_raiz_entera(traza_gram_cuadrado)
+    raiz_techo_adjunta = _techo_raiz_entera(traza_adjunta_cuadrado)
+    if raiz_techo_adjunta <= 0:
+        raise ContratoViolado("la traza cuadrada de la adjunta es nula")
+    lambda_min_cuad = Fraction(tau, raiz_techo_adjunta)
+    lambda_max_cuad = raiz_techo_gram
+    kappa_cuad = Fraction(lambda_max_cuad) / lambda_min_cuad
+    if not (
+        lambda_min_lin
+        <= lambda_min_cuad
+        <= lambda_max_cuad
+        <= lambda_max_lin
+    ):
+        raise ContratoViolado(
+            "el refinamiento cuadratico no queda dentro de las cotas lineales",
+            minimo_lineal=str(lambda_min_lin),
+            minimo_cuadratico=str(lambda_min_cuad),
+            maximo_cuadratico=lambda_max_cuad,
+            maximo_lineal=lambda_max_lin,
+        )
+    polinomio = _polinomio_caracteristico(gram)
+
+    def evaluar(coeficientes: Sequence[int], punto: int) -> int:
+        total = 0
+        for coeficiente in coeficientes:
+            total = total * punto + coeficiente
+        return total
+
+    x_alto = lambda_max_cuad + 1
+    x_bajo = (
+        lambda_min_cuad.numerator // lambda_min_cuad.denominator - 1
+    )
+    signo_alto_positivo = evaluar(polinomio, x_alto) > 0
+    signo_bajo_positivo = ((-1) ** n) * evaluar(polinomio, x_bajo) > 0
+    if not (signo_alto_positivo and signo_bajo_positivo):
+        raise ContratoViolado(
+            "el signo del polinomio caracteristico no es constante fuera del intervalo"
+        )
+    return CotasPotenciaGram(
+        matriz_gauge=gauge,
+        proyector_ciclico_invariante=proyector_ciclico_invariante,
+        resistencias_invariantes=resistencias_invariantes,
+        traza_gram_cuadrado=traza_gram_cuadrado,
+        traza_adjunta_cuadrado=traza_adjunta_cuadrado,
+        raiz_techo_gram=raiz_techo_gram,
+        raiz_techo_adjunta=raiz_techo_adjunta,
+        lambda_min_cuad=lambda_min_cuad,
+        lambda_max_cuad=lambda_max_cuad,
+        kappa_cuad=kappa_cuad,
+        signo_bajo_positivo=signo_bajo_positivo,
+        signo_alto_positivo=signo_alto_positivo,
+    )
+
+
 def _determinante_entero(matriz: Sequence[Sequence[int]]) -> int:
     """Determinante exacto por eliminacion de Gauss sobre `Fraction`."""
 
@@ -9294,6 +9927,9 @@ def _descomposicion_mobius_de_corte(
     con_orientado: bool = False,
     con_hodge: bool = False,
     con_cotas: bool = False,
+    con_helmholtz: bool = False,
+    con_proyector: bool = False,
+    con_potencias: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -9392,6 +10028,9 @@ def _descomposicion_mobius_de_corte(
     gram_orientado = None
     hodge_ciclos = None
     cotas_espectrales = None
+    hodge_helmholtz = None
+    proyector_hodge_foster = None
+    cotas_potencia_gram = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -9418,6 +10057,42 @@ def _descomposicion_mobius_de_corte(
                     adjunta,
                     gram_orientado.bosques_generadores,
                 )
+            if con_helmholtz and con_cotas:
+                incidencia_nodos = _incidencia_nodo_arista(
+                    aristas_nervio, k
+                )
+                hodge_helmholtz = _hodge_helmholtz(
+                    incidencia_nodos,
+                    incidencia_orientada,
+                    gram_orientado.matriz_gram,
+                    adjunta,
+                    gram_orientado.bosques_generadores,
+                    len(aristas_nervio),
+                    k,
+                )
+                if con_proyector:
+                    proyector_hodge_foster = _proyector_hodge_foster(
+                        incidencia_orientada,
+                        gram_orientado.matriz_gram,
+                        adjunta,
+                        gram_orientado.bosques_generadores,
+                        len(aristas_nervio),
+                        k,
+                        componentes,
+                    )
+                    if (
+                        con_potencias
+                        and cotas_espectrales is not None
+                    ):
+                        cotas_potencia_gram = _cotas_potencia_gram(
+                            incidencia_orientada,
+                            gram_orientado.matriz_gram,
+                            adjunta,
+                            gram_orientado.bosques_generadores,
+                            proyector_hodge_foster,
+                            cotas_espectrales.lambda_min_cota,
+                            cotas_espectrales.lambda_max_cota,
+                        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -9461,6 +10136,9 @@ def _descomposicion_mobius_de_corte(
         gram_orientado=gram_orientado,
         hodge_ciclos=hodge_ciclos,
         cotas_espectrales_gram=cotas_espectrales,
+        hodge_helmholtz=hodge_helmholtz,
+        proyector_hodge_foster=proyector_hodge_foster,
+        cotas_potencia_gram=cotas_potencia_gram,
     )
 
 
@@ -10490,6 +11168,9 @@ def _descomposicion_mobius_dict(
     gram_orientado: bool = False,
     hodge_ciclos: bool = False,
     cotas_espectrales_gram: bool = False,
+    hodge_helmholtz: bool = False,
+    proyector_hodge_foster: bool = False,
+    cotas_potencia_gram: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -10598,6 +11279,99 @@ def _descomposicion_mobius_dict(
         cuerpo["polinomio_caracteristico_orientado"] = list(
             cotas.polinomio_caracteristico
         )
+    helmholtz = descomposicion.hodge_helmholtz
+    if hodge_helmholtz and helmholtz is not None:
+        cuerpo["incidencia_nodos_helmholtz"] = [
+            list(fila) for fila in helmholtz.incidencia_nodos
+        ]
+        cuerpo["flujo_interfaz_helmholtz"] = list(helmholtz.flujo_interfaz)
+        cuerpo["flujo_ciclico_helmholtz"] = [
+            [valor.numerator, valor.denominator]
+            for valor in helmholtz.flujo_ciclico
+        ]
+        cuerpo["flujo_gradiente_helmholtz"] = [
+            [valor.numerator, valor.denominator]
+            for valor in helmholtz.flujo_gradiente
+        ]
+        cuerpo["energia_total_helmholtz"] = helmholtz.energia_total
+        cuerpo["energia_gradiente_helmholtz"] = [
+            helmholtz.energia_gradiente.numerator,
+            helmholtz.energia_gradiente.denominator,
+        ]
+        cuerpo["energia_ciclica_helmholtz"] = [
+            helmholtz.energia_ciclica.numerator,
+            helmholtz.energia_ciclica.denominator,
+        ]
+        cuerpo["razon_frustracion_ciclica"] = [
+            helmholtz.razon_frustracion_ciclica.numerator,
+            helmholtz.razon_frustracion_ciclica.denominator,
+        ]
+        cuerpo["conservacion_nodal_helmholtz"] = (
+            helmholtz.conservacion_nodal
+        )
+        cuerpo["holonomia_nula_gradiente"] = (
+            helmholtz.holonomia_nula_gradiente
+        )
+        cuerpo["ortogonalidad_hodge"] = helmholtz.ortogonalidad_hodge
+        cuerpo["pitagoras_discreto"] = helmholtz.pitagoras_discreto
+    proyector = descomposicion.proyector_hodge_foster
+    if proyector_hodge_foster and proyector is not None:
+        cuerpo["proyector_ciclico"] = [
+            list(fila) for fila in proyector.proyector_ciclico
+        ]
+        cuerpo["proyector_gradiente"] = [
+            list(fila) for fila in proyector.proyector_gradiente
+        ]
+        cuerpo["tau_proyector"] = proyector.tau
+        cuerpo["idempotencia_ciclica"] = proyector.idempotencia_ciclica
+        cuerpo["idempotencia_gradiente"] = proyector.idempotencia_gradiente
+        cuerpo["ortogonalidad_proyectores"] = (
+            proyector.ortogonalidad_proyectores
+        )
+        cuerpo["traza_ciclica"] = proyector.traza_ciclica
+        cuerpo["traza_gradiente"] = proyector.traza_gradiente
+        cuerpo["traza_ciclica_esperada"] = proyector.traza_ciclica_esperada
+        cuerpo["traza_gradiente_esperada"] = (
+            proyector.traza_gradiente_esperada
+        )
+        cuerpo["resistencias_efectivas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in proyector.resistencias_efectivas
+        ]
+        cuerpo["suma_resistencias"] = [
+            proyector.suma_resistencias.numerator,
+            proyector.suma_resistencias.denominator,
+        ]
+        cuerpo["suma_resistencias_esperada"] = (
+            proyector.suma_resistencias_esperada
+        )
+        cuerpo["ley_foster"] = proyector.ley_foster
+    potencias = descomposicion.cotas_potencia_gram
+    if cotas_potencia_gram and potencias is not None:
+        cuerpo["matriz_gauge"] = [
+            list(fila) for fila in potencias.matriz_gauge
+        ]
+        cuerpo["proyector_ciclico_invariante"] = (
+            potencias.proyector_ciclico_invariante
+        )
+        cuerpo["resistencias_invariantes"] = (
+            potencias.resistencias_invariantes
+        )
+        cuerpo["traza_gram_cuadrado"] = potencias.traza_gram_cuadrado
+        cuerpo["traza_adjunta_cuadrado"] = potencias.traza_adjunta_cuadrado
+        cuerpo["raiz_techo_gram"] = potencias.raiz_techo_gram
+        cuerpo["raiz_techo_adjunta"] = potencias.raiz_techo_adjunta
+        cuerpo["lambda_min_cuad"] = [
+            potencias.lambda_min_cuad.numerator,
+            potencias.lambda_min_cuad.denominator,
+        ]
+        cuerpo["lambda_max_cuad"] = potencias.lambda_max_cuad
+        cuerpo["kappa_cuad"] = [
+            potencias.kappa_cuad.numerator,
+            potencias.kappa_cuad.denominator,
+        ]
+        cuerpo["signo_bajo_positivo"] = potencias.signo_bajo_positivo
+        cuerpo["signo_alto_positivo"] = potencias.signo_alto_positivo
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -11536,6 +12310,9 @@ def _analisis_cortes(
                         con_orientado=flujo_tipado.gram_orientado,
                         con_hodge=flujo_tipado.hodge_ciclos,
                         con_cotas=flujo_tipado.cotas_espectrales_gram,
+                        con_helmholtz=flujo_tipado.hodge_helmholtz,
+                        con_proyector=flujo_tipado.proyector_hodge_foster,
+                        con_potencias=flujo_tipado.cotas_potencia_gram,
                     )
                     if descomposicion is not None:
                         descomposiciones.append(descomposicion)
@@ -13109,6 +13886,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["hodge_ciclos"] = True
             if self.flujo_tipado.cotas_espectrales_gram:
                 cuerpo["flujo_tipado"]["cotas_espectrales_gram"] = True
+            if self.flujo_tipado.hodge_helmholtz:
+                cuerpo["flujo_tipado"]["hodge_helmholtz"] = True
+            if self.flujo_tipado.proyector_hodge_foster:
+                cuerpo["flujo_tipado"]["proyector_hodge_foster"] = True
+            if self.flujo_tipado.cotas_potencia_gram:
+                cuerpo["flujo_tipado"]["cotas_potencia_gram"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -13324,6 +14107,13 @@ class ReciboRed:
                         hodge_ciclos=self.flujo_tipado.hodge_ciclos,
                         cotas_espectrales_gram=(
                             self.flujo_tipado.cotas_espectrales_gram
+                        ),
+                        hodge_helmholtz=self.flujo_tipado.hodge_helmholtz,
+                        proyector_hodge_foster=(
+                            self.flujo_tipado.proyector_hodge_foster
+                        ),
+                        cotas_potencia_gram=(
+                            self.flujo_tipado.cotas_potencia_gram
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -13803,6 +14593,25 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "las cotas espectrales del caudal no son un booleano"
             )
+        crudo_hodge_helmholtz = crudo_tipado.get("hodge_helmholtz", False)
+        if not isinstance(crudo_hodge_helmholtz, bool):
+            raise ContratoViolado(
+                "la descomposicion de Hodge-Helmholtz del caudal no es un booleano"
+            )
+        crudo_proyector_hodge_foster = crudo_tipado.get(
+            "proyector_hodge_foster", False
+        )
+        if not isinstance(crudo_proyector_hodge_foster, bool):
+            raise ContratoViolado(
+                "el proyector de Hodge-Foster del caudal no es un booleano"
+            )
+        crudo_cotas_potencia_gram = crudo_tipado.get(
+            "cotas_potencia_gram", False
+        )
+        if not isinstance(crudo_cotas_potencia_gram, bool):
+            raise ContratoViolado(
+                "las cotas de potencia del caudal no son un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -13886,6 +14695,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_gram_orientado,
             crudo_hodge_ciclos,
             crudo_cotas_espectrales_gram,
+            crudo_hodge_helmholtz,
+            crudo_proyector_hodge_foster,
+            crudo_cotas_potencia_gram,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

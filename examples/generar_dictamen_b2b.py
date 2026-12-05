@@ -3888,6 +3888,9 @@ def _red_de_prueba(
     gram_orientado: bool = False,
     hodge_ciclos: bool = False,
     cotas_espectrales_gram: bool = False,
+    hodge_helmholtz: bool = False,
+    proyector_hodge_foster: bool = False,
+    cotas_potencia_gram: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3945,6 +3948,9 @@ def _red_de_prueba(
             gram_orientado,
             hodge_ciclos,
             cotas_espectrales_gram,
+            hodge_helmholtz,
+            proyector_hodge_foster,
+            cotas_potencia_gram,
         ),
     )
 
@@ -4488,6 +4494,177 @@ def _auto_test_anillo23(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo24(directorio: str) -> int:
+    """Ejercita Hodge-Helmholtz, el proyector de Foster y el gauge.
+
+    Sobre K4 la incidencia nodal `D` anula la incidencia de ciclos
+    (`D B~_C^T = 0`); el flujo canonico `f = (1,...,1)` se parte en un ciclo
+    de energia 1 y un gradiente de energia 5 (Pitagoras 6 = 5 + 1). El
+    proyector escalado cumple `Pi_C^2 = 16 Pi_C`, sus trazas valen 48 y la ley
+    de Foster cierra `6 x 1/2 = 3`. El cambio unimodular de base deja intactos
+    el proyector y las resistencias, y afina las cotas a `16/17 <= lambda <= 6`
+    con numero de condicion `51/8`. El verificador autonomo recomputa todo.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    acopladas = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=acopladas,
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+    )
+    datos = a_dict_red(red)
+    descomposicion = datos["descomposiciones_mobius"][0]
+    if (
+        datos["flujo_tipado"].get("hodge_helmholtz") is not True
+        or datos["flujo_tipado"].get("proyector_hodge_foster") is not True
+        or datos["flujo_tipado"].get("cotas_potencia_gram") is not True
+        or descomposicion.get("incidencia_nodos_helmholtz")
+        != [
+            [-1, -1, -1, 0, 0, 0],
+            [1, 0, 0, -1, -1, 0],
+            [0, 1, 0, 1, 0, -1],
+            [0, 0, 1, 0, 1, 1],
+        ]
+        or descomposicion.get("flujo_interfaz_helmholtz") != [1, 1, 1, 1, 1, 1]
+        or descomposicion.get("flujo_ciclico_helmholtz")
+        != [[1, 2], [0, 1], [-1, 2], [1, 2], [0, 1], [1, 2]]
+        or descomposicion.get("flujo_gradiente_helmholtz")
+        != [[1, 2], [1, 1], [3, 2], [1, 2], [1, 1], [1, 2]]
+        or descomposicion.get("energia_total_helmholtz") != 6
+        or descomposicion.get("energia_gradiente_helmholtz") != [5, 1]
+        or descomposicion.get("energia_ciclica_helmholtz") != [1, 1]
+        or descomposicion.get("razon_frustracion_ciclica") != [1, 6]
+        or descomposicion.get("conservacion_nodal_helmholtz") is not True
+        or descomposicion.get("holonomia_nula_gradiente") is not True
+        or descomposicion.get("ortogonalidad_hodge") is not True
+        or descomposicion.get("pitagoras_discreto") is not True
+        or descomposicion.get("tau_proyector") != 16
+        or descomposicion.get("traza_ciclica") != 48
+        or descomposicion.get("traza_gradiente") != 48
+        or descomposicion.get("resistencias_efectivas")
+        != [[1, 2], [1, 2], [1, 2], [1, 2], [1, 2], [1, 2]]
+        or descomposicion.get("suma_resistencias") != [3, 1]
+        or descomposicion.get("ley_foster") is not True
+        or descomposicion.get("matriz_gauge")
+        != [[1, 1, 0], [0, 1, 0], [0, 0, 1]]
+        or descomposicion.get("proyector_ciclico_invariante") is not True
+        or descomposicion.get("resistencias_invariantes") is not True
+        or descomposicion.get("traza_gram_cuadrado") != 33
+        or descomposicion.get("traza_adjunta_cuadrado") != 288
+        or descomposicion.get("lambda_min_cuad") != [16, 17]
+        or descomposicion.get("lambda_max_cuad") != 6
+        or descomposicion.get("kappa_cuad") != [51, 8]
+        or descomposicion.get("signo_bajo_positivo") is not True
+        or descomposicion.get("signo_alto_positivo") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 24 no es exacto en K4")
+        return 1
+    if desde_dict_red(datos).digest() != red.digest():
+        print("AUTOTEST | fallo | la red de Hodge-Foster no revalida")
+        return 1
+    try:
+        FlujoTipado(
+            partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+            descomposicion_mobius=True,
+            gram_ciclos=True,
+            gram_orientado=True,
+            hodge_ciclos=True,
+            cotas_espectrales_gram=True,
+            proyector_hodge_foster=True,
+        )
+    except ContratoViolado:
+        pass
+    else:
+        print("AUTOTEST | fallo | el proyector acepto no tener Helmholtz")
+        return 1
+    try:
+        FlujoTipado(
+            partidas=(PartidaTipada("v->z", "SKU-1", "pieza", 1, 1),),
+            descomposicion_mobius=True,
+            gram_ciclos=True,
+            gram_orientado=True,
+            hodge_ciclos=True,
+            hodge_helmholtz=True,
+        )
+    except ContratoViolado:
+        pass
+    else:
+        print("AUTOTEST | fallo | Helmholtz acepto no tener cotas espectrales")
+        return 1
+    sin_potencias = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=acopladas,
+        descomposicion_mobius=True,
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+    )
+    publicada = a_dict_red(sin_potencias)["descomposiciones_mobius"][0]
+    if (
+        "incidencia_nodos_helmholtz" in publicada
+        or "tau_proyector" in publicada
+        or "lambda_min_cuad" in publicada
+        or publicada.get("energia_hodge") != [1, 1]
+    ):
+        print("AUTOTEST | fallo | el anillo 24 cambio el anillo 23 apagado")
+        return 1
+    destino = os.path.join(directorio, "autotest-anillo24-hodge")
+    generar(datos, destino)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != (0 if red.conservado else 1):
+        print("AUTOTEST | fallo | el paquete de Hodge devolvio RC %d" % codigo)
+        print(salida)
+        return 1
+    ruta = os.path.join(destino, "recibo.json")
+    with open(ruta, encoding="utf-8") as flujo:
+        manipulado = json.load(flujo)
+    manipulado["descomposiciones_mobius"][0]["tau_proyector"] = 15
+    with open(ruta, "w", encoding="utf-8") as flujo:
+        json.dump(manipulado, flujo, ensure_ascii=False, sort_keys=True)
+    codigo, salida = _correr_verificador(destino)
+    if codigo != 2 or "REFUTA |" not in salida:
+        print(
+            "AUTOTEST | fallo | el proyector manipulado no refuto (RC %d)"
+            % codigo
+        )
+        print(salida)
+        return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -4597,7 +4774,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # cotas exactas) pasan por el mismo verificador emitido.
         if _auto_test_anillo23(segundo) != 0:
             return 1
-        print("AUTOTEST | 22 comprobaciones | conforme")
+        # 23 · los casos sinteticos del anillo 24 (Hodge-Helmholtz, proyector
+        # de Foster y gauge unimodular) pasan por el mismo verificador.
+        if _auto_test_anillo24(segundo) != 0:
+            return 1
+        print("AUTOTEST | 23 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

@@ -1720,6 +1720,58 @@ verificador autónomo recompone la orientación, la adjunta, el flujo, la energ�
 y las cotas, y refuta cada campo movido a mano, una bandera sin su dependencia
 o un booleano falso (P-231e, P-231g, P-231h, P-231i).
 
+### Descomposición de Hodge–Helmholtz, proyector de Foster y gauge
+
+El anillo 24 descompone el flujo de la interfaz en su parte **cíclica**
+(solenoidal, de divergencia nodal nula) y su parte **gradiente** (armónica
+nula, sin holonomía). Tres banderas opt-in siguen la cascada del 23:
+`hodge_helmholtz` (exige `cotas_espectrales_gram`), `proyector_hodge_foster`
+(exige `hodge_helmholtz`) y `cotas_potencia_gram` (exige
+`proyector_hodge_foster`).
+
+**24a — Hodge–Helmholtz discreto.** La incidencia nodo–arista orientada
+`D ∈ Z^{|V|×|E|}` pone `−1` en el vértice menor y `+1` en el mayor de cada
+arista; como `D B̃_C^T = 0`, toda circulación de ciclos es solenoidal. Sobre el
+flujo canónico `f = (1,…,1)` se define
+`f_ciclo = (1/τ) B̃_C^T adj(G̃)(B̃_C f)` y `f_grad = f − f_ciclo`, y se verifica
+`D f_ciclo = 0`, `B̃_C f_grad = 0`, la ortogonalidad `f_ciclo · f_grad = 0` y el
+Pitágoras discreto `‖f‖² = ‖f_ciclo‖² + ‖f_grad‖²`. Se publican
+`energia_total`, `energia_gradiente`, `energia_ciclica` y
+`razon_frustracion_ciclica = E_ciclo / E_total ∈ [0,1]`. Para K4,
+`f_ciclo = (1/2, 0, −1/2, 1/2, 0, 1/2)`,
+`f_grad = (1/2, 1, 3/2, 1/2, 1, 1/2)`, energías `6/5/1` y razón `1/6`
+(P-241a, P-241b).
+
+**24b — proyector escalado y ley de Foster.** Con
+`proyector_hodge_foster = True` se publica
+`Π_C = B̃_C^T adj(G̃) B̃_C ∈ Z^{|E|×|E|}` y `Π_grad = τI − Π_C`, con
+`Π_C² = τΠ_C`, `Π_grad² = τΠ_grad`, `Π_C Π_grad = 0`, las trazas
+`tr(Π_C) = τ b₁` y `tr(Π_grad) = τ(|V|−c)`, y las resistencias efectivas de
+Foster `R_eff(e) = (Π_grad)_{ee}/τ ∈ Q ∩ [0,1]`, cuya suma es exactamente
+`Σ_e R_eff(e) = |V| − c`. Para K4, `τ = 16`, ambas trazas valen `48`, las seis
+resistencias valen `1/2` y la suma `3 = 4 − 1` (P-241c).
+
+**24c — invariancia de gauge y refinamiento cuadrático.** Con
+`cotas_potencia_gram = True` se aplica un cambio determinista de base de ciclos
+`U ∈ GL_{b₁}(Z)` (`det U = ±1`): `B̃_C ↦ U B̃_C`, `G̃ ↦ U G̃ U^T`, y se verifica
+que `Π_C` y `R_eff` quedan **invariantes**. Sin calcular raíces, la traza
+cuadrada refina las cotas lineales:
+`λ_min_cuad = τ / ⌈√tr(adj(G̃)²)⌉` y
+`λ_max_cuad = ⌈√tr(G̃²)⌉`, certificando
+`λ_min_lin ≤ λ_min_cuad ≤ λ_max_cuad ≤ λ_max_lin` y el signo constante de
+`χ_G̃(x)` fuera del intervalo (`χ(x_alto) > 0`,
+`(−1)^{b₁} χ(x_bajo) > 0` con `x_alto = λ_max_cuad + 1`,
+`x_bajo = ⌊λ_min_cuad⌋ − 1`). Para K4, `tr(G̃²) = 33`, `tr(adj²) = 288`,
+`λ_min_cuad = 16/17`, `λ_max_cuad = 6` y `κ_cuad = 51/8` (P-241f).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 24 y el cuerpo serializado
+y el digest de los anillos 5 a 23 son idénticos byte a byte (P-241j). El
+verificador autónomo recompone la incidencia, el flujo, el proyector, las
+resistencias, el gauge y las cotas cuadráticas, y refuta cada campo movido a
+mano, una bandera sin su dependencia o un booleano falso (P-241d, P-241e,
+P-241g, P-241h, P-241i).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2086,3 +2138,13 @@ o un booleano falso (P-231e, P-231g, P-231h, P-231i).
 | cada campo del anillo 23 refuta su mutación | P-231h |
 | el verificador autónomo recomputa orientación, Hodge y cotas | P-231i |
 | sin banderas el anillo 22 no cambia | P-231j |
+| la incidencia nodal anula los ciclos: `D B̃_C^T = 0` | P-241a |
+| K4 parte `f` en ciclo y gradiente: `6 = 5 + 1`, razón `1/6` | P-241b |
+| el proyector cumple `Π_C² = τΠ_C` y la ley de Foster | P-241c |
+| las banderas del anillo 24 publican solo su lectura en cascada | P-241d |
+| las ayudas del anillo 24 refutan entradas inválidas | P-241e |
+| gauge y cotas cuadráticas viajan en la red: `16/17 ≤ λ ≤ 6` | P-241f |
+| las banderas del anillo 24 exigen su lectura previa | P-241g |
+| cada campo del anillo 24 refuta su mutación | P-241h |
+| el verificador autónomo recomputa Helmholtz, Foster y gauge | P-241i |
+| sin banderas el anillo 23 no cambia | P-241j |

@@ -80,6 +80,7 @@ from protocol.composicion import (  # noqa: E402
     CertificadoMinimalidad,
     ConversionUnidad,
     CotasEspectralesGram,
+    CotasPotenciaGram,
     DescomposicionMobius,
     DetalleCelda,
     EspectroGram,
@@ -93,12 +94,14 @@ from protocol.composicion import (  # noqa: E402
     GeometriaMalla,
     GramOrientado,
     HodgeCiclos,
+    HodgeHelmholtz,
     ObjetivoDeAristas,
     PartidaTipada,
     PerturbacionBidireccional,
     PerturbacionCapacidadBalance,
     PerturbacionDeclarada,
     PonderacionDeVertice,
+    ProyectorHodgeFoster,
     Recibo,
     RegimenMalla,
     ReparacionEntera,
@@ -120,7 +123,9 @@ from protocol.composicion import (  # noqa: E402
     _cota_fuerte_cg,
     _cota_fuerte_rango2,
     _cotas_espectrales_de_gram,
+    _cotas_potencia_gram,
     _congruencia_de_gram,
+    _determinante_entero,
     _criterio_de_acoplamiento,
     _defecto_de_frontera,
     _defecto_ternario,
@@ -134,15 +139,19 @@ from protocol.composicion import (  # noqa: E402
     _geometria_de_malla,
     _gram_orientado,
     _hodge_de_ciclos,
+    _hodge_helmholtz,
     _homologia_del_nervio,
+    _incidencia_nodo_arista,
     _incidencia_orientada_de_ciclos,
     _margen_entero_minimo,
+    _matriz_unimodular_de_gauge,
     _mejor_cota_dual_cg,
     _mejor_cota_fuerte_cg,
     _mejor_cota_fuerte_rango2,
     _mobius_de_defectos,
     _polinomio_caracteristico,
     _primer_punto_entero,
+    _proyector_hodge_foster,
     _radio_bidireccional,
     _radio_capacidad_balance,
     _radio_estabilidad,
@@ -154,6 +163,7 @@ from protocol.composicion import (  # noqa: E402
     _resolver_exacto,
     _smith_normal_form,
     _soporte_de_mobius,
+    _techo_raiz_entera,
     _testigo_reticulo_acoplado,
     _valuacion_2,
     a_dict,
@@ -10912,4 +10922,490 @@ class TestRedAnillo23(_unittest.TestCase):
         self.assertEqual(desde_dict_red(datos).digest(), red.digest())
         _sys.stderr.write(
             "MEDICION | P-231j | anillo 23 apagado conserva el 22 | intacto\n"
+        )
+
+
+class TestRedAnillo24(_unittest.TestCase):
+    """Falsadores del anillo 24: Hodge-Helmholtz, Foster y gauge."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red(
+        self,
+        modulos: int = 4,
+        hodge_helmholtz: bool = False,
+        proyector_hodge_foster: bool = False,
+        cotas_potencia_gram: bool = False,
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        perturbaciones = tuple(
+            PerturbacionDeclarada("V", direccion)
+            for direccion in range(1, modulos + 1)
+        )
+        acopladas = tuple(
+            PerturbacionBidireccional(primera, segunda)
+            for indice, primera in enumerate(perturbaciones)
+            for segunda in perturbaciones[indice + 1 :]
+        )
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                partidas=(
+                    PartidaTipada("V->Z", "SKU-1", "pieza", 6, 6),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                conversiones=(),
+                empaques=(
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                capacidades=(
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                restricciones_compartidas=(),
+                objetivo=None,
+                ponderaciones=(),
+                perturbaciones=perturbaciones,
+                perturbaciones_acopladas=acopladas,
+                descomposicion_mobius=True,
+                gram_ciclos=True,
+                gram_orientado=True,
+                hodge_ciclos=True,
+                cotas_espectrales_gram=True,
+                hodge_helmholtz=hodge_helmholtz,
+                proyector_hodge_foster=proyector_hodge_foster,
+                cotas_potencia_gram=cotas_potencia_gram,
+            ),
+        )
+
+    def _completa(self) -> "ReciboRed":
+        return self._red(
+            4,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+        )
+
+    def _plantilla(self):
+        ruta = _os.path.join(_RAIZ, "examples", "plantilla_verificar_recibo.py")
+        especificacion = _importlib_util.spec_from_file_location(
+            "plantilla_anillo24", ruta
+        )
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _procedencia(self, red) -> Dict[str, object]:
+        return {
+            "esquema": "procedencia-red-b2b/1",
+            "fuente": "examples/generar_dictamen_b2b.py",
+            "etapas": [
+                {"nodo": etapa.nodo, "ramas": [], "salida": None}
+                for etapa in red.etapas
+            ],
+        }
+
+    def test_p241a_la_incidencia_nodal_anula_los_ciclos(self) -> None:
+        # El operador `D` pone -1 en el vertice menor y +1 en el mayor;
+        # su producto con la incidencia orientada de ciclos es cero:
+        # toda circulacion de ciclos es solenoidal (divergencia nodal nula).
+        red = self._red(4, hodge_helmholtz=True)
+        descomposicion = red.descomposiciones_mobius[0]
+        helmholtz = descomposicion.hodge_helmholtz
+        self.assertIsInstance(helmholtz, HodgeHelmholtz)
+        assert helmholtz is not None
+        self.assertEqual(
+            helmholtz.incidencia_nodos,
+            (
+                (-1, -1, -1, 0, 0, 0),
+                (1, 0, 0, -1, -1, 0),
+                (0, 1, 0, 1, 0, -1),
+                (0, 0, 1, 0, 1, 1),
+            ),
+        )
+        orientado = descomposicion.gram_orientado
+        assert orientado is not None
+        for vertice in range(len(helmholtz.incidencia_nodos)):
+            for ciclo in range(len(orientado.matriz_incidencia)):
+                producto = sum(
+                    helmholtz.incidencia_nodos[vertice][columna]
+                    * orientado.matriz_incidencia[ciclo][columna]
+                    for columna in range(len(helmholtz.flujo_interfaz))
+                )
+                self.assertEqual(producto, 0)
+        self.assertEqual(
+            _incidencia_nodo_arista(((0, 1), (1, 2)), 3),
+            ((-1, 0), (1, -1), (0, 1)),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-241a | incidencia nodal anula ciclos | D B~^T 0\n"
+        )
+
+    def test_p241b_hodge_helmholtz_separa_el_flujo(self) -> None:
+        # Sobre K4 el flujo canonico f = (1,...,1) se parte en un ciclo
+        # de energia 1 y un gradiente de energia 5; Pitagoras 6 = 5 + 1 y
+        # la razon de frustracion ciclica es 1/6.
+        red = self._red(4, hodge_helmholtz=True)
+        helmholtz = red.descomposiciones_mobius[0].hodge_helmholtz
+        assert helmholtz is not None
+        self.assertEqual(helmholtz.flujo_interfaz, (1, 1, 1, 1, 1, 1))
+        self.assertEqual(
+            helmholtz.flujo_ciclico,
+            (
+                _Fraction(1, 2),
+                _Fraction(0),
+                _Fraction(-1, 2),
+                _Fraction(1, 2),
+                _Fraction(0),
+                _Fraction(1, 2),
+            ),
+        )
+        self.assertEqual(
+            helmholtz.flujo_gradiente,
+            (
+                _Fraction(1, 2),
+                _Fraction(1),
+                _Fraction(3, 2),
+                _Fraction(1, 2),
+                _Fraction(1),
+                _Fraction(1, 2),
+            ),
+        )
+        for columna in range(6):
+            self.assertEqual(
+                helmholtz.flujo_ciclico[columna]
+                + helmholtz.flujo_gradiente[columna],
+                _Fraction(1),
+            )
+        self.assertEqual(helmholtz.energia_total, 6)
+        self.assertEqual(helmholtz.energia_gradiente, _Fraction(5))
+        self.assertEqual(helmholtz.energia_ciclica, _Fraction(1))
+        self.assertEqual(helmholtz.razon_frustracion_ciclica, _Fraction(1, 6))
+        self.assertTrue(helmholtz.conservacion_nodal)
+        self.assertTrue(helmholtz.holonomia_nula_gradiente)
+        self.assertTrue(helmholtz.ortogonalidad_hodge)
+        self.assertTrue(helmholtz.pitagoras_discreto)
+        _sys.stderr.write(
+            "MEDICION | P-241b | Hodge-Helmholtz separa f | 6 = 5 + 1\n"
+        )
+
+    def test_p241c_el_proyector_cumple_la_ley_de_foster(self) -> None:
+        # Pi_C^2 = tau Pi_C, Pi_grad = tau I - Pi_C, trazas tau b_1 = 48 y
+        # tau(|V|-c) = 48, y cada resistencia efectiva de K4 vale 1/2 con
+        # suma 3 = |V| - c.
+        red = self._red(
+            4, hodge_helmholtz=True, proyector_hodge_foster=True
+        )
+        proyector = red.descomposiciones_mobius[0].proyector_hodge_foster
+        self.assertIsInstance(proyector, ProyectorHodgeFoster)
+        assert proyector is not None
+        self.assertEqual(proyector.tau, 16)
+        self.assertEqual(
+            proyector.proyector_ciclico,
+            (
+                (8, -4, -4, 4, 4, 0),
+                (-4, 8, -4, -4, 0, 4),
+                (-4, -4, 8, 0, -4, -4),
+                (4, -4, 0, 8, -4, 4),
+                (4, 0, -4, -4, 8, -4),
+                (0, 4, -4, 4, -4, 8),
+            ),
+        )
+        self.assertEqual(
+            proyector.proyector_gradiente,
+            (
+                (8, 4, 4, -4, -4, 0),
+                (4, 8, 4, 4, 0, -4),
+                (4, 4, 8, 0, 4, 4),
+                (-4, 4, 0, 8, 4, -4),
+                (-4, 0, 4, 4, 8, 4),
+                (0, -4, 4, -4, 4, 8),
+            ),
+        )
+        self.assertTrue(proyector.idempotencia_ciclica)
+        self.assertTrue(proyector.idempotencia_gradiente)
+        self.assertTrue(proyector.ortogonalidad_proyectores)
+        self.assertEqual(proyector.traza_ciclica, 48)
+        self.assertEqual(proyector.traza_ciclica_esperada, 48)
+        self.assertEqual(proyector.traza_gradiente, 48)
+        self.assertEqual(proyector.traza_gradiente_esperada, 48)
+        self.assertEqual(
+            proyector.resistencias_efectivas,
+            tuple(_Fraction(1, 2) for _ in range(6)),
+        )
+        self.assertEqual(proyector.suma_resistencias, _Fraction(3))
+        self.assertEqual(proyector.suma_resistencias_esperada, 3)
+        self.assertTrue(proyector.ley_foster)
+        _sys.stderr.write(
+            "MEDICION | P-241c | Foster cierra sumas | 6 x 1/2 = 3\n"
+        )
+
+    def test_p241d_las_banderas_del_anillo_24_cascada(self) -> None:
+        # `hodge_helmholtz` sola no inventa proyector ni potencias; el
+        # proyector exige Helmholtz y las potencias exigen el proyector.
+        red = self._red(4, hodge_helmholtz=True)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNotNone(descomposicion.hodge_helmholtz)
+        self.assertIsNone(descomposicion.proyector_hodge_foster)
+        self.assertIsNone(descomposicion.cotas_potencia_gram)
+        red_proyector = self._red(
+            4, hodge_helmholtz=True, proyector_hodge_foster=True
+        )
+        descomposicion_proyector = red_proyector.descomposiciones_mobius[0]
+        self.assertIsNotNone(descomposicion_proyector.proyector_hodge_foster)
+        self.assertIsNone(descomposicion_proyector.cotas_potencia_gram)
+        red_completa = self._completa()
+        self.assertIsNotNone(
+            red_completa.descomposiciones_mobius[0].cotas_potencia_gram
+        )
+        _sys.stderr.write(
+            "MEDICION | P-241d | banderas 24 en cascada | parcial\n"
+        )
+
+    def test_p241e_las_ayudas_del_anillo_24_refutan(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            _incidencia_nodo_arista(((0, 0),), 2)
+        with self.assertRaises(ContratoViolado):
+            _incidencia_nodo_arista(((0, 2),), 2)
+        with self.assertRaises(ContratoViolado):
+            _techo_raiz_entera(-1)
+        with self.assertRaises(ContratoViolado):
+            _hodge_helmholtz(((-1,), (1,)), ((1, 0),), ((1,),), ((1,),), 1, 2, 2)
+        with self.assertRaises(ContratoViolado):
+            _proyector_hodge_foster((), (), (), 0, 1, 2, 1)
+        with self.assertRaises(ContratoViolado):
+            _cotas_potencia_gram((), ((3,),), ((1,),), 3, None, _Fraction(1), 3)
+        self.assertEqual(_techo_raiz_entera(0), 0)
+        self.assertEqual(_techo_raiz_entera(1), 1)
+        self.assertEqual(_techo_raiz_entera(2), 2)
+        self.assertEqual(_techo_raiz_entera(9), 3)
+        self.assertEqual(_techo_raiz_entera(10), 4)
+        self.assertEqual(_matriz_unimodular_de_gauge(0), ())
+        self.assertEqual(_matriz_unimodular_de_gauge(1), ((-1,),))
+        for tamano in (2, 3, 5):
+            gauge = _matriz_unimodular_de_gauge(tamano)
+            self.assertIn(_determinante_entero(gauge), (-1, 1))
+        _sys.stderr.write(
+            "MEDICION | P-241e | ayudas 24 refutan entradas invalidas | refuta\n"
+        )
+    def test_p241f_el_anillo_24_viaja_en_la_red(self) -> None:
+        red = self._completa()
+        descomposicion = red.descomposiciones_mobius[0]
+        potencias = descomposicion.cotas_potencia_gram
+        self.assertIsInstance(potencias, CotasPotenciaGram)
+        assert potencias is not None
+        self.assertEqual(potencias.matriz_gauge, ((1, 1, 0), (0, 1, 0), (0, 0, 1)))
+        self.assertTrue(potencias.proyector_ciclico_invariante)
+        self.assertTrue(potencias.resistencias_invariantes)
+        self.assertEqual(potencias.traza_gram_cuadrado, 33)
+        self.assertEqual(potencias.traza_adjunta_cuadrado, 288)
+        self.assertEqual(potencias.raiz_techo_gram, 6)
+        self.assertEqual(potencias.raiz_techo_adjunta, 17)
+        self.assertEqual(potencias.lambda_min_cuad, _Fraction(16, 17))
+        self.assertEqual(potencias.lambda_max_cuad, 6)
+        self.assertEqual(potencias.kappa_cuad, _Fraction(51, 8))
+        self.assertTrue(potencias.signo_bajo_positivo)
+        self.assertTrue(potencias.signo_alto_positivo)
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        self.assertEqual(publicada["tau_proyector"], 16)
+        self.assertEqual(publicada["energia_total_helmholtz"], 6)
+        self.assertEqual(publicada["energia_ciclica_helmholtz"], [1, 1])
+        self.assertEqual(publicada["razon_frustracion_ciclica"], [1, 6])
+        self.assertEqual(publicada["lambda_min_cuad"], [16, 17])
+        self.assertEqual(publicada["lambda_max_cuad"], 6)
+        self.assertEqual(publicada["kappa_cuad"], [51, 8])
+        self.assertEqual(
+            publicada["resistencias_efectivas"],
+            [[1, 2], [1, 2], [1, 2], [1, 2], [1, 2], [1, 2]],
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-241f | anillo 24 viaja y revalida | cuad 16/17 a 6\n"
+        )
+
+    def test_p241g_las_banderas_24_exigen_dependencias(self) -> None:
+        partida = PartidaTipada("V->Z", "SKU-1", "pieza", 1, 1)
+        base = {
+            "partidas": (partida,),
+            "descomposicion_mobius": True,
+            "gram_ciclos": True,
+            "gram_orientado": True,
+            "hodge_ciclos": True,
+            "cotas_espectrales_gram": True,
+        }
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **{**base, "cotas_espectrales_gram": False},
+                hodge_helmholtz=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **{**base, "hodge_helmholtz": False},
+                proyector_hodge_foster=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **{**base, "proyector_hodge_foster": False},
+                cotas_potencia_gram=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **{**base, "cotas_espectrales_gram": False},
+                hodge_helmholtz=True,
+                proyector_hodge_foster=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            FlujoTipado(
+                **{**base, "hodge_helmholtz": False},
+                proyector_hodge_foster=True,
+                cotas_potencia_gram=True,
+            )
+        FlujoTipado(
+            **base,
+            hodge_helmholtz=True,
+            proyector_hodge_foster=True,
+            cotas_potencia_gram=True,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-241g | banderas 24 exigen su lectura previa | guarda\n"
+        )
+
+    def test_p241h_la_red_refuta_cada_campo_del_anillo_24(self) -> None:
+        datos = a_dict_red(self._completa())
+        mutaciones = (
+            ("incidencia_nodos_helmholtz", [[1, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0], [0, 0, 0, 1, 0, 0]]),
+            ("flujo_interfaz_helmholtz", [0, 0, 0, 0, 0, 0]),
+            ("flujo_ciclico_helmholtz", [[0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1]]),
+            ("flujo_gradiente_helmholtz", [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]]),
+            ("energia_total_helmholtz", 5),
+            ("energia_gradiente_helmholtz", [4, 1]),
+            ("energia_ciclica_helmholtz", [2, 1]),
+            ("razon_frustracion_ciclica", [1, 3]),
+            ("conservacion_nodal_helmholtz", False),
+            ("holonomia_nula_gradiente", False),
+            ("ortogonalidad_hodge", False),
+            ("pitagoras_discreto", False),
+            ("proyector_ciclico", [[0] * 6 for _ in range(6)]),
+            ("proyector_gradiente", [[0] * 6 for _ in range(6)]),
+            ("tau_proyector", 15),
+            ("idempotencia_ciclica", False),
+            ("idempotencia_gradiente", False),
+            ("ortogonalidad_proyectores", False),
+            ("traza_ciclica", 47),
+            ("traza_gradiente", 47),
+            ("traza_ciclica_esperada", 47),
+            ("traza_gradiente_esperada", 47),
+            ("resistencias_efectivas", [[1, 3] for _ in range(6)]),
+            ("suma_resistencias", [2, 1]),
+            ("suma_resistencias_esperada", 2),
+            ("ley_foster", False),
+            ("matriz_gauge", [[1, 0, 0], [0, 1, 0], [0, 0, 1]]),
+            ("proyector_ciclico_invariante", False),
+            ("resistencias_invariantes", False),
+            ("traza_gram_cuadrado", 32),
+            ("traza_adjunta_cuadrado", 287),
+            ("raiz_techo_gram", 5),
+            ("raiz_techo_adjunta", 16),
+            ("lambda_min_cuad", [1, 1]),
+            ("lambda_max_cuad", 5),
+            ("kappa_cuad", [50, 8]),
+            ("signo_bajo_positivo", False),
+            ("signo_alto_positivo", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        _sys.stderr.write(
+            "MEDICION | P-241h | cada campo del anillo 24 refuta | 38\n"
+        )
+
+    def test_p241i_el_verificador_recomputa_el_anillo_24(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, self._procedencia(red))
+        for campo, valor in (
+            ("energia_total_helmholtz", 5),
+            ("tau_proyector", 15),
+            ("ley_foster", False),
+            ("lambda_min_cuad", [1, 1]),
+            ("matriz_gauge", [[1, 0, 0], [0, 1, 0], [0, 0, 1]]),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, self._procedencia(red))
+        sin_dependencia = _json.loads(_json.dumps(datos))
+        sin_dependencia["flujo_tipado"]["proyector_hodge_foster"] = False
+        with self.assertRaises(ValueError):
+            plantilla.verificar_red(sin_dependencia, self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-241i | verificador autonomo recomputa el 24 | refuta\n"
+        )
+
+    def test_p241j_sin_banderas_el_anillo_23_no_cambia(self) -> None:
+        red = self._red(4)
+        descomposicion = red.descomposiciones_mobius[0]
+        self.assertIsNone(descomposicion.hodge_helmholtz)
+        self.assertIsNone(descomposicion.proyector_hodge_foster)
+        self.assertIsNone(descomposicion.cotas_potencia_gram)
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        for campo in (
+            "incidencia_nodos_helmholtz",
+            "flujo_interfaz_helmholtz",
+            "flujo_ciclico_helmholtz",
+            "flujo_gradiente_helmholtz",
+            "energia_total_helmholtz",
+            "energia_gradiente_helmholtz",
+            "energia_ciclica_helmholtz",
+            "razon_frustracion_ciclica",
+            "conservacion_nodal_helmholtz",
+            "holonomia_nula_gradiente",
+            "ortogonalidad_hodge",
+            "pitagoras_discreto",
+            "proyector_ciclico",
+            "proyector_gradiente",
+            "tau_proyector",
+            "idempotencia_ciclica",
+            "idempotencia_gradiente",
+            "ortogonalidad_proyectores",
+            "traza_ciclica",
+            "traza_gradiente",
+            "traza_ciclica_esperada",
+            "traza_gradiente_esperada",
+            "resistencias_efectivas",
+            "suma_resistencias",
+            "suma_resistencias_esperada",
+            "ley_foster",
+            "matriz_gauge",
+            "proyector_ciclico_invariante",
+            "resistencias_invariantes",
+            "traza_gram_cuadrado",
+            "traza_adjunta_cuadrado",
+            "raiz_techo_gram",
+            "raiz_techo_adjunta",
+            "lambda_min_cuad",
+            "lambda_max_cuad",
+            "kappa_cuad",
+            "signo_bajo_positivo",
+            "signo_alto_positivo",
+        ):
+            self.assertNotIn(campo, publicada)
+        self.assertEqual(
+            red.digest(),
+            "8849a80a715b63aa82dde7d9d7277902088a2e556c457006232e68219914adae",
+        )
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-241j | anillo 24 apagado conserva el 23 | intacto\n"
         )
