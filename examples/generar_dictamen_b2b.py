@@ -73,6 +73,7 @@ from protocol.composicion import (  # noqa: E402
     FlujoTipado,
     ObjetivoDeAristas,
     PartidaTipada,
+    PerturbacionBidireccional,
     PerturbacionDeclarada,
     PonderacionDeVertice,
     Recibo,
@@ -82,7 +83,9 @@ from protocol.composicion import (  # noqa: E402
     Tramo,
     VeredictoDeComposicion,
     a_dict_dag,
+    _certificado_minimalidad,
     _defecto_de_frontera,
+    _defecto_ternario,
     a_dict_red,
     componer_dag,
     componer_desde_externos,
@@ -2442,6 +2445,200 @@ def _auto_test_anillo15(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo16(directorio: str) -> int:
+    """Ejercita dual entero, interferencia acoplada y defecto ternario.
+
+    Con `M = [[1,1],[1,2]]`, `b = (0,2)`, caja `[0,2]^2` y pesos `(3,1)`,
+    el dual entero `(-3,1)` alcanza la distancia `2` y certifica sin barrer.
+    Con `2 x1 + 3 x2 = 6`, `x1 <= 3`, `x2 <= 2` y las direcciones `+1` y `+2`,
+    los radios son `4/3/2` y la interferencia `+1`. El defecto ternario de
+    tres partes con deficit `1` y triple `3` vale `+1` (sinergia).
+    """
+
+    texto_manifiesto = "%s  a.tsv\n%s  b.tsv\n" % ("a" * 64, "b" * 64)
+    pagina = pagina_desde_manifiesto(leer_manifiesto(texto_manifiesto))
+
+    def salto(origen: str, destino: str) -> Recibo:
+        return Recibo(
+            tramos=(
+                Tramo(
+                    origen=origen,
+                    destino=destino,
+                    veredicto=VeredictoDeComposicion.INTACTA,
+                    pagina_origen=pagina.filas,
+                    pagina_destino=pagina.filas,
+                    testigos=(),
+                ),
+            )
+        )
+
+    def etapa(nodo: str, origenes: Sequence[str]) -> ReciboDag:
+        return componer_dag(
+            [salto(origen, nodo) for origen in origenes], nodo, pagina.filas
+        )
+
+    def red_de(
+        origenes: Sequence[str],
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        ponderaciones=(),
+        perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
+    ) -> ReciboRed:
+        v = etapa("v", origenes)
+        z = etapa("z", ("v", "zz"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("v->z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("zz->z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                (),
+                None,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
+            ),
+        )
+
+    # 1 · el dual entero multicelda certifica la distancia 2 con (-3, 1).
+    certificado = _certificado_minimalidad(
+        [[1, 1], [1, 2]],
+        [0, 2],
+        [0, 0],
+        [2, 2],
+        [3, 1],
+        2,
+        (0, 0),
+        dual=True,
+    )
+    if certificado is None or certificado.metodo != "dual_entero":
+        print("AUTOTEST | fallo | el dual entero no certifico la distancia")
+        return 1
+    if (
+        certificado.multiplicadores,
+        certificado.cota_dual,
+        certificado.rango_dual,
+        certificado.puntos_explorados,
+    ) != ((-3, 1), 2, (-6, 0), 20):
+        print("AUTOTEST | fallo | el certificado dual no es (-3, 1) con cota 2")
+        return 1
+
+    # 2 · con el interruptor activo, el paquete viaja y se recomputa; como
+    # la cota no alcanza, el certificado de la red conserva el barrido.
+    red_dual = red_de(
+        ("a", "u"),
+        24,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 12),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 10),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 1),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        ponderaciones=(PonderacionDeVertice("v", 3),),
+        dual_entero=True,
+    )
+    datos_dual = a_dict_red(red_dual)
+    if datos_dual["flujo_tipado"].get("dual_entero") is not True:
+        print("AUTOTEST | fallo | el interruptor dual no viajo")
+        return 1
+    if desde_dict_red(datos_dual).digest() != red_dual.digest():
+        print("AUTOTEST | fallo | la red dual no revalida")
+        return 1
+
+    # 3 · dos perturbaciones acopladas publican radios 4/3/2 e interferencia
+    # +1 cuando el par se estorba.
+    primera = PerturbacionDeclarada("v", 1)
+    segunda = PerturbacionDeclarada("v", 2)
+    red_acoplada = red_de(
+        ("a", "u"),
+        6,
+        (
+            EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+            EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+        ),
+        (
+            CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+            CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+        ),
+        perturbaciones=(primera, segunda),
+        perturbaciones_acopladas=(PerturbacionBidireccional(primera, segunda),),
+    )
+    if len(red_acoplada.estabilidades_bidireccionales) != 1:
+        print("AUTOTEST | fallo | la interferencia acoplada no se publico")
+        return 1
+    estabilidad = red_acoplada.estabilidades_bidireccionales[0]
+    if (
+        estabilidad.radio_primera,
+        estabilidad.radio_segunda,
+        estabilidad.radio_diagonal,
+        estabilidad.interferencia,
+    ) != (4, 3, 2, 1):
+        print("AUTOTEST | fallo | la interferencia acoplada no es +1")
+        return 1
+
+    # 4 · defecto ternario: con triple 3 el Delta_3 es +1 (sinergia); con
+    # triple 1 es -1 (merma).
+    def brecha(nombre: str, racional: int) -> BrechaIntegralidad:
+        return BrechaIntegralidad(
+            vertices=(nombre,),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=(nombre + "->x",),
+            sentido="maximizar",
+            optimo_racional=Fraction(racional),
+            optimo_entero=2,
+            brecha=Fraction(racional) - 2,
+            testigo_entero=(2,),
+        )
+
+    simple_a = brecha("a", 3)
+    simple_b = brecha("b", 3)
+    simple_c = brecha("c", 3)
+    par_ab = brecha("ab", 3)
+    par_ac = brecha("ac", 3)
+    par_bc = brecha("bc", 3)
+    sinergia = _defecto_ternario(
+        simple_a, simple_b, simple_c, par_ab, par_ac, par_bc, brecha("abc", 3)
+    )
+    merma = _defecto_ternario(
+        simple_a, simple_b, simple_c, par_ab, par_ac, par_bc, brecha("abc", 1)
+    )
+    if sinergia[0] != Fraction(1) or merma[0] != Fraction(-1):
+        print("AUTOTEST | fallo | el defecto ternario no distingue +1 y -1")
+        return 1
+    if sinergia[1:] != (Fraction(-1), Fraction(-1), Fraction(-1)):
+        print("AUTOTEST | fallo | el defecto ternario de los pares no es -1")
+        return 1
+
+    # 5 · el verificador autonomo reproduce el RC de cada red sintetica.
+    esperados = ((red_dual, 1), (red_acoplada, 0))
+    for indice, (red, rc) in enumerate(esperados):
+        destino = os.path.join(directorio, "autotest-anillo16-%d" % indice)
+        generar(a_dict_red(red), destino)
+        codigo, salida = _correr_verificador(destino)
+        if codigo != rc:
+            print(
+                "AUTOTEST | fallo | el paquete del anillo 16 %d devolvio RC %d"
+                % (indice, codigo)
+            )
+            print(salida)
+            return 1
+        if "red |" not in salida:
+            print("AUTOTEST | fallo | el verificador no nombra la red %d" % indice)
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -2519,7 +2716,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # radio direccional y defecto de frontera) pasan por el verificador.
         if _auto_test_anillo15(segundo) != 0:
             return 1
-        print("AUTOTEST | 14 comprobaciones | conforme")
+        # 15 · los casos sinteticos del anillo 16 (dual entero, interferencia
+        # acoplada y defecto ternario) pasan por el verificador emitido.
+        if _auto_test_anillo16(segundo) != 0:
+            return 1
+        print("AUTOTEST | 15 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

@@ -1960,6 +1960,34 @@ class PerturbacionDeclarada:
 
 
 @dataclass(frozen=True)
+class PerturbacionBidireccional:
+    """Dos perturbaciones direccionales que se aplican a la vez (anillo 16b).
+
+    Cada componente es una `PerturbacionDeclarada`; el par se evalua en la
+    misma caja con `b += t1 * primera + t2 * segunda`. No se exige que los
+    vertices difieran: dos direcciones opuestas sobre la misma fila cancelan
+    el desplazamiento y el par sigue siendo una pregunta legitima. Lo que no
+    se admite es repetir el mismo par, porque duplicaria el mismo radio.
+    """
+
+    primera: PerturbacionDeclarada
+    segunda: PerturbacionDeclarada
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.primera, PerturbacionDeclarada) or not isinstance(
+            self.segunda, PerturbacionDeclarada
+        ):
+            raise ContratoViolado(
+                "la perturbacion bidireccional no declara dos perturbaciones",
+                valor=(type(self.primera), type(self.segunda)),
+            )
+        if self.primera == self.segunda:
+            raise ContratoViolado(
+                "la perturbacion bidireccional repite el mismo desplazamiento"
+            )
+
+
+@dataclass(frozen=True)
 class FlujoTipado:
     """El caudal descompuesto por `(sku, unidad)`: una fibra, no un promedio.
 
@@ -1986,6 +2014,13 @@ class FlujoTipado:
     #: Anillo 15b: perturbaciones direccionales del balance de un vertice.
     #: Vacio conserva el cuerpo de los anillos 5 a 14 byte a byte.
     perturbaciones: Tuple[PerturbacionDeclarada, ...] = ()
+    #: Anillo 16a: busca una cota dual entera multicelda para la reparacion
+    #: ponderada. Apagado por defecto: sin el, el certificado conserva el
+    #: metodo del anillo 15.
+    dual_entero: bool = False
+    #: Anillo 16b: pares de perturbaciones aplicadas juntas. Vacio conserva
+    #: el radio direccional del anillo 15 sin publicar interferencia.
+    perturbaciones_acopladas: Tuple[PerturbacionBidireccional, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2065,6 +2100,41 @@ class FlujoTipado:
             raise ContratoViolado(
                 "el flujo tipado declara dos perturbaciones iguales"
             )
+        if not isinstance(self.dual_entero, bool):
+            raise ContratoViolado(
+                "la activacion del dual entero no es un booleano",
+                valor=self.dual_entero,
+            )
+        acopladas = tuple(
+            sorted(
+                self.perturbaciones_acopladas,
+                key=lambda acoplada: (
+                    acoplada.primera.vertice,
+                    acoplada.primera.direccion,
+                    acoplada.segunda.vertice,
+                    acoplada.segunda.direccion,
+                ),
+            )
+        )
+        for acoplada in acopladas:
+            if not isinstance(acoplada, PerturbacionBidireccional):
+                raise ContratoViolado(
+                    "la perturbacion acoplada del flujo no es bidireccional",
+                    valor=type(acoplada),
+                )
+        claves_acopladas = [
+            (
+                acoplada.primera.vertice,
+                acoplada.primera.direccion,
+                acoplada.segunda.vertice,
+                acoplada.segunda.direccion,
+            )
+            for acoplada in acopladas
+        ]
+        if len(set(claves_acopladas)) != len(claves_acopladas):
+            raise ContratoViolado(
+                "el flujo tipado declara dos perturbaciones acopladas iguales"
+            )
         claves_empaque = [
             (empaque.etiqueta, empaque.sku, empaque.unidad) for empaque in empaques
         ]
@@ -2102,6 +2172,7 @@ class FlujoTipado:
         object.__setattr__(self, "restricciones_compartidas", restricciones)
         object.__setattr__(self, "ponderaciones", ponderaciones)
         object.__setattr__(self, "perturbaciones", perturbaciones)
+        object.__setattr__(self, "perturbaciones_acopladas", acopladas)
         object.__setattr__(
             self,
             "partidas",
@@ -2614,6 +2685,12 @@ class CertificadoMinimalidad:
 
     El certificado **no** es un dual pequeno cuando hay mas de una fila: ahi
     solo se publica la constancia del barrido exacto con su limite declarado.
+    El anillo 16a anade el metodo `dual_entero`: multiplicadores enteros
+    `lambda` con `|lambda_i| <= w_i`, una cota `cota_dual` sobre
+    `|lambda . (M x - b)|` y el rango alcanzable `rango_dual`. Cuando la cota
+    iguala la distancia, el testigo y el dual certifican el minimo sin
+    barrer: `modulo` es el `gcd` de los coeficientes de `lambda^T M` y
+    `puntos_explorados` cuenta los multiplicadores probados.
     """
 
     metodo: str
@@ -2625,6 +2702,9 @@ class CertificadoMinimalidad:
     banda_prohibida: Tuple[int, int] = ()
     puntos_explorados: int = 0
     limite_puntos: int = 0
+    multiplicadores: Tuple[int, ...] = ()
+    cota_dual: int = 0
+    rango_dual: Tuple[int, int] = ()
 
 
 @dataclass(frozen=True)
@@ -2706,6 +2786,47 @@ class RadioEstabilidad:
     distancia_ruptura: int = 0
     testigo_ruptura: Tuple[int, ...] = ()
     residuo_ruptura: Tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class EstabilidadBidireccional:
+    """Interferencia de dos perturbaciones declaradas en la misma caja (16b).
+
+    `radio_primera` y `radio_segunda` son los primeros cortes a lo largo de
+    cada eje: el mayor `t` tal que todos los pasos `0..t` conservan un plan
+    entero al aplicar solo esa perturbacion. `radio_diagonal` hace lo mismo
+    con las dos a la vez, `b += t * (primera + segunda)`. La
+    `interferencia = min(radio_primera, radio_segunda) - radio_diagonal` es
+    **firmada**: positiva cuando las dos perturbaciones se estorban (merma),
+    negativa cuando juntas aguantan mas que cualquiera por separado
+    (sinergia). No se publica una desigualdad fija porque la region entera
+    no es un rectangulo: cada eje informa su propio corte.
+
+    `punto_diagonal` es el ultimo plan entero del eje diagonal y
+    `ruptura_diagonal` el primer paso sin plan; ahi se publica la reparacion
+    L1 mas barata. Si el corte ya nace roto, todos los radios valen `0` y
+    `motivo = "sin_plan_entero_inicial"`. Si el eje diagonal alcanza
+    `LIMITE_RADIO`, `motivo = "limite_de_radio"`.
+    """
+
+    vertices: Tuple[str, ...]
+    sku: str
+    unidad: str
+    bordes: Tuple[str, ...]
+    primera_vertice: str
+    primera_direccion: int
+    segunda_vertice: str
+    segunda_direccion: int
+    radio_primera: int
+    radio_segunda: int
+    radio_diagonal: int
+    interferencia: int
+    punto_diagonal: Tuple[int, ...]
+    ruptura_diagonal: int
+    motivo: str = ""
+    distancia_diagonal: int = 0
+    testigo_diagonal: Tuple[int, ...] = ()
+    residuo_diagonal: Tuple[int, ...] = ()
 
 
 def _granularidad_de_conversiones(
@@ -4456,6 +4577,150 @@ def _multiplo_en_banda(bajo: int, alto: int, modulo: int) -> bool:
     return primero <= alto
 
 
+#: Limite declarado de la busqueda de multiplicadores duales del anillo 16a.
+#: No es un techo de exactitud: si el producto de pesos lo supera, la busqueda
+#: se restringe a los multiplicadores de una fila y el certificado cae al
+#: metodo del anillo 15.
+LIMITE_DUALES = 20000
+
+
+def _distancia_a_reticulo(
+    objetivo: int, bajo: int, alto: int, modulo: int
+) -> Optional[int]:
+    """Distancia de `objetivo` a `{k * modulo} ∩ [bajo, alto]`.
+
+    El conjunto es la clausura alcanzable de `lambda^T M x` cuando solo se
+    retiene la congruencia y el rango; si la caja es no vacia nunca lo es.
+    Con `modulo == 0` el unico valor alcanzable es `0`.
+    """
+
+    if modulo == 0:
+        if bajo <= 0 <= alto:
+            return abs(objetivo)
+        return None
+    primero = -((-bajo) // modulo)
+    ultimo = alto // modulo
+    if primero > ultimo:
+        return None
+    piso = objetivo // modulo
+    candidatos = []
+    for factor in (piso, piso + 1):
+        if factor < primero:
+            factor = primero
+        elif factor > ultimo:
+            factor = ultimo
+        candidatos.append(abs(objetivo - factor * modulo))
+    return min(candidatos)
+
+
+def _cota_dual_entera(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    limite_duales: int = LIMITE_DUALES,
+) -> Optional[Tuple[int, Tuple[int, ...], int, int, int, int]]:
+    """Mejor cota dual entera de la reparacion L1 ponderada (anillo 16a).
+
+    Para `lambda ∈ Z^m` con `|lambda_i| <= w_i`, todo `x` de la caja cumple
+
+        sum_i w_i |(M x - b)_i| >= |lambda . (M x - b)|,
+
+    y `lambda^T M x` vive en `[bajo, alto]` y en el reticulado
+    `gcd(lambda^T M) Z`. La cota es la distancia de `lambda . b` a esa
+    interseccion. Se devuelve el maximo sobre los multiplicadores probados:
+    `(cota, lambda, bajo, alto, modulo, explorados)`. Una cota igual a la
+    distancia certifica el minimo; ninguna cota puede superarla.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if len(pesos) != filas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if limite_duales < 1:
+        return None
+    tamano = 1
+    for peso in pesos:
+        tamano *= 2 * int(peso) + 1
+        if tamano > limite_duales:
+            break
+    if tamano <= limite_duales:
+        # Enumeracion completa, en orden lexicografico, de la caja de duales.
+        candidatos = (
+            lam
+            for lam in itertools.product(
+                *(range(-int(peso), int(peso) + 1) for peso in pesos)
+            )
+            if any(valor != 0 for valor in lam)
+        )
+    else:
+        # Respaldo determinista: los multiplicadores de una sola fila. Ya
+        # generalizan la congruencia de 15a; no se promete mas con el limite.
+        candidatos = (
+            lam
+            for indice in range(filas)
+            for paso in range(1, int(pesos[indice]) + 1)
+            for lam in (
+                tuple(
+                    paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+                tuple(
+                    -paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+            )
+        )
+    mejor: Optional[Tuple[int, Tuple[int, ...], int, int, int]] = None
+    explorados = 0
+    for lam in candidatos:
+        if any(isinstance(valor, bool) or not isinstance(valor, int) for valor in lam):
+            continue
+        explorados += 1
+        coeficientes = [
+            sum(int(lam[i]) * int(matriz[i][j]) for i in range(filas))
+            for j in range(columnas)
+        ]
+        bajo = sum(
+            coeficiente * (lows[j] if coeficiente >= 0 else highs[j])
+            for j, coeficiente in enumerate(coeficientes)
+        )
+        alto = sum(
+            coeficiente * (highs[j] if coeficiente >= 0 else lows[j])
+            for j, coeficiente in enumerate(coeficientes)
+        )
+        modulo = 0
+        for coeficiente in coeficientes:
+            modulo = gcd(modulo, abs(coeficiente))
+        objetivo = sum(int(lam[i]) * int(terminos[i]) for i in range(filas))
+        distancia = _distancia_a_reticulo(objetivo, bajo, alto, modulo)
+        if distancia is None:
+            continue
+        clave = (distancia, tuple(-valor for valor in lam))
+        if mejor is None or clave > (
+            mejor[0],
+            tuple(-valor for valor in mejor[1]),
+        ):
+            mejor = (distancia, tuple(int(valor) for valor in lam), bajo, alto, modulo)
+    if mejor is None:
+        return None
+    return mejor[0], mejor[1], mejor[2], mejor[3], mejor[4], explorados
+
+
 def _certificado_minimalidad(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -4465,6 +4730,8 @@ def _certificado_minimalidad(
     distancia: int,
     testigo: Sequence[int],
     limite_puntos: int = 200000,
+    dual: bool = False,
+    limite_duales: int = LIMITE_DUALES,
 ) -> Optional[CertificadoMinimalidad]:
     """Certifica que ningun punto de la caja mejora la reparacion ponderada.
 
@@ -4473,6 +4740,11 @@ def _certificado_minimalidad(
     minimo. Si la caja restringe los valores alcanzables tanto que la
     congruencia no alcanza, se publica el barrido lexicografico completo. Con
     mas de una fila solo existe la constancia del barrido exacto.
+
+    El anillo 16a, cuando `dual` esta activo, intenta primero una cota dual
+    entera multicelda. Si la cota iguala la distancia, el certificado es
+    `dual_entero` y no hace falta barrer; si no alcanza, se conserva el
+    metodo del anillo 15 como respaldo.
     """
 
     filas = len(matriz)
@@ -4491,6 +4763,36 @@ def _certificado_minimalidad(
     if any(alto is None for alto in highs):
         return None
     volumen = _volumen_de_caja(lows, highs)  # type: ignore[arg-type]
+    if dual:
+        cota = _cota_dual_entera(
+            matriz,
+            terminos,
+            inferiores,
+            superiores,
+            pesos,
+            limite_duales=limite_duales,
+        )
+        if cota is not None:
+            valor, multiplicadores, bajo, alto, modulo, explorados = cota
+            if valor > int(distancia):
+                raise ContratoViolado(
+                    "la cota dual excede la distancia minima",
+                    cota=valor,
+                    distancia=int(distancia),
+                )
+            if valor == int(distancia) and valor > 0:
+                return CertificadoMinimalidad(
+                    metodo="dual_entero",
+                    filas=filas,
+                    columnas=columnas,
+                    distancia=int(distancia),
+                    modulo=modulo,
+                    puntos_explorados=explorados,
+                    limite_puntos=limite_duales,
+                    multiplicadores=multiplicadores,
+                    cota_dual=valor,
+                    rango_dual=(bajo, alto),
+                )
     if filas == 1:
         coeficientes = tuple(int(valor) for valor in matriz[0])
         divisor = 0
@@ -4617,6 +4919,207 @@ def _radio_estabilidad(
             return paso - 1, True, ultimo, paso, "", reparacion
         ultimo = punto
     return limite_radio, True, ultimo, limite_radio + 1, "limite_de_radio", None
+
+
+def _radio_bidireccional(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    primera: Tuple[int, int],
+    segunda: Tuple[int, int],
+    limite_radio: int = LIMITE_RADIO,
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[
+        int,
+        int,
+        int,
+        int,
+        Tuple[int, ...],
+        int,
+        str,
+        Optional[Tuple[int, Tuple[int, ...], Tuple[int, ...]]],
+    ]
+]:
+    """Radios de dos perturbaciones y su interferencia (anillo 16b).
+
+    `primera` y `segunda` son `(indice_de_fila, direccion)`. Devuelve
+    `(radio_primera, radio_segunda, radio_diagonal, interferencia,
+    punto_diagonal, ruptura_diagonal, motivo, reparacion)`. Los radios de eje
+    y el diagonal usan la semantica de primer corte del anillo 15: se publica
+    el mayor `t` cuyo prefijo `0..t` conserva plan entero. La interferencia
+    es `min(radio_primera, radio_segunda) - radio_diagonal`; su signo dice si
+    el par se estorba (positivo) o se refuerza (negativo), y no se postula
+    una desigualdad fija porque la region entera no es un rectangulo.
+    """
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    for indice, direccion in (primera, segunda):
+        if indice < 0 or indice >= filas:
+            return None
+        if (
+            isinstance(direccion, bool)
+            or not isinstance(direccion, int)
+            or direccion == 0
+        ):
+            return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if _volumen_de_caja(lows, highs) > limite_puntos:
+        return None
+
+    (indice_primera, direccion_primera) = primera
+    (indice_segunda, direccion_segunda) = segunda
+
+    def desplazados(paso_primera: int, paso_segunda: int) -> List[int]:
+        valores = [int(valor) for valor in terminos]
+        valores[indice_primera] += paso_primera * direccion_primera
+        valores[indice_segunda] += paso_segunda * direccion_segunda
+        return valores
+
+    def plan(paso_primera: int, paso_segunda: int) -> Optional[Tuple[int, ...]]:
+        return _primer_punto_entero(
+            matriz, desplazados(paso_primera, paso_segunda), lows, highs
+        )
+
+    inicial = plan(0, 0)
+    if inicial is None:
+        reparacion = _reparacion_entera(
+            matriz, desplazados(0, 0), inferiores, superiores, limite_puntos
+        )
+        return 0, 0, 0, 0, (), 0, "sin_plan_entero_inicial", reparacion
+
+    def radio_de_eje(cual: str) -> Tuple[int, Tuple[int, ...]]:
+        ultimo = inicial
+        for paso in range(1, limite_radio + 1):
+            punto = plan(paso, 0) if cual == "primera" else plan(0, paso)
+            if punto is None:
+                return paso - 1, ultimo
+            ultimo = punto
+        return limite_radio, ultimo
+
+    radio_primera, _punto_primera = radio_de_eje("primera")
+    radio_segunda, _punto_segunda = radio_de_eje("segunda")
+    ultimo_diagonal = inicial
+    for paso in range(1, limite_radio + 1):
+        punto = plan(paso, paso)
+        if punto is None:
+            reparacion = _reparacion_entera(
+                matriz,
+                desplazados(paso, paso),
+                inferiores,
+                superiores,
+                limite_puntos,
+            )
+            radio_diagonal = paso - 1
+            interferencia = min(radio_primera, radio_segunda) - radio_diagonal
+            return (
+                radio_primera,
+                radio_segunda,
+                radio_diagonal,
+                interferencia,
+                ultimo_diagonal,
+                paso,
+                "",
+                reparacion,
+            )
+        ultimo_diagonal = punto
+    interferencia = min(radio_primera, radio_segunda) - limite_radio
+    return (
+        radio_primera,
+        radio_segunda,
+        limite_radio,
+        interferencia,
+        ultimo_diagonal,
+        limite_radio + 1,
+        "limite_de_radio",
+        None,
+    )
+
+
+def _defecto_ternario(
+    simple_a: BrechaIntegralidad,
+    simple_b: BrechaIntegralidad,
+    simple_c: BrechaIntegralidad,
+    par_ab: BrechaIntegralidad,
+    par_ac: BrechaIntegralidad,
+    par_bc: BrechaIntegralidad,
+    triple: BrechaIntegralidad,
+    deficit_vacio: Fraction = Fraction(0),
+) -> Tuple[Fraction, Fraction, Fraction, Fraction]:
+    """Defecto puro de una composicion ternaria (anillo 16c).
+
+    Con `deficit(G) = optimo_racional(G) - optimo_entero(G)` firmado y
+    `mu(S)` el deficit de la composicion del subconjunto `S`, la transformada
+    de Mobius sobre las tres partes da
+
+        Delta_3 = mu(ABC) - mu(AB) - mu(AC) - mu(BC)
+                  + mu(A) + mu(B) + mu(C) - mu(vacio).
+
+    Devuelve `(Delta_3, Delta_ab, Delta_ac, Delta_bc)`, donde
+    `Delta_ij = mu(ij) - mu(i) - mu(j)` es el defecto puro del par. La
+    identidad exacta que los ata es
+
+        mu(ABC) = mu(A) + mu(B) + mu(C)
+                  + Delta_ab + Delta_ac + Delta_bc + Delta_3 + mu(vacio).
+
+    `Delta_3 > 0` es sinergia, `< 0` merma o interferencia y `= 0` dice que
+    toda la interaccion cabe en los pares. Los siete cortes deben compartir
+    el sentido; comparar maximos con minimos no es una identidad.
+    """
+
+    cortes = (simple_a, simple_b, simple_c, par_ab, par_ac, par_bc, triple)
+    for corte in cortes:
+        if not isinstance(corte, BrechaIntegralidad):
+            raise ContratoViolado(
+                "el defecto ternario no recibe una brecha de integralidad",
+                valor=type(corte),
+            )
+    sentidos = {corte.sentido for corte in cortes}
+    if len(sentidos) != 1:
+        raise ContratoViolado(
+            "el defecto ternario mezcla sentidos de optimizacion",
+            sentidos=sorted(sentidos),
+        )
+    if isinstance(deficit_vacio, float) or not isinstance(
+        deficit_vacio, (int, Fraction)
+    ):
+        raise ContratoViolado(
+            "la linea base del defecto ternario no es exacta",
+            valor=deficit_vacio,
+        )
+    base = Fraction(deficit_vacio)
+
+    def deficit(corte: BrechaIntegralidad) -> Fraction:
+        return corte.optimo_racional - corte.optimo_entero
+
+    mu_a = deficit(simple_a)
+    mu_b = deficit(simple_b)
+    mu_c = deficit(simple_c)
+    delta_ab = deficit(par_ab) - mu_a - mu_b
+    delta_ac = deficit(par_ac) - mu_a - mu_c
+    delta_bc = deficit(par_bc) - mu_b - mu_c
+    delta_3 = (
+        deficit(triple)
+        - deficit(par_ab)
+        - deficit(par_ac)
+        - deficit(par_bc)
+        + mu_a
+        + mu_b
+        + mu_c
+        - base
+    )
+    return delta_3, delta_ab, delta_ac, delta_bc
 
 
 def _defecto_de_frontera(
@@ -5438,6 +5941,15 @@ def _reparacion_entera_dict(
                 if certificado.metodo == "barrido_lexicografico"
                 else {}
             ),
+            **(
+                {
+                    "multiplicadores": list(certificado.multiplicadores),
+                    "cota_dual": certificado.cota_dual,
+                    "rango_dual": list(certificado.rango_dual),
+                }
+                if certificado.metodo == "dual_entero"
+                else {}
+            ),
             "limite_puntos": certificado.limite_puntos,
         }
     return cuerpo
@@ -5461,6 +5973,33 @@ def _radio_estabilidad_dict(radio: RadioEstabilidad) -> Dict[str, object]:
         "distancia_ruptura": radio.distancia_ruptura,
         "testigo_ruptura": list(radio.testigo_ruptura),
         "residuo_ruptura": list(radio.residuo_ruptura),
+    }
+
+
+def _estabilidad_bidireccional_dict(
+    estabilidad: EstabilidadBidireccional,
+) -> Dict[str, object]:
+    """Serializa la interferencia de dos perturbaciones acopladas (16b)."""
+
+    return {
+        "vertices": list(estabilidad.vertices),
+        "sku": estabilidad.sku,
+        "unidad": estabilidad.unidad,
+        "bordes": list(estabilidad.bordes),
+        "primera_vertice": estabilidad.primera_vertice,
+        "primera_direccion": estabilidad.primera_direccion,
+        "segunda_vertice": estabilidad.segunda_vertice,
+        "segunda_direccion": estabilidad.segunda_direccion,
+        "radio_primera": estabilidad.radio_primera,
+        "radio_segunda": estabilidad.radio_segunda,
+        "radio_diagonal": estabilidad.radio_diagonal,
+        "interferencia": estabilidad.interferencia,
+        "punto_diagonal": list(estabilidad.punto_diagonal),
+        "ruptura_diagonal": estabilidad.ruptura_diagonal,
+        "motivo": estabilidad.motivo,
+        "distancia_diagonal": estabilidad.distancia_diagonal,
+        "testigo_diagonal": list(estabilidad.testigo_diagonal),
+        "residuo_diagonal": list(estabilidad.residuo_diagonal),
     }
 
 
@@ -5495,6 +6034,7 @@ def _analisis_cortes(
     Tuple[ReparacionEntera, ...],
     Tuple[MargenEntero, ...],
     Tuple[RadioEstabilidad, ...],
+    Tuple[EstabilidadBidireccional, ...],
 ]:
     """Contrae los cortes ciegos y decide que se puede deducir de ellos.
 
@@ -5521,7 +6061,7 @@ def _analisis_cortes(
     """
 
     if flujo_tipado is None:
-        return (), (), (), (), (), (), (), (), (), (), (), (), (), ()
+        return (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()
     granularidades = _granularidad_de_conversiones(flujo_tipado.conversiones)
     empaques = {
         (empaque.etiqueta, empaque.sku, empaque.unidad): empaque.factor_entero
@@ -5596,6 +6136,7 @@ def _analisis_cortes(
     reparaciones: List[ReparacionEntera] = []
     margenes: List[MargenEntero] = []
     radios: List[RadioEstabilidad] = []
+    estabilidades: List[EstabilidadBidireccional] = []
 
     for miembros in grupos.values():
         vertices = tuple(sorted(miembros))
@@ -5999,6 +6540,7 @@ def _analisis_cortes(
                             pesos_de_filas,
                             reparacion[0],
                             reparacion[1],
+                            dual=flujo_tipado.dual_entero,
                         )
                     reparaciones.append(
                         ReparacionEntera(
@@ -6064,6 +6606,70 @@ def _analisis_cortes(
                         distancia_ruptura=distancia_ruptura,
                         testigo_ruptura=testigo_ruptura,
                         residuo_ruptura=residuo_ruptura,
+                    )
+                )
+
+            # 16b: dos perturbaciones evaluadas a la vez. La interferencia
+            # firmada solo se publica si el flujo declara el par; sin el, el
+            # cuerpo del anillo 15 conserva su forma byte a byte.
+            for acoplada in flujo_tipado.perturbaciones_acopladas:
+                primera = acoplada.primera
+                segunda = acoplada.segunda
+                if primera.vertice not in vertices or segunda.vertice not in vertices:
+                    continue
+                radio = _radio_bidireccional(
+                    matriz_lp,
+                    terminos,
+                    inferiores,
+                    superiores,
+                    (
+                        vertices.index(primera.vertice),
+                        primera.direccion,
+                    ),
+                    (
+                        vertices.index(segunda.vertice),
+                        segunda.direccion,
+                    ),
+                )
+                if radio is None:
+                    continue
+                (
+                    radio_primera,
+                    radio_segunda,
+                    radio_diagonal,
+                    interferencia,
+                    punto_diagonal,
+                    ruptura_diagonal,
+                    motivo_diagonal,
+                    reparacion_diagonal,
+                ) = radio
+                distancia_diagonal = 0
+                testigo_diagonal: Tuple[int, ...] = ()
+                residuo_diagonal: Tuple[int, ...] = ()
+                if reparacion_diagonal is not None:
+                    distancia_diagonal = reparacion_diagonal[0]
+                    testigo_diagonal = reparacion_diagonal[1]
+                    residuo_diagonal = reparacion_diagonal[2]
+                estabilidades.append(
+                    EstabilidadBidireccional(
+                        vertices=vertices,
+                        sku=tipo[0],
+                        unidad=tipo[1],
+                        bordes=tuple(variables),
+                        primera_vertice=primera.vertice,
+                        primera_direccion=primera.direccion,
+                        segunda_vertice=segunda.vertice,
+                        segunda_direccion=segunda.direccion,
+                        radio_primera=radio_primera,
+                        radio_segunda=radio_segunda,
+                        radio_diagonal=radio_diagonal,
+                        interferencia=interferencia,
+                        punto_diagonal=punto_diagonal,
+                        ruptura_diagonal=ruptura_diagonal,
+                        motivo=motivo_diagonal,
+                        distancia_diagonal=distancia_diagonal,
+                        testigo_diagonal=testigo_diagonal,
+                        residuo_diagonal=residuo_diagonal,
                     )
                 )
 
@@ -6522,6 +7128,17 @@ def _analisis_cortes(
             radio.direccion,
         )
     )
+    estabilidades.sort(
+        key=lambda estabilidad: (
+            estabilidad.vertices,
+            estabilidad.sku,
+            estabilidad.unidad,
+            estabilidad.primera_vertice,
+            estabilidad.primera_direccion,
+            estabilidad.segunda_vertice,
+            estabilidad.segunda_direccion,
+        )
+    )
     return (
         tuple(cortes),
         tuple(obstrucciones),
@@ -6537,6 +7154,7 @@ def _analisis_cortes(
         tuple(reparaciones),
         tuple(margenes),
         tuple(radios),
+        tuple(estabilidades),
     )
 
 
@@ -6997,6 +7615,14 @@ class ReciboRed:
         return _analisis_cortes_cache(self.etapas, self.flujo_tipado)[13]
 
     @property
+    def estabilidades_bidireccionales(self) -> Tuple[EstabilidadBidireccional, ...]:
+        """Interferencia de cada par de perturbaciones acopladas (16b)."""
+
+        if self.flujo_tipado is None:
+            return ()
+        return _analisis_cortes_cache(self.etapas, self.flujo_tipado)[14]
+
+    @property
     def declarado(self) -> Optional[int]:
         return self.cantidad_declarada
 
@@ -7382,6 +8008,28 @@ class ReciboRed:
                         " ".join(str(valor) for valor in radio.punto_estable),
                     )
                 )
+            for estabilidad in self.estabilidades_bidireccionales:
+                salida.append(
+                    "interferencia acoplada | %s | %s | %s | %s %+d | %s %+d | radios %d/%d/%d | interferencia %+d | %s | punto %s"
+                    % (
+                        " ".join(estabilidad.vertices),
+                        estabilidad.sku,
+                        estabilidad.unidad,
+                        estabilidad.primera_vertice,
+                        estabilidad.primera_direccion,
+                        estabilidad.segunda_vertice,
+                        estabilidad.segunda_direccion,
+                        estabilidad.radio_primera,
+                        estabilidad.radio_segunda,
+                        estabilidad.radio_diagonal,
+                        estabilidad.interferencia,
+                        estabilidad.motivo
+                        or "ruptura_en_%d" % estabilidad.ruptura_diagonal,
+                        " ".join(
+                            str(valor) for valor in estabilidad.punto_diagonal
+                        ),
+                    )
+                )
         salida.append("-> %s" % self.veredicto.value)
         return salida
 
@@ -7538,6 +8186,22 @@ class ReciboRed:
                     }
                     for perturbacion in self.flujo_tipado.perturbaciones
                 ]
+            if self.flujo_tipado.dual_entero:
+                cuerpo["flujo_tipado"]["dual_entero"] = True
+            if self.flujo_tipado.perturbaciones_acopladas:
+                cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
+                    {
+                        "primera": {
+                            "vertice": acoplada.primera.vertice,
+                            "direccion": acoplada.primera.direccion,
+                        },
+                        "segunda": {
+                            "vertice": acoplada.segunda.vertice,
+                            "direccion": acoplada.segunda.direccion,
+                        },
+                    }
+                    for acoplada in self.flujo_tipado.perturbaciones_acopladas
+                ]
             incidencia = self.incidencia
             assert incidencia is not None
             if incidencia["grados_libertad_no_medidos"] == 0:
@@ -7676,6 +8340,12 @@ class ReciboRed:
             if radios:
                 cuerpo["radios_estabilidad"] = [
                     _radio_estabilidad_dict(radio) for radio in radios
+                ]
+            estabilidades = self.estabilidades_bidireccionales
+            if estabilidades:
+                cuerpo["estabilidades_bidireccionales"] = [
+                    _estabilidad_bidireccional_dict(estabilidad)
+                    for estabilidad in estabilidades
                 ]
         return cuerpo
 
@@ -8078,6 +8748,40 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
                     direccion=crudo.get("direccion"),
                 )
             )
+        crudo_dual = crudo_tipado.get("dual_entero", False)
+        if not isinstance(crudo_dual, bool):
+            raise ContratoViolado("el dual entero del caudal no es un booleano")
+        crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
+        if not isinstance(crudas_acopladas, list):
+            raise ContratoViolado(
+                "las perturbaciones acopladas del caudal no son una lista"
+            )
+        acopladas: List[PerturbacionBidireccional] = []
+        for crudo in crudas_acopladas:
+            if not isinstance(crudo, dict):
+                raise ContratoViolado(
+                    "la perturbacion acoplada del caudal no es un objeto"
+                )
+            cruda_primera = crudo.get("primera")
+            cruda_segunda = crudo.get("segunda")
+            if not isinstance(cruda_primera, dict) or not isinstance(
+                cruda_segunda, dict
+            ):
+                raise ContratoViolado(
+                    "la perturbacion acoplada no declara sus dos componentes"
+                )
+            acopladas.append(
+                PerturbacionBidireccional(
+                    primera=PerturbacionDeclarada(
+                        vertice=cruda_primera.get("vertice"),
+                        direccion=cruda_primera.get("direccion"),
+                    ),
+                    segunda=PerturbacionDeclarada(
+                        vertice=cruda_segunda.get("vertice"),
+                        direccion=cruda_segunda.get("direccion"),
+                    ),
+                )
+            )
         flujo_tipado = FlujoTipado(
             tuple(partidas),
             tuple(conversiones),
@@ -8087,6 +8791,8 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             objetivo,
             tuple(ponderaciones),
             tuple(perturbaciones),
+            crudo_dual,
+            tuple(acopladas),
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

@@ -65,20 +65,26 @@ from protocol.composicion import (  # noqa: E402
     FORMATO_DAG,
     FORMATO_EXTERNO,
     FORMATO_RED,
+    LIMITE_DUALES,
+    LIMITE_RADIO,
     RANGO,
     BrechaIntegralidad,
     CapacidadDeArista,
     CaudalDeRama,
+    CertificadoMinimalidad,
     ConversionUnidad,
     EmpaqueDeArista,
     EstadoDeFrontera,
+    EstabilidadBidireccional,
     FlujoDeRed,
     FlujoTipado,
     ObjetivoDeAristas,
     PartidaTipada,
+    PerturbacionBidireccional,
     PerturbacionDeclarada,
     PonderacionDeVertice,
     Recibo,
+    ReparacionEntera,
     RestriccionCompartida,
     Tramo,
     VeredictoDeComposicion,
@@ -87,12 +93,17 @@ from protocol.composicion import (  # noqa: E402
     _casco_entero,
     _certificado_compartido,
     _certificado_minimalidad,
+    _cota_dual_entera,
     _defecto_de_frontera,
+    _defecto_ternario,
     _dimension_racional,
+    _distancia_a_reticulo,
     _farkas_extendido,
     _margen_entero_minimo,
+    _radio_bidireccional,
     _radio_estabilidad,
     _reparacion_entera,
+    _reparacion_entera_dict,
     _testigo_reticulo_acoplado,
     a_dict,
     a_dict_dag,
@@ -5954,6 +5965,8 @@ class TestRedAnillo14(_unittest.TestCase):
         objetivo=None,
         ponderaciones=(),
         perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U"))
@@ -5972,6 +5985,8 @@ class TestRedAnillo14(_unittest.TestCase):
                 objetivo,
                 tuple(ponderaciones),
                 tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
             ),
         )
 
@@ -6417,6 +6432,8 @@ class TestRedAnillo15(_unittest.TestCase):
         objetivo=None,
         ponderaciones=(),
         perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U"))
@@ -6435,6 +6452,8 @@ class TestRedAnillo15(_unittest.TestCase):
                 objetivo,
                 tuple(ponderaciones),
                 tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
             ),
         )
 
@@ -6782,4 +6801,574 @@ class TestRedAnillo15(_unittest.TestCase):
         self.assertEqual(entrada["distancia_l1_minima"], 2)
         _sys.stderr.write(
             "MEDICION | P-151i | anillo 14 intacto sin anillo 15 | conserva\n"
+        )
+
+
+class TestRedAnillo16(_unittest.TestCase):
+    """Falsadores del anillo 16: dual entero, interferencia y Delta_3."""
+
+    def _etapa(self, nodo: str, pagina, origenes: Sequence[str]):
+        return componer_dag(
+            [_salto(origen, nodo, pagina) for origen in origenes], nodo, pagina.filas
+        )
+
+    def _red_dos(
+        self,
+        cantidad: int,
+        empaques,
+        capacidades=(),
+        compartidas=(),
+        objetivo=None,
+        ponderaciones=(),
+        perturbaciones=(),
+        dual_entero: bool = False,
+        perturbaciones_acopladas=(),
+    ) -> "ReciboRed":
+        pagina = _pagina("a.tsv", "b.tsv")
+        v = self._etapa("V", pagina, ("A", "U"))
+        z = self._etapa("Z", pagina, ("V", "ZZ"))
+        return componer_red_dag(
+            (v, z),
+            flujo_tipado=FlujoTipado(
+                (
+                    PartidaTipada("V->Z", "SKU-1", "pieza", cantidad, cantidad),
+                    PartidaTipada("ZZ->Z", "SKU-1", "pieza", 0, 0),
+                ),
+                (),
+                tuple(empaques),
+                tuple(capacidades),
+                tuple(compartidas),
+                objetivo,
+                tuple(ponderaciones),
+                tuple(perturbaciones),
+                dual_entero,
+                tuple(perturbaciones_acopladas),
+            ),
+        )
+
+    def _mutar(self, base, ruta, valor):
+        alterado = _json.loads(_json.dumps(base))
+        puntero = alterado
+        for clave in ruta[:-1]:
+            puntero = puntero[clave]
+        puntero[ruta[-1]] = valor
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+
+    def _cargar(self, ruta: str, nombre: str):
+        especificacion = _importlib_util.spec_from_file_location(nombre, ruta)
+        modulo = _importlib_util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(modulo)
+        return modulo
+
+    def _brecha(
+        self, nombre: str, racional, entero: int, sentido: str = "maximizar"
+    ) -> BrechaIntegralidad:
+        return BrechaIntegralidad(
+            vertices=(nombre,),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=(nombre + "->x",),
+            sentido=sentido,
+            optimo_racional=_Fraction(racional),
+            optimo_entero=entero,
+            brecha=_Fraction(racional) - entero,
+            testigo_entero=(entero,),
+        )
+
+    def test_p161a_la_cota_dual_entera_es_multicelda(self) -> None:
+        # M = [[2,0],[0,2]], b = (1,0), caja [0,1]^2: lambda=(-1,-1)
+        # lleva b a -1 y el reticulado a los pares [-4,0]; la cota es 1.
+        self.assertEqual(
+            _cota_dual_entera(
+                [[2, 0], [0, 2]], [1, 0], [0, 0], [1, 1], [1, 1]
+            ),
+            (1, (-1, -1), -4, 0, 2, 8),
+        )
+        # La misma cota con una fila de signo opuesto: M=[[1,1],[1,-1]].
+        self.assertEqual(
+            _cota_dual_entera(
+                [[1, 1], [1, -1]], [1, 0], [0, 0], [1, 1], [1, 1]
+            ),
+            (1, (-1, -1), -2, 0, 2, 8),
+        )
+        self.assertEqual(_distancia_a_reticulo(5, -10, 10, 3), 1)
+        self.assertEqual(_distancia_a_reticulo(5, 0, 0, 3), 5)
+        self.assertIsNone(_distancia_a_reticulo(4, 1, 2, 3))
+        _sys.stderr.write(
+            "MEDICION | P-161a | cota dual 1 con lambda (-1,-1) | 8 duales\n"
+        )
+
+    def test_p161b_el_dual_certifica_y_cede_ante_el_barrido(self) -> None:
+        certificado = _certificado_minimalidad(
+            [[1, 1], [1, 2]],
+            [0, 2],
+            [0, 0],
+            [2, 2],
+            [3, 1],
+            2,
+            (0, 0),
+            dual=True,
+        )
+        self.assertIsNotNone(certificado)
+        assert certificado is not None
+        self.assertEqual(certificado.metodo, "dual_entero")
+        self.assertEqual(certificado.multiplicadores, (-3, 1))
+        self.assertEqual(certificado.cota_dual, 2)
+        self.assertEqual(certificado.rango_dual, (-6, 0))
+        self.assertEqual(certificado.puntos_explorados, 20)
+        # Con un presupuesto de un solo dual no se alcanza la cota y el
+        # certificado cae al barrido exacto del anillo 15.
+        fallback = _certificado_minimalidad(
+            [[1, 1], [1, 2]],
+            [0, 2],
+            [0, 0],
+            [2, 2],
+            [3, 1],
+            2,
+            (0, 0),
+            dual=True,
+            limite_duales=1,
+        )
+        self.assertIsNotNone(fallback)
+        assert fallback is not None
+        self.assertEqual(fallback.metodo, "barrido_lexicografico")
+        self.assertEqual(fallback.puntos_explorados, 9)
+        self.assertEqual(LIMITE_DUALES, 20000)
+        _sys.stderr.write(
+            "MEDICION | P-161b | dual 20 pasos y barrido 9 | cede\n"
+        )
+
+    def test_p161c_el_certificado_dual_viaja_con_sus_multiplicadores(self) -> None:
+        certificado = CertificadoMinimalidad(
+            metodo="dual_entero",
+            filas=2,
+            columnas=2,
+            distancia=2,
+            modulo=1,
+            puntos_explorados=20,
+            limite_puntos=LIMITE_DUALES,
+            multiplicadores=(-3, 1),
+            cota_dual=2,
+            rango_dual=(-6, 0),
+        )
+        reparacion = ReparacionEntera(
+            vertices=("V",),
+            sku="SKU-1",
+            unidad="pieza",
+            bordes=("A->V", "U->V"),
+            distancia_l1_minima=2,
+            testigo_x=(0, 0),
+            residuo_filas=(0, -2),
+            ponderaciones=(("V", 3),),
+            certificado=certificado,
+        )
+        cuerpo = _reparacion_entera_dict(reparacion)
+        self.assertEqual(
+            cuerpo["certificado"],
+            {
+                "metodo": "dual_entero",
+                "filas": 2,
+                "columnas": 2,
+                "distancia": 2,
+                "multiplicadores": [-3, 1],
+                "cota_dual": 2,
+                "rango_dual": [-6, 0],
+                "limite_puntos": LIMITE_DUALES,
+            },
+        )
+        # El interruptor del anillo 16a viaja y se recomputa: con el activo
+        # pero sin cota suficiente, la reparacion conserva el barrido.
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+            dual_entero=True,
+        )
+        datos = a_dict_red(red)
+        self.assertIs(datos["flujo_tipado"]["dual_entero"], True)
+        entrada = datos["reparaciones_enteras"][0]
+        self.assertEqual(entrada["certificado"]["metodo"], "barrido_lexicografico")
+        self.assertNotIn("multiplicadores", entrada["certificado"])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-161c | dual con multiplicadores | viaja\n"
+        )
+
+    def test_p161d_la_interferencia_acoplada_lleva_signo(self) -> None:
+        def acoplada(direccion_primera: int, direccion_segunda: int):
+            primera = PerturbacionDeclarada("V", direccion_primera)
+            segunda = PerturbacionDeclarada("V", direccion_segunda)
+            return (
+                (primera, segunda),
+                (PerturbacionBidireccional(primera, segunda),),
+            )
+
+        perturbaciones, pares = acoplada(1, 2)
+        positiva = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=perturbaciones,
+            perturbaciones_acopladas=pares,
+        )
+        self.assertEqual(len(positiva.estabilidades_bidireccionales), 1)
+        estabilidad = positiva.estabilidades_bidireccionales[0]
+        self.assertEqual(
+            (
+                estabilidad.radio_primera,
+                estabilidad.radio_segunda,
+                estabilidad.radio_diagonal,
+                estabilidad.interferencia,
+            ),
+            (4, 3, 2, 1),
+        )
+        self.assertEqual(estabilidad.punto_diagonal, (0, 0))
+        self.assertEqual(estabilidad.ruptura_diagonal, 3)
+        self.assertEqual(estabilidad.motivo, "")
+        self.assertEqual(estabilidad.distancia_diagonal, 3)
+        self.assertEqual(estabilidad.testigo_diagonal, (0, 0))
+        self.assertEqual(estabilidad.residuo_diagonal, (-3,))
+        datos = a_dict_red(positiva)
+        entrada = datos["estabilidades_bidireccionales"][0]
+        self.assertEqual(entrada["interferencia"], 1)
+        self.assertEqual(entrada["radio_diagonal"], 2)
+        self.assertEqual(desde_dict_red(datos).digest(), positiva.digest())
+
+        perturbaciones, pares = acoplada(1, -1)
+        negativa = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=perturbaciones,
+            perturbaciones_acopladas=pares,
+        )
+        sinergia = negativa.estabilidades_bidireccionales[0]
+        self.assertEqual(sinergia.interferencia, -12)
+        self.assertEqual(sinergia.radio_diagonal, LIMITE_RADIO)
+        self.assertEqual(sinergia.motivo, "limite_de_radio")
+        self.assertLess(sinergia.interferencia, 0)
+        _sys.stderr.write(
+            "MEDICION | P-161d | interferencia +1 y -12 | firma\n"
+        )
+
+    def test_p161e_sin_plan_inicial_la_interferencia_es_cero(self) -> None:
+        primera = PerturbacionDeclarada("V", 1)
+        segunda = PerturbacionDeclarada("V", 2)
+        red = self._red_dos(
+            23,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(primera, segunda),
+            perturbaciones_acopladas=(PerturbacionBidireccional(primera, segunda),),
+        )
+        estabilidad = red.estabilidades_bidireccionales[0]
+        self.assertEqual(
+            (
+                estabilidad.radio_primera,
+                estabilidad.radio_segunda,
+                estabilidad.radio_diagonal,
+                estabilidad.interferencia,
+                estabilidad.motivo,
+            ),
+            (0, 0, 0, 0, "sin_plan_entero_inicial"),
+        )
+        self.assertEqual(estabilidad.punto_diagonal, ())
+        self.assertEqual(estabilidad.distancia_diagonal, 1)
+        self.assertEqual(estabilidad.testigo_diagonal, (1, 1))
+        self.assertEqual(estabilidad.residuo_diagonal, (1,))
+        _sys.stderr.write(
+            "MEDICION | P-161e | corte roto en t=0 | radios 0\n"
+        )
+
+    def test_p161f_el_limite_acoplado_es_declarado(self) -> None:
+        # La diagonal que cancela el desplazamiento nunca rompe: radio 16 y
+        # motivo del limite; un indice o una direccion invalidos no publican.
+        self.assertEqual(
+            _radio_bidireccional(
+                [[1, 0], [0, 1]], [0, 0], [0, 0], [3, 3], (0, 1), (0, -1)
+            ),
+            (3, 0, 16, -16, (0, 0), 17, "limite_de_radio", None),
+        )
+        self.assertIsNone(
+            _radio_bidireccional(
+                [[1, 0], [0, 1]], [0, 0], [0, 0], [1, 1], (2, 1), (1, 1)
+            )
+        )
+        self.assertIsNone(
+            _radio_bidireccional(
+                [[1, 0], [0, 1]], [0, 0], [0, 0], [1, 1], (0, 0), (1, 1)
+            )
+        )
+        self.assertEqual(LIMITE_RADIO, 16)
+        _sys.stderr.write(
+            "MEDICION | P-161f | diagonal 16 y motivo | limite\n"
+        )
+
+    def test_p161g_el_defecto_ternario_distingue_sinergia_y_merma(self) -> None:
+        simple_a = self._brecha("A", 3, 2)
+        simple_b = self._brecha("B", 3, 2)
+        simple_c = self._brecha("C", 3, 2)
+        par_ab = self._brecha("AB", 3, 2)
+        par_ac = self._brecha("AC", 3, 2)
+        par_bc = self._brecha("BC", 3, 2)
+        for triple, esperado in ((3, 1), (2, 0), (1, -1)):
+            compuesta = self._brecha("ABC", triple, 2)
+            delta_3, delta_ab, delta_ac, delta_bc = _defecto_ternario(
+                simple_a,
+                simple_b,
+                simple_c,
+                par_ab,
+                par_ac,
+                par_bc,
+                compuesta,
+            )
+            self.assertEqual(
+                (delta_ab, delta_ac, delta_bc),
+                (_Fraction(-1), _Fraction(-1), _Fraction(-1)),
+            )
+            self.assertEqual(delta_3, _Fraction(esperado))
+            # La identidad de Mobius cierra con el deficit de la compuesta.
+            self.assertEqual(
+                compuesta.optimo_racional - compuesta.optimo_entero,
+                (
+                    simple_a.optimo_racional
+                    - simple_a.optimo_entero
+                    + simple_b.optimo_racional
+                    - simple_b.optimo_entero
+                    + simple_c.optimo_racional
+                    - simple_c.optimo_entero
+                    + delta_ab
+                    + delta_ac
+                    + delta_bc
+                    + delta_3
+                ),
+            )
+        with self.assertRaises(ContratoViolado):
+            _defecto_ternario(
+                self._brecha("A", 3, 2, sentido="minimizar"),
+                simple_b,
+                simple_c,
+                par_ab,
+                par_ac,
+                par_bc,
+                self._brecha("ABC", 3, 2),
+            )
+        with self.assertRaises(ContratoViolado):
+            _defecto_ternario(
+                simple_a,
+                simple_b,
+                simple_c,
+                par_ab,
+                par_ac,
+                par_bc,
+                self._brecha("ABC", 3, 2),
+                deficit_vacio=0.0,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-161g | Delta_3 +1, 0 y -1 | Mobius\n"
+        )
+
+    def test_p161h_las_mutaciones_del_anillo16_se_levantan(self) -> None:
+        ponderada = a_dict_red(
+            self._red_dos(
+                24,
+                (
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+                ),
+                (
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                ponderaciones=(PonderacionDeVertice("V", 3),),
+                dual_entero=True,
+            )
+        )
+        primera = PerturbacionDeclarada("V", 1)
+        segunda = PerturbacionDeclarada("V", 2)
+        acoplada = a_dict_red(
+            self._red_dos(
+                6,
+                (
+                    EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                    EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+                ),
+                (
+                    CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                    CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+                ),
+                perturbaciones=(primera, segunda),
+                perturbaciones_acopladas=(PerturbacionBidireccional(primera, segunda),),
+            )
+        )
+        mutaciones = (
+            (ponderada, ("flujo_tipado", "dual_entero"), 1),
+            (
+                ponderada,
+                ("reparaciones_enteras", 0, "certificado", "metodo"),
+                "dual_entero",
+            ),
+            (
+                acoplada,
+                ("flujo_tipado", "perturbaciones_acopladas", 0, "segunda", "direccion"),
+                3,
+            ),
+            (
+                acoplada,
+                ("estabilidades_bidireccionales", 0, "interferencia"),
+                0,
+            ),
+            (
+                acoplada,
+                ("estabilidades_bidireccionales", 0, "radio_primera"),
+                5,
+            ),
+            (
+                acoplada,
+                ("estabilidades_bidireccionales", 0, "punto_diagonal"),
+                [1, 0],
+            ),
+        )
+        for base, ruta, valor in mutaciones:
+            self._mutar(base, ruta, valor)
+        _sys.stderr.write(
+            "MEDICION | P-161h | 6 mutaciones del anillo 16 | levantadas\n"
+        )
+
+    def test_p161i_el_verificador_autonomo_recomputa_el_anillo16(self) -> None:
+        generador = self._cargar(
+            _os.path.join(_RAIZ, "examples", "generar_dictamen_b2b.py"),
+            "generador_anillo16",
+        )
+        dual = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+            dual_entero=True,
+        )
+        primera = PerturbacionDeclarada("V", 1)
+        segunda = PerturbacionDeclarada("V", 2)
+        acoplada = self._red_dos(
+            6,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 2),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 3),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 3),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            perturbaciones=(primera, segunda),
+            perturbaciones_acopladas=(PerturbacionBidireccional(primera, segunda),),
+        )
+        with _tempfile.TemporaryDirectory() as temporal:
+            for indice, (red, esperado) in enumerate(((dual, 1), (acoplada, 0))):
+                destino = _os.path.join(temporal, "paquete-%d" % indice)
+                generador.generar(a_dict_red(red), destino)
+                resultado = _subprocess.run(
+                    [
+                        _sys.executable,
+                        "-B",
+                        _os.path.join(destino, "verificar_recibo.py"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(
+                    resultado.returncode,
+                    esperado,
+                    resultado.stdout + resultado.stderr,
+                )
+            with _io.open(
+                _os.path.join(temporal, "paquete-0", "verificar_recibo.py"),
+                encoding="utf-8",
+            ) as flujo:
+                fuente = flujo.read()
+            self.assertNotIn("import protocol", fuente)
+            self.assertNotIn("from protocol", fuente)
+            with _io.open(
+                _os.path.join(temporal, "paquete-0", "recibo.json"),
+                encoding="utf-8",
+            ) as flujo:
+                texto_dual = flujo.read()
+            self.assertIn('"dual_entero": true', texto_dual)
+            ruta = _os.path.join(temporal, "paquete-1", "recibo.json")
+            with _io.open(ruta, encoding="utf-8") as flujo:
+                texto = flujo.read()
+            self.assertIn('"estabilidades_bidireccionales"', texto)
+            self.assertIn('"interferencia": 1', texto)
+            with _io.open(ruta, "w", encoding="utf-8") as flujo:
+                flujo.write(texto.replace('"interferencia": 1', '"interferencia": 2', 1))
+            resultado = _subprocess.run(
+                [
+                    _sys.executable,
+                    "-B",
+                    _os.path.join(temporal, "paquete-1", "verificar_recibo.py"),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                resultado.returncode, 2, resultado.stdout + resultado.stderr
+            )
+        _sys.stderr.write(
+            "MEDICION | P-161i | verificador RC 1 y 0 | interferencia mutada RC 2\n"
+        )
+
+    def test_p161j_sin_anillo16_el_cuerpo_del_anillo15_no_cambia(self) -> None:
+        red = self._red_dos(
+            24,
+            (
+                EmpaqueDeArista("A->V", "SKU-1", "pieza", 12),
+                EmpaqueDeArista("U->V", "SKU-1", "pieza", 10),
+            ),
+            (
+                CapacidadDeArista("A->V", "SKU-1", "pieza", 1),
+                CapacidadDeArista("U->V", "SKU-1", "pieza", 2),
+            ),
+            ponderaciones=(PonderacionDeVertice("V", 3),),
+        )
+        datos = a_dict_red(red)
+        self.assertNotIn("dual_entero", datos["flujo_tipado"])
+        self.assertNotIn("perturbaciones_acopladas", datos["flujo_tipado"])
+        self.assertNotIn("estabilidades_bidireccionales", datos)
+        entrada = datos["reparaciones_enteras"][0]
+        self.assertEqual(entrada["certificado"]["metodo"], "barrido_lexicografico")
+        self.assertNotIn("multiplicadores", entrada["certificado"])
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-161j | anillo 15 intacto sin anillo 16 | conserva\n"
         )

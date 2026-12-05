@@ -1156,6 +1156,70 @@ verificador autónomo rehace los tres bloques desde las partidas: RC 1 para un
 recibo no conservador, RC 0 para uno conservador y RC 2 ante una mutación de
 un byte (P-151h).
 
+### Cota dual entera, interferencia acoplada y defecto ternario
+
+El anillo 16 responde tres preguntas que el 15 dejaba abiertas: si la
+reparación ponderada se puede certificar sin barrer la caja, qué pasa cuando
+dos perturbaciones direccionales se aplican a la vez, y qué pierde —o gana—
+la composición de tres partes frente a sus siete cortes.
+
+**16a — la cota dual entera es multicelda y opt-in.** El barrido del anillo
+15 es exacto pero ciego: no distingue una distancia pequeña de una caja
+enorme. `FlujoTipado.dual_entero` activa un certificado por relajación dual
+entera: para cada celda de peso `w` se recorre el dual `λ ∈ ∏ [−w_i, w_i]`
+(con `∏ (2 w_i + 1) ≤ LIMITE_DUALES = 20000`), se calcula el mínimo
+`λ · b + Σ_j min_{0 ≤ x_j ≤ c_j} (λ M)_j x_j` y se compara con la distancia
+publicada. La cota del reticulado se obtiene con `_distancia_a_reticulo`, que
+mide cuánto le falta a `λ · b` para caer en el semigrupo generado por las
+columnas de `λ M` ponderadas por la caja. Si la cota iguala la distancia, el
+certificado publica `metodo = "dual_entero"` y los `multiplicadores`,
+`cota_dual`, `rango_dual` y `puntos_explorados`; si no la iguala, cede al
+método del anillo 15, porque una cota floja no certifica un mínimo. Para
+`M = [[1, 1], [1, 2]]`, `b = (0, 2)`, caja `[0, 2]²` y pesos `(3, 1)`, el
+dual `λ = (-3, 1)` lleva `b` a `-6`, el reticulado a `[-6, 0]` y certifica la
+distancia `2` en `20` duales (P-161a, P-161b). El interruptor y el
+certificado viajan en el recibo y se recomputan desde las partidas; con una
+sola fila se conserva la congruencia y con `∏ (2 w_i + 1) > LIMITE_DUALES`
+se usa el respaldo determinista de una fila (P-161c).
+
+**16b — dos perturbaciones direccionales publican su interferencia
+firmada.** `PerturbacionBidireccional(primera, segunda)` aplica
+`b + t₁ · primera + t₂ · segunda` en la misma caja. El análisis mide el
+radio de cada dirección por separado, el de la diagonal
+`(primera, segunda)`, y publica
+`interferencia = min(radio_primera, radio_segunda) − radio_diagonal` con
+signo: positiva es **merma** (el par se estorba), negativa es **sinergia**
+(la diagonal sobrevive más que la dirección más corta). `EstabilidadBidireccional`
+lleva los radios, la interferencia, el `punto_diagonal`, la `ruptura_diagonal`
+y, si hay un paso roto, su reparación L1 (`distancia_diagonal`,
+`testigo_diagonal`, `residuo_diagonal`). Para `2 x₁ + 3 x₂ = 6`, con
+`x₁ ≤ 3`, `x₂ ≤ 2` y las direcciones `+1` y `+2`, los radios son `4/3/2` e
+`interferencia = +1` (P-161d). Con `+1` y `−1` la diagonal cancela el
+desplazamiento: radio `16`, `motivo = "limite_de_radio"` e
+`interferencia = −12` (P-161f). Si el corte ya nace roto, los radios son `0`,
+la interferencia `0` y el motivo `"sin_plan_entero_inicial"` (P-161e). El
+verificador autónomo rehace el bloque y levanta RC 2 ante una mutación
+(P-161i).
+
+**16c — el defecto ternario cierra la identidad de Möbius.** Sobre las
+siete brechas de integralidad de tres partes —tres simples, tres pares y la
+triple— `_defecto_ternario` calcula
+`Δ₃ = déficit(ABC) − Σ déficit(simples) − Σ Δ₂(pares)`, donde cada `Δ₂` es
+el defecto de frontera del anillo 15. `Δ₃ > 0` es **sinergia** (la triple
+pierde menos de lo que sus partes anuncian), `Δ₃ < 0` es **merma** y
+`Δ₃ = 0` es **aditivo**. Los siete cortes deben compartir sentido y
+`deficit_vacio` debe ser entero o `Fraction`; mezclar maximización con
+minimización o colar un `float` levanta `ContratoViolado`. Es una función
+pura sobre `BrechaIntegralidad`: no se cablea a `_analisis_cortes`, solo se
+ejercita con falsadores (P-161g).
+
+**La forma vieja no se rompe.** `dual_entero` y
+`perturbaciones_acopladas` son opt-in y se emiten solo cuando el flujo los
+declara; `EstabilidadBidireccional` no aparece sin pares. Sin anillo 16 el
+cuerpo del anillo 15 conserva su digest byte a byte (P-161j). Toda bandera,
+certificado, par o interferencia movida a mano levanta `ContratoViolado`
+(P-161h).
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -1442,3 +1506,13 @@ un byte (P-151h).
 | toda ponderación, certificado, perturbación o radio manipulado levanta | P-151g |
 | el verificador autónomo rehace el anillo 15 sin importar `protocol` | P-151h |
 | sin anillo 15 el cuerpo del anillo 14 conserva su digest | P-151i |
+| el dual entero `(-1,-1)` certifica la distancia sobre el reticulado | P-161a |
+| el certificado dual publica `(-3,1)` con cota `2` y cede al barrido | P-161b |
+| el certificado dual viaja con sus multiplicadores y se recomputa | P-161c |
+| dos direcciones `+1/+2` publican radios `4/3/2` e interferencia `+1` | P-161d |
+| un corte roto en `t = 0` acoplado publica radios `0` y motivo | P-161e |
+| la diagonal que cancela el desplazamiento topa con el límite de radio | P-161f |
+| el defecto ternario distingue sinergia `+1`, aditivo `0` y merma `−1` | P-161g |
+| toda bandera, certificado, par o interferencia manipulado levanta | P-161h |
+| el verificador autónomo rehace el anillo 16 sin importar `protocol` | P-161i |
+| sin anillo 16 el cuerpo del anillo 15 conserva su digest | P-161j |

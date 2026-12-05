@@ -2735,6 +2735,127 @@ def _multiplo_en_banda(bajo: int, alto: int, modulo: int) -> bool:
     return primero <= alto
 
 
+LIMITE_DUALES = 20000
+
+
+def _distancia_a_reticulo(
+    objetivo: int, bajo: int, alto: int, modulo: int
+) -> Optional[int]:
+    """Distancia de `objetivo` a `{k * modulo} ∩ [bajo, alto]` (16a)."""
+
+    if modulo == 0:
+        if bajo <= 0 <= alto:
+            return abs(objetivo)
+        return None
+    primero = -((-bajo) // modulo)
+    ultimo = alto // modulo
+    if primero > ultimo:
+        return None
+    piso = objetivo // modulo
+    candidatos = []
+    for factor in (piso, piso + 1):
+        if factor < primero:
+            factor = primero
+        elif factor > ultimo:
+            factor = ultimo
+        candidatos.append(abs(objetivo - factor * modulo))
+    return min(candidatos)
+
+
+def _cota_dual_entera(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    pesos: Sequence[int],
+    limite_duales: int = LIMITE_DUALES,
+) -> Optional[Tuple[int, Tuple[int, ...], int, int, int, int]]:
+    """Mejor cota dual entera de la reparacion L1 ponderada (anillo 16a)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    if len(pesos) != filas:
+        return None
+    if any(
+        isinstance(peso, bool) or not isinstance(peso, int) or peso < 1
+        for peso in pesos
+    ):
+        return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if limite_duales < 1:
+        return None
+    tamano = 1
+    for peso in pesos:
+        tamano *= 2 * int(peso) + 1
+        if tamano > limite_duales:
+            break
+    if tamano <= limite_duales:
+        candidatos = (
+            lam
+            for lam in _itertools.product(
+                *(range(-int(peso), int(peso) + 1) for peso in pesos)
+            )
+            if any(valor != 0 for valor in lam)
+        )
+    else:
+        candidatos = (
+            lam
+            for indice in range(filas)
+            for paso in range(1, int(pesos[indice]) + 1)
+            for lam in (
+                tuple(
+                    paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+                tuple(
+                    -paso if posicion == indice else 0 for posicion in range(filas)
+                ),
+            )
+        )
+    mejor: Optional[Tuple[int, Tuple[int, ...], int, int, int]] = None
+    explorados = 0
+    for lam in candidatos:
+        if any(isinstance(valor, bool) or not isinstance(valor, int) for valor in lam):
+            continue
+        explorados += 1
+        coeficientes = [
+            sum(int(lam[i]) * int(matriz[i][j]) for i in range(filas))
+            for j in range(columnas)
+        ]
+        bajo = sum(
+            coeficiente * (lows[j] if coeficiente >= 0 else highs[j])
+            for j, coeficiente in enumerate(coeficientes)
+        )
+        alto = sum(
+            coeficiente * (highs[j] if coeficiente >= 0 else lows[j])
+            for j, coeficiente in enumerate(coeficientes)
+        )
+        modulo = 0
+        for coeficiente in coeficientes:
+            modulo = _gcd(modulo, abs(coeficiente))
+        objetivo = sum(int(lam[i]) * int(terminos[i]) for i in range(filas))
+        distancia = _distancia_a_reticulo(objetivo, bajo, alto, modulo)
+        if distancia is None:
+            continue
+        clave = (distancia, tuple(-valor for valor in lam))
+        if mejor is None or clave > (
+            mejor[0],
+            tuple(-valor for valor in mejor[1]),
+        ):
+            mejor = (distancia, tuple(int(valor) for valor in lam), bajo, alto, modulo)
+    if mejor is None:
+        return None
+    return mejor[0], mejor[1], mejor[2], mejor[3], mejor[4], explorados
+
+
 def _certificado_minimalidad(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -2744,12 +2865,15 @@ def _certificado_minimalidad(
     distancia: int,
     testigo: Sequence[int],
     limite_puntos: int = 200000,
+    dual: bool = False,
+    limite_duales: int = LIMITE_DUALES,
 ) -> Optional[Dict[str, object]]:
-    """Certifica que ningun punto de la caja mejora la reparacion (15a).
+    """Certifica que ningun punto de la caja mejora la reparacion (15a/16a).
 
     Con una sola fila y una banda prohibida sin multiplos del `gcd`, la
     congruencia certifica el minimo. En cualquier otro caso se publica la
-    constancia del barrido lexicografico completo.
+    constancia del barrido lexicografico completo. Con `dual` activo se
+    intenta primero una cota dual entera multicelda (anillo 16a).
     """
 
     filas = len(matriz)
@@ -2767,6 +2891,32 @@ def _certificado_minimalidad(
     highs = tuple(int(alto) for alto in superiores)
     if any(alto is None for alto in highs):
         return None
+    if dual:
+        cota = _cota_dual_entera(
+            matriz,
+            terminos,
+            inferiores,
+            superiores,
+            pesos,
+            limite_duales=limite_duales,
+        )
+        if cota is not None:
+            valor, multiplicadores, bajo, alto, modulo, explorados = cota
+            if valor > int(distancia):
+                raise ValueError("la cota dual excede la distancia minima")
+            if valor == int(distancia) and valor > 0:
+                return {
+                    "metodo": "dual_entero",
+                    "filas": filas,
+                    "columnas": columnas,
+                    "distancia": int(distancia),
+                    "modulo": modulo,
+                    "puntos_explorados": explorados,
+                    "limite_puntos": limite_duales,
+                    "multiplicadores": list(multiplicadores),
+                    "cota_dual": valor,
+                    "rango_dual": [bajo, alto],
+                }
     if filas == 1:
         coeficientes = tuple(int(valor) for valor in matriz[0])
         divisor = 0
@@ -2885,6 +3035,122 @@ def _radio_estabilidad(
             return paso - 1, True, ultimo, paso, "", reparacion
         ultimo = punto
     return limite_radio, True, ultimo, limite_radio + 1, "limite_de_radio", None
+
+
+def _radio_bidireccional(
+    matriz: Sequence[Sequence[int]],
+    terminos: Sequence[int],
+    inferiores: Sequence[int],
+    superiores: Sequence[Optional[int]],
+    primera: Tuple[int, int],
+    segunda: Tuple[int, int],
+    limite_radio: int = LIMITE_RADIO,
+    limite_puntos: int = 200000,
+) -> Optional[
+    Tuple[
+        int,
+        int,
+        int,
+        int,
+        Tuple[int, ...],
+        int,
+        str,
+        Optional[Tuple[int, Tuple[int, ...], Tuple[int, ...]]],
+    ]
+]:
+    """Radios de dos perturbaciones y su interferencia (anillo 16b)."""
+
+    filas = len(matriz)
+    columnas = len(matriz[0]) if filas else 0
+    if columnas == 0 or len(terminos) != filas:
+        return None
+    if len(inferiores) != columnas or len(superiores) != columnas:
+        return None
+    for indice, direccion in (primera, segunda):
+        if indice < 0 or indice >= filas:
+            return None
+        if (
+            isinstance(direccion, bool)
+            or not isinstance(direccion, int)
+            or direccion == 0
+        ):
+            return None
+    if any(techo is None for techo in superiores):
+        return None
+    lows = tuple(int(bajo) for bajo in inferiores)
+    highs = tuple(int(alto) for alto in superiores)  # type: ignore[arg-type]
+    if any(bajo > alto for bajo, alto in zip(lows, highs)):
+        return None
+    if _volumen_de_caja(lows, highs) > limite_puntos:
+        return None
+
+    (indice_primera, direccion_primera) = primera
+    (indice_segunda, direccion_segunda) = segunda
+
+    def desplazados(paso_primera: int, paso_segunda: int) -> List[int]:
+        valores = [int(valor) for valor in terminos]
+        valores[indice_primera] += paso_primera * direccion_primera
+        valores[indice_segunda] += paso_segunda * direccion_segunda
+        return valores
+
+    def plan(paso_primera: int, paso_segunda: int) -> Optional[Tuple[int, ...]]:
+        return _primer_punto_entero(
+            matriz, desplazados(paso_primera, paso_segunda), lows, highs
+        )
+
+    inicial = plan(0, 0)
+    if inicial is None:
+        reparacion = _reparacion_entera(
+            matriz, desplazados(0, 0), inferiores, superiores, limite_puntos
+        )
+        return 0, 0, 0, 0, (), 0, "sin_plan_entero_inicial", reparacion
+
+    def radio_de_eje(cual: str) -> Tuple[int, Tuple[int, ...]]:
+        ultimo = inicial
+        for paso in range(1, limite_radio + 1):
+            punto = plan(paso, 0) if cual == "primera" else plan(0, paso)
+            if punto is None:
+                return paso - 1, ultimo
+            ultimo = punto
+        return limite_radio, ultimo
+
+    radio_primera, _punto_primera = radio_de_eje("primera")
+    radio_segunda, _punto_segunda = radio_de_eje("segunda")
+    ultimo_diagonal = inicial
+    for paso in range(1, limite_radio + 1):
+        punto = plan(paso, paso)
+        if punto is None:
+            reparacion = _reparacion_entera(
+                matriz,
+                desplazados(paso, paso),
+                inferiores,
+                superiores,
+                limite_puntos,
+            )
+            radio_diagonal = paso - 1
+            interferencia = min(radio_primera, radio_segunda) - radio_diagonal
+            return (
+                radio_primera,
+                radio_segunda,
+                radio_diagonal,
+                interferencia,
+                ultimo_diagonal,
+                paso,
+                "",
+                reparacion,
+            )
+        ultimo_diagonal = punto
+    interferencia = min(radio_primera, radio_segunda) - limite_radio
+    return (
+        radio_primera,
+        radio_segunda,
+        limite_radio,
+        interferencia,
+        ultimo_diagonal,
+        limite_radio + 1,
+        "limite_de_radio",
+        None,
+    )
 
 
 def _margen_entero_minimo(
@@ -3285,6 +3551,8 @@ def _analisis_cortes_red(
     objetivo_declarado: Optional[Dict[str, object]] = None,
     ponderaciones_declaradas: Sequence[Dict[str, object]] = (),
     perturbaciones_declaradas: Sequence[Dict[str, object]] = (),
+    dual_entero: bool = False,
+    perturbaciones_acopladas: Sequence[Dict[str, object]] = (),
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -3300,8 +3568,9 @@ def _analisis_cortes_red(
     List[Dict[str, object]],
     List[Dict[str, object]],
     List[Dict[str, object]],
+    List[Dict[str, object]],
 ]:
-    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 15)."""
+    """Recomputa cortes ciegos, obstrucciones, cotas y testigos (9 a 16)."""
 
     aristas = _aristas_de_red(indices)
     arista_por_etiqueta = {
@@ -3312,6 +3581,7 @@ def _analisis_cortes_red(
         for ponderacion in ponderaciones_declaradas
     }
     perturbaciones_declaradas = tuple(perturbaciones_declaradas)
+    perturbaciones_acopladas = tuple(perturbaciones_acopladas)
     medido = {
         (str(partida["etiqueta"]), str(partida["sku"]), str(partida["unidad"])): partida
         for partida in partidas
@@ -3368,6 +3638,7 @@ def _analisis_cortes_red(
     reparaciones: List[Dict[str, object]] = []
     margenes: List[Dict[str, object]] = []
     radios: List[Dict[str, object]] = []
+    estabilidades: List[Dict[str, object]] = []
     granularidades = _granularidad_de_red(grafos)
 
     for miembros in grupos.values():
@@ -3773,6 +4044,7 @@ def _analisis_cortes_red(
                             pesos_de_filas,
                             reparacion[0],
                             reparacion[1],
+                            dual=dual_entero,
                         )
                         if certificado is not None:
                             entrada_reparacion["certificado"] = certificado
@@ -3823,6 +4095,69 @@ def _analisis_cortes_red(
                         "distancia_ruptura": distancia_ruptura,
                         "testigo_ruptura": list(testigo_ruptura),
                         "residuo_ruptura": list(residuo_ruptura),
+                    }
+                )
+
+            for acoplada in perturbaciones_acopladas:
+                primera = acoplada["primera"]
+                segunda = acoplada["segunda"]
+                primera_vertice = str(primera["vertice"])
+                segunda_vertice = str(segunda["vertice"])
+                if primera_vertice not in vertices or segunda_vertice not in vertices:
+                    continue
+                radio = _radio_bidireccional(
+                    matriz_lp,
+                    terminos,
+                    inferiores,
+                    superiores,
+                    (
+                        vertices.index(primera_vertice),
+                        int(primera["direccion"]),
+                    ),
+                    (
+                        vertices.index(segunda_vertice),
+                        int(segunda["direccion"]),
+                    ),
+                )
+                if radio is None:
+                    continue
+                (
+                    radio_primera,
+                    radio_segunda,
+                    radio_diagonal,
+                    interferencia,
+                    punto_diagonal,
+                    ruptura_diagonal,
+                    motivo_diagonal,
+                    reparacion_diagonal,
+                ) = radio
+                distancia_diagonal = 0
+                testigo_diagonal: Tuple[int, ...] = ()
+                residuo_diagonal: Tuple[int, ...] = ()
+                if reparacion_diagonal is not None:
+                    distancia_diagonal = reparacion_diagonal[0]
+                    testigo_diagonal = reparacion_diagonal[1]
+                    residuo_diagonal = reparacion_diagonal[2]
+                estabilidades.append(
+                    {
+                        "vertices": list(vertices),
+                        "sku": sku,
+                        "unidad": unidad,
+                        "bordes": list(variables),
+                        "primera_vertice": primera_vertice,
+                        "primera_direccion": int(primera["direccion"]),
+                        "segunda_vertice": segunda_vertice,
+                        "segunda_direccion": int(segunda["direccion"]),
+                        "radio_primera": radio_primera,
+                        "radio_segunda": radio_segunda,
+                        "radio_diagonal": radio_diagonal,
+                        "interferencia": interferencia,
+                        "punto_diagonal": list(punto_diagonal),
+                        "ruptura_diagonal": ruptura_diagonal,
+                        "motivo": motivo_diagonal,
+                        "distancia_diagonal": distancia_diagonal,
+                        "testigo_diagonal": list(testigo_diagonal),
+                        "residuo_diagonal": list(residuo_diagonal),
                     }
                 )
 
@@ -4301,6 +4636,17 @@ def _analisis_cortes_red(
             int(radio["direccion"]),  # type: ignore[arg-type]
         )
     )
+    estabilidades.sort(
+        key=lambda estabilidad: (
+            tuple(estabilidad["vertices"]),
+            str(estabilidad["sku"]),
+            str(estabilidad["unidad"]),
+            str(estabilidad["primera_vertice"]),
+            int(estabilidad["primera_direccion"]),  # type: ignore[arg-type]
+            str(estabilidad["segunda_vertice"]),
+            int(estabilidad["segunda_direccion"]),  # type: ignore[arg-type]
+        )
+    )
     return (
         cortes,
         obstrucciones,
@@ -4316,6 +4662,7 @@ def _analisis_cortes_red(
         reparaciones,
         margenes,
         radios,
+        estabilidades,
     )
 
 
@@ -4599,6 +4946,8 @@ def verificar_red(
             "objetivo",
             "ponderaciones",
             "perturbaciones",
+            "dual_entero",
+            "perturbaciones_acopladas",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -5019,6 +5368,76 @@ def verificar_red(
             if claves_perturbacion != sorted(claves_perturbacion):
                 raise ValueError("las perturbaciones no estan en orden canonico")
 
+        dual_red = flujo_tipado.get("dual_entero", False)
+        if not isinstance(dual_red, bool):
+            raise ValueError("el dual entero del caudal no es un booleano")
+
+        acopladas_red: List[Dict[str, object]] = []
+        if "perturbaciones_acopladas" in flujo_tipado:
+            crudas_acopladas = flujo_tipado["perturbaciones_acopladas"]
+            if not isinstance(crudas_acopladas, list) or not crudas_acopladas:
+                raise ValueError(
+                    "las perturbaciones acopladas no declaran ninguna entrada"
+                )
+            claves_acopladas: List[Tuple[str, int, str, int]] = []
+            for crudo in crudas_acopladas:
+                if not isinstance(crudo, dict) or set(crudo) != {
+                    "primera",
+                    "segunda",
+                }:
+                    raise ValueError(
+                        "la perturbacion acoplada no declara solo primera/segunda"
+                    )
+                componentes: List[Dict[str, object]] = []
+                claves_componente: List[Tuple[str, int]] = []
+                for clave in ("primera", "segunda"):
+                    componente = crudo[clave]
+                    if (
+                        not isinstance(componente, dict)
+                        or set(componente) != {"vertice", "direccion"}
+                        or not isinstance(componente.get("vertice"), str)
+                    ):
+                        raise ValueError(
+                            "la componente acoplada no declara solo vertice/direccion"
+                        )
+                    vertice_a = componente["vertice"]
+                    direccion_a = componente["direccion"]
+                    if not vertice_a.strip() or vertice_a != vertice_a.strip():
+                        raise ValueError(
+                            "el vertice de la acoplada no esta canonizado"
+                        )
+                    if vertice_a not in indices:
+                        raise ValueError(
+                            "la acoplada nombra un vertice que la red no tiene"
+                        )
+                    if (
+                        isinstance(direccion_a, bool)
+                        or not isinstance(direccion_a, int)
+                        or direccion_a == 0
+                    ):
+                        raise ValueError(
+                            "la direccion de la acoplada no es un entero no nulo"
+                        )
+                    componentes.append(
+                        {"vertice": vertice_a, "direccion": direccion_a}
+                    )
+                    claves_componente.append((vertice_a, direccion_a))
+                primera_clave, segunda_clave = claves_componente
+                if primera_clave == segunda_clave:
+                    raise ValueError("la perturbacion acoplada repite la componente")
+                claves_acopladas.append(
+                    (primera_clave[0], primera_clave[1], segunda_clave[0], segunda_clave[1])
+                )
+                acopladas_red.append(
+                    {"primera": componentes[0], "segunda": componentes[1]}
+                )
+            if len(set(claves_acopladas)) != len(claves_acopladas):
+                raise ValueError("las perturbaciones acopladas repiten una entrada")
+            if claves_acopladas != sorted(claves_acopladas):
+                raise ValueError(
+                    "las perturbaciones acopladas no estan en orden canonico"
+                )
+
         fugas = _fugas_nodales(indices, recomputadas)
         if fugas:
             if datos.get("nodos_con_fuga") != fugas:
@@ -5040,6 +5459,7 @@ def verificar_red(
             reparaciones_enteras,
             margenes_enteros,
             radios_estabilidad,
+            estabilidades_bidireccionales,
         ) = _analisis_cortes_red(
             indices,
             recomputadas,
@@ -5050,6 +5470,8 @@ def verificar_red(
             objetivo_red,
             ponderaciones_red,
             perturbaciones_red,
+            dual_red,
+            acopladas_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
@@ -5066,6 +5488,7 @@ def verificar_red(
             ("reparaciones_enteras", reparaciones_enteras),
             ("margenes_enteros", margenes_enteros),
             ("radios_estabilidad", radios_estabilidad),
+            ("estabilidades_bidireccionales", estabilidades_bidireccionales),
         ):
             if recomputado:
                 if datos.get(clave) != recomputado:
@@ -5100,6 +5523,7 @@ def verificar_red(
         or "brechas_integralidad" in datos
         or "reparaciones_enteras" in datos
         or "margenes_enteros" in datos
+        or "estabilidades_bidireccionales" in datos
     ):
         raise ValueError("la red publica incidencia o cortes sin caudal tipado")
 
