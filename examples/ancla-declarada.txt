@@ -99,3 +99,11 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=694ad4def25c6c35ad98102e20371917e6e44764
 ruta=examples/predicado-censo.json
+#
+# 2026-12-06, duodecimo acto: el anillo 33 anade la identidad de Foster, los
+# tiempos de impacto con la constante de Kemeny y la sensibilidad de Kirchhoff
+# con detector de Braess; la pagina del censo cambia de digest
+# (34631f2f… -> acdc4a3f…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=ab86d98
+ruta=examples/predicado-censo.json
