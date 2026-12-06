@@ -27,7 +27,7 @@
     },
     {
       "ruta": "tests/test_composicion.py",
-      "sha256": "0617e9dd52e0e2755fefef91a77ebb665da92a9d36ed52672aab61a85b43bb31"
+      "sha256": "7b00774beff2c6839d6e3f7094128d614c6f23ccf182bef34806cbefd6e7295b"
     },
     {
       "ruta": "tests/test_conservacion.py",
