@@ -212,7 +212,7 @@ acoplada) · y las extensiones declaradas `INV-6` (ficha fuera de banda), `INV-7
 Los comandos se corren **desde la raíz de este repositorio**:
 
 ```
-python3 -B -m unittest discover -s tests -v                      # 718 pruebas (corrida local: stdlib unittest)
+python3 -B -m unittest discover -s tests -v                      # 728 pruebas (corrida local: stdlib unittest)
 python3 -B examples/emitir_predicado.py                          # emite el recibo del acto: veredicto + página
 python3 -B examples/emitir_censo.py                               # el censo: declarado vs observado
 python3 -B examples/verificar_sello.py --manifiesto RUTA --raiz DIR --universo disco   # los seis veredictos
@@ -233,7 +233,7 @@ python3 -B examples/generar_dictamen_b2b.py                      # el paquete B2
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/caso-red-b2b.json --salida-dir examples/dictamen-red-b2b   # la red multi-etapa con caudal exacto
 python3 -B examples/generar_dictamen_b2b.py --entrada examples/inventario-b2b.csv --salida-dir /tmp/dictamen-csv       # el mismo paquete desde un inventario CSV
 python3 -B examples/generar_dictamen_b2b.py --check              # REPRODUCE (RC 0) · REFUTA (RC 1)
-python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 31 si la entrada es una red
+python3 -B examples/generar_dictamen_b2b.py --self-test          # 5 comprobaciones del generador; 32 si la entrada es una red
 
 ```
 

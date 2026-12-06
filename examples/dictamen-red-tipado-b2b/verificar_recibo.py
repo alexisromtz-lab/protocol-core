@@ -10063,6 +10063,528 @@ def _momentos_espectrales_superiores_dict(
     }
 
 
+def _pseudo_de_la_red(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Tuple[
+    Tuple[Tuple[int, int], ...],
+    Tuple[Tuple[int, ...], ...],
+    List[int],
+    List[List[Fraction]],
+]:
+    _, _, aristas_orden, grados = _adyacencia_de_arcos(
+        aristas, num_vertices
+    )
+    incidencia = _matriz_incidencia_1(aristas_orden, num_vertices)
+    componentes = _componentes_del_nervio(aristas_orden, num_vertices)
+    laplaciano = _laplaciano_nodal(incidencia, num_vertices)
+    pseudo = _pseudoinversa_laplaciana(laplaciano, componentes)
+    return aristas_orden, componentes, grados, pseudo
+
+
+def _resistencia_efectiva(
+    pseudo: Sequence[Sequence[Fraction]], primero: int, segundo: int
+) -> Fraction:
+    return (
+        pseudo[primero][primero]
+        + pseudo[segundo][segundo]
+        - 2 * pseudo[primero][segundo]
+    )
+
+
+def _cuadrado_de_la_pseudo(
+    pseudo: Sequence[Sequence[Fraction]],
+) -> List[List[Fraction]]:
+    num_vertices = len(pseudo)
+    return [
+        [
+            sum(
+                (
+                    pseudo[fila][paso] * pseudo[paso][columna]
+                    for paso in range(num_vertices)
+                ),
+                Fraction(0),
+            )
+            for columna in range(num_vertices)
+        ]
+        for fila in range(num_vertices)
+    ]
+
+
+def _distancia_biarmonica_cuadrada(
+    cuadrado: Sequence[Sequence[Fraction]], primero: int, segundo: int
+) -> Fraction:
+    return (
+        cuadrado[primero][primero]
+        + cuadrado[segundo][segundo]
+        - 2 * cuadrado[primero][segundo]
+    )
+
+
+def _impacto_medio(
+    pseudo: Sequence[Sequence[Fraction]],
+    grados: Sequence[int],
+    componente: Sequence[int],
+    origen: int,
+    destino: int,
+) -> Fraction:
+    numero_aristas = sum(grados[vertice] for vertice in componente) // 2
+    total = (
+        2
+        * numero_aristas
+        * (pseudo[destino][destino] - pseudo[origen][destino])
+    )
+    for paso in componente:
+        total += grados[paso] * (
+            pseudo[origen][paso] - pseudo[destino][paso]
+        )
+    return total
+
+
+def _kemeny_de_componente(
+    pseudo: Sequence[Sequence[Fraction]],
+    grados: Sequence[int],
+    componente: Sequence[int],
+) -> Tuple[Fraction, bool]:
+    numero_aristas = sum(grados[vertice] for vertice in componente) // 2
+    if numero_aristas == 0:
+        return Fraction(0), True
+    valores: List[Fraction] = []
+    for origen in componente:
+        total = Fraction(0)
+        for destino in componente:
+            if destino == origen:
+                continue
+            total += Fraction(grados[destino], 2 * numero_aristas) * (
+                _impacto_medio(
+                    pseudo, grados, componente, origen, destino
+                )
+            )
+        valores.append(total)
+    return valores[0], len(set(valores)) == 1
+
+
+def _kirchhoff_de_componente(
+    pseudo: Sequence[Sequence[Fraction]], componente: Sequence[int]
+) -> Fraction:
+    return len(componente) * sum(
+        (pseudo[vertice][vertice] for vertice in componente), Fraction(0)
+    )
+
+
+def _kirchhoff_total_de_aristas(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Fraction:
+    _, componentes, _, pseudo = _pseudo_de_la_red(aristas, num_vertices)
+    return sum(
+        (
+            _kirchhoff_de_componente(pseudo, componente)
+            for componente in componentes
+        ),
+        Fraction(0),
+    )
+
+
+def _kemeny_de_la_componente(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int, vertice: int
+) -> Fraction:
+    _, componentes, grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    for componente in componentes:
+        if vertice in componente:
+            return _kemeny_de_componente(pseudo, grados, componente)[0]
+    return Fraction(0)
+
+
+def _metrica_resistencia_foster_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    resistencias = tuple(
+        _resistencia_efectiva(pseudo, primero, segundo)
+        for primero, segundo in aristas_orden
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    foster = [Fraction(0)] * len(componentes)
+    for indice, (primero, _segundo) in enumerate(aristas_orden):
+        foster[componente_de[primero]] += resistencias[indice]
+    objetivos = [Fraction(len(componente) - 1) for componente in componentes]
+    traza_x = sum(resistencias, Fraction(0))
+    traza_objetivo = Fraction(num_vertices - len(componentes))
+    adyacencia: List[set] = [set() for _ in range(num_vertices)]
+    for primero, segundo in aristas_orden:
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    separaciones: List[Tuple[int, int, int]] = []
+    defectos: List[Fraction] = []
+    estrictas: List[bool] = []
+    separa_cierra = True
+    for componente in componentes:
+        if len(componente) < 3:
+            continue
+        for vertice in componente:
+            grupo: Dict[int, int] = {}
+            sello = 0
+            for inicio in componente:
+                if inicio == vertice or inicio in grupo:
+                    continue
+                pila = [inicio]
+                grupo[inicio] = sello
+                while pila:
+                    nodo = pila.pop()
+                    for vecino in sorted(adyacencia[nodo]):
+                        if vecino == vertice or vecino in grupo:
+                            continue
+                        grupo[vecino] = sello
+                        pila.append(vecino)
+                sello += 1
+            resto = [otro for otro in componente if otro != vertice]
+            for posicion, primero in enumerate(resto):
+                for segundo in resto[posicion + 1 :]:
+                    defecto = (
+                        _resistencia_efectiva(pseudo, primero, vertice)
+                        + _resistencia_efectiva(pseudo, vertice, segundo)
+                        - _resistencia_efectiva(pseudo, primero, segundo)
+                    )
+                    separa = grupo[primero] != grupo[segundo]
+                    separaciones.append((vertice, primero, segundo))
+                    defectos.append(defecto)
+                    estrictas.append(separa)
+                    if defecto < 0 or (defecto == 0) != separa:
+                        separa_cierra = False
+    foster_cierra = all(
+        suma == objetivo for suma, objetivo in zip(foster, objetivos)
+    ) and traza_x == traza_objetivo
+    metrica_cierra = foster_cierra and separa_cierra
+    if not metrica_cierra:
+        raise ValueError("la metrica de resistencia de Foster no cierra")
+    return {
+        "metrica_resistencia_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "metrica_resistencia_aristas": [
+            list(arista) for arista in aristas_orden
+        ],
+        "metrica_resistencia_valores": [
+            [valor.numerator, valor.denominator] for valor in resistencias
+        ],
+        "foster_componentes": [
+            [valor.numerator, valor.denominator] for valor in foster
+        ],
+        "foster_objetivos": [
+            [valor.numerator, valor.denominator] for valor in objetivos
+        ],
+        "foster_traza": [traza_x.numerator, traza_x.denominator],
+        "foster_objetivo": [
+            traza_objetivo.numerator,
+            traza_objetivo.denominator,
+        ],
+        "foster_separaciones": [
+            list(separacion) for separacion in separaciones
+        ],
+        "foster_defectos": [
+            [valor.numerator, valor.denominator] for valor in defectos
+        ],
+        "foster_separaciones_estrictas": list(estrictas),
+        "foster_separa_cierra": separa_cierra,
+        "foster_cierra": foster_cierra,
+        "metrica_resistencia_cierra": metrica_cierra,
+    }
+
+
+def _tiempos_impacto_kemeny_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    adyacencia: List[set] = [set() for _ in range(num_vertices)]
+    for primero, segundo in aristas_orden:
+        adyacencia[primero].add(segundo)
+        adyacencia[segundo].add(primero)
+    pares: List[Tuple[int, int]] = []
+    directos: List[Fraction] = []
+    inversos: List[Fraction] = []
+    conmutaciones: List[Fraction] = []
+    resistencias: List[Fraction] = []
+    kirchhoff: List[Fraction] = []
+    kemeny: List[Fraction] = []
+    recurrencia_cierra = True
+    conmutacion_cierra = True
+    kemeny_cierra = True
+    tiempos_cierran = True
+    for componente in componentes:
+        numero_aristas = sum(grados[vertice] for vertice in componente) // 2
+        for origen in componente:
+            if grados[origen] == 0:
+                continue
+            for destino in componente:
+                if destino == origen:
+                    continue
+                izquierda = (
+                    sum(
+                        (
+                            _impacto_medio(
+                                pseudo,
+                                grados,
+                                componente,
+                                vecino,
+                                destino,
+                            )
+                            for vecino in adyacencia[origen]
+                        ),
+                        Fraction(0),
+                    )
+                    / grados[origen]
+                )
+                derecha = (
+                    _impacto_medio(
+                        pseudo, grados, componente, origen, destino
+                    )
+                    - 1
+                )
+                if izquierda != derecha:
+                    recurrencia_cierra = False
+                if derecha < 0 or izquierda < 0:
+                    tiempos_cierran = False
+        for posicion, primero in enumerate(componente):
+            for segundo in componente[posicion + 1 :]:
+                directo = _impacto_medio(
+                    pseudo, grados, componente, primero, segundo
+                )
+                inverso = _impacto_medio(
+                    pseudo, grados, componente, segundo, primero
+                )
+                resistencia = _resistencia_efectiva(
+                    pseudo, primero, segundo
+                )
+                pares.append((primero, segundo))
+                directos.append(directo)
+                inversos.append(inverso)
+                conmutaciones.append(directo + inverso)
+                resistencias.append(resistencia)
+                if directo + inverso != 2 * numero_aristas * resistencia:
+                    conmutacion_cierra = False
+        valor, constante = _kemeny_de_componente(
+            pseudo, grados, componente
+        )
+        kemeny.append(valor)
+        if not constante:
+            kemeny_cierra = False
+        kirchhoff.append(_kirchhoff_de_componente(pseudo, componente))
+    total = sum(kirchhoff, Fraction(0))
+    if not (
+        recurrencia_cierra
+        and conmutacion_cierra
+        and kemeny_cierra
+        and tiempos_cierran
+    ):
+        raise ValueError("los tiempos de impacto no cierran")
+    return {
+        "kemeny_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "kemeny_pares": [list(par) for par in pares],
+        "kemeny_tiempos_directos": [
+            [valor.numerator, valor.denominator] for valor in directos
+        ],
+        "kemeny_tiempos_inversos": [
+            [valor.numerator, valor.denominator] for valor in inversos
+        ],
+        "kemeny_conmutaciones": [
+            [valor.numerator, valor.denominator]
+            for valor in conmutaciones
+        ],
+        "kemeny_resistencias": [
+            [valor.numerator, valor.denominator] for valor in resistencias
+        ],
+        "kemeny_kirchhoff_componentes": [
+            [valor.numerator, valor.denominator] for valor in kirchhoff
+        ],
+        "kemeny_kirchhoff": [total.numerator, total.denominator],
+        "kemeny_valores": [
+            [valor.numerator, valor.denominator] for valor in kemeny
+        ],
+        "kemeny_recurrencia_cierra": recurrencia_cierra,
+        "kemeny_conmutacion_cierra": conmutacion_cierra,
+        "kemeny_cierra": kemeny_cierra,
+        "tiempos_impacto_cierra": tiempos_cierran,
+    }
+
+
+def _sensibilidad_kirchhoff_braess_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    cuadrado = _cuadrado_de_la_pseudo(pseudo)
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    base = sum(
+        (
+            _kirchhoff_de_componente(pseudo, componente)
+            for componente in componentes
+        ),
+        Fraction(0),
+    )
+    retiros: List[Tuple[int, int]] = []
+    sensibilidad_retiro: List[Fraction] = []
+    directo_retiro: List[Fraction] = []
+    retiro_cierra = True
+    for indice, (primero, segundo) in enumerate(aristas_orden):
+        resistencia = _resistencia_efectiva(pseudo, primero, segundo)
+        if resistencia == 1:
+            continue
+        componente = componentes[componente_de[primero]]
+        sensibilidad = (
+            len(componente)
+            * _distancia_biarmonica_cuadrada(cuadrado, primero, segundo)
+            / (1 - resistencia)
+        )
+        resto = tuple(
+            arista
+            for posicion, arista in enumerate(aristas_orden)
+            if posicion != indice
+        )
+        directo = _kirchhoff_total_de_aristas(resto, num_vertices) - base
+        retiros.append((primero, segundo))
+        sensibilidad_retiro.append(sensibilidad)
+        directo_retiro.append(directo)
+        if sensibilidad != directo or sensibilidad <= 0:
+            retiro_cierra = False
+    presentes = set(aristas_orden)
+    anadidos: List[Tuple[int, int]] = []
+    sensibilidad_anadido: List[Fraction] = []
+    directo_anadido: List[Fraction] = []
+    anadido_cierra = True
+    for componente in componentes:
+        for posicion, primero in enumerate(componente):
+            for segundo in componente[posicion + 1 :]:
+                if (primero, segundo) in presentes:
+                    continue
+                resistencia = _resistencia_efectiva(
+                    pseudo, primero, segundo
+                )
+                sensibilidad = (
+                    -len(componente)
+                    * _distancia_biarmonica_cuadrada(
+                        cuadrado, primero, segundo
+                    )
+                    / (1 + resistencia)
+                )
+                directo = (
+                    _kirchhoff_total_de_aristas(
+                        aristas_orden + ((primero, segundo),),
+                        num_vertices,
+                    )
+                    - base
+                )
+                anadidos.append((primero, segundo))
+                sensibilidad_anadido.append(sensibilidad)
+                directo_anadido.append(directo)
+                if sensibilidad != directo or sensibilidad >= 0:
+                    anadido_cierra = False
+    braess: List[Tuple[int, int]] = []
+    testigo: Tuple[int, int] = (-1, -1)
+    mejor_delta: Optional[Fraction] = None
+    kemeny_antes = Fraction(0)
+    kemeny_despues = Fraction(0)
+    for primero, segundo in anadidos:
+        antes = _kemeny_de_la_componente(
+            aristas_orden, num_vertices, primero
+        )
+        despues = _kemeny_de_la_componente(
+            aristas_orden + ((primero, segundo),), num_vertices, primero
+        )
+        delta = despues - antes
+        if delta <= 0:
+            continue
+        braess.append((primero, segundo))
+        if (
+            mejor_delta is None
+            or delta > mejor_delta
+            or (
+                delta == mejor_delta
+                and (primero, segundo) < testigo
+            )
+        ):
+            mejor_delta = delta
+            testigo = (primero, segundo)
+            kemeny_antes = antes
+            kemeny_despues = despues
+    if testigo != (-1, -1):
+        posicion = anadidos.index(testigo)
+        kf_antes = base
+        kf_despues = base + directo_anadido[posicion]
+        delta_kf = directo_anadido[posicion]
+        delta_kemeny = kemeny_despues - kemeny_antes
+    else:
+        kf_antes = base
+        kf_despues = base
+        delta_kf = Fraction(0)
+        delta_kemeny = Fraction(0)
+    braess_cierra = (testigo != (-1, -1)) == bool(braess)
+    if braess_cierra and testigo != (-1, -1):
+        braess_cierra = delta_kf < 0 and delta_kemeny > 0
+    sensibilidad_cierra = (
+        retiro_cierra and anadido_cierra and braess_cierra
+    )
+    if not sensibilidad_cierra:
+        raise ValueError("la sensibilidad de Kirchhoff no cierra")
+    return {
+        "kirchhoff_retiros": [list(arista) for arista in retiros],
+        "kirchhoff_retiro_sensibilidades": [
+            [valor.numerator, valor.denominator]
+            for valor in sensibilidad_retiro
+        ],
+        "kirchhoff_retiro_directos": [
+            [valor.numerator, valor.denominator]
+            for valor in directo_retiro
+        ],
+        "kirchhoff_retiro_cierra": retiro_cierra,
+        "kirchhoff_anadidos": [list(arista) for arista in anadidos],
+        "kirchhoff_anadido_sensibilidades": [
+            [valor.numerator, valor.denominator]
+            for valor in sensibilidad_anadido
+        ],
+        "kirchhoff_anadido_directos": [
+            [valor.numerator, valor.denominator]
+            for valor in directo_anadido
+        ],
+        "kirchhoff_anadido_cierra": anadido_cierra,
+        "braess_pares": [list(par) for par in braess],
+        "braess_testigo": list(testigo),
+        "braess_kf_antes": [kf_antes.numerator, kf_antes.denominator],
+        "braess_kf_despues": [
+            kf_despues.numerator,
+            kf_despues.denominator,
+        ],
+        "braess_kemeny_antes": [
+            kemeny_antes.numerator,
+            kemeny_antes.denominator,
+        ],
+        "braess_kemeny_despues": [
+            kemeny_despues.numerator,
+            kemeny_despues.denominator,
+        ],
+        "braess_delta_kf": [delta_kf.numerator, delta_kf.denominator],
+        "braess_delta_kemeny": [
+            delta_kemeny.numerator,
+            delta_kemeny.denominator,
+        ],
+        "braess_cierra": braess_cierra,
+        "sensibilidad_kirchhoff_cierra": sensibilidad_cierra,
+    }
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -10109,6 +10631,9 @@ def _descomposicion_mobius_de_corte(
     con_contingencia_doble: bool = False,
     con_curvatura_resistencia: bool = False,
     con_momentos_espectrales: bool = False,
+    con_metrica_resistencia: bool = False,
+    con_tiempos_impacto: bool = False,
+    con_sensibilidad_braess: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -10221,6 +10746,9 @@ def _descomposicion_mobius_de_corte(
     contingencia_doble = None
     curvatura_resistencia = None
     momentos_espectrales = None
+    metrica_resistencia = None
+    tiempos_impacto = None
+    sensibilidad_braess = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -10457,6 +10985,24 @@ def _descomposicion_mobius_de_corte(
                                     aristas_nervio, k
                                 )
                             )
+                            if con_metrica_resistencia:
+                                metrica_resistencia = (
+                                    _metrica_resistencia_foster_dict(
+                                        aristas_nervio, k
+                                    )
+                                )
+                                if con_tiempos_impacto:
+                                    tiempos_impacto = (
+                                        _tiempos_impacto_kemeny_dict(
+                                            aristas_nervio, k
+                                        )
+                                    )
+                                    if con_sensibilidad_braess:
+                                        sensibilidad_braess = (
+                                            _sensibilidad_kirchhoff_braess_dict(
+                                                aristas_nervio, k
+                                            )
+                                        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -11077,6 +11623,15 @@ def _descomposicion_mobius_de_corte(
     if momentos_espectrales is not None:
         for clave, valor in momentos_espectrales.items():
             cuerpo[clave] = valor
+    if metrica_resistencia is not None:
+        for clave, valor in metrica_resistencia.items():
+            cuerpo[clave] = valor
+    if tiempos_impacto is not None:
+        for clave, valor in tiempos_impacto.items():
+            cuerpo[clave] = valor
+    if sensibilidad_braess is not None:
+        for clave, valor in sensibilidad_braess.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -11161,6 +11716,9 @@ def _analisis_cortes_red(
     contingencia_doble_woodbury: bool = False,
     curvatura_resistencia_devriendt: bool = False,
     momentos_espectrales_superiores: bool = False,
+    metrica_resistencia_foster: bool = False,
+    tiempos_impacto_kemeny: bool = False,
+    sensibilidad_kirchhoff_braess: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -11953,6 +12511,15 @@ def _analisis_cortes_red(
                         ),
                         con_momentos_espectrales=(
                             momentos_espectrales_superiores
+                        ),
+                        con_metrica_resistencia=(
+                            metrica_resistencia_foster
+                        ),
+                        con_tiempos_impacto=(
+                            tiempos_impacto_kemeny
+                        ),
+                        con_sensibilidad_braess=(
+                            sensibilidad_kirchhoff_braess
                         ),
                     )
                     if descomposicion is not None:
@@ -12810,6 +13377,9 @@ def verificar_red(
             "contingencia_doble_woodbury",
             "curvatura_resistencia_devriendt",
             "momentos_espectrales_superiores",
+            "metrica_resistencia_foster",
+            "tiempos_impacto_kemeny",
+            "sensibilidad_kirchhoff_braess",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -13684,6 +14254,48 @@ def verificar_red(
             raise ValueError(
                 "los momentos espectrales exigen la curvatura de resistencia"
             )
+        metrica_resistencia_foster_red = flujo_tipado.get(
+            "metrica_resistencia_foster", False
+        )
+        if not isinstance(metrica_resistencia_foster_red, bool):
+            raise ValueError(
+                "la metrica de Foster no es un booleano"
+            )
+        if (
+            metrica_resistencia_foster_red
+            and not momentos_espectrales_superiores_red
+        ):
+            raise ValueError(
+                "la metrica de Foster exige los momentos espectrales"
+            )
+        tiempos_impacto_kemeny_red = flujo_tipado.get(
+            "tiempos_impacto_kemeny", False
+        )
+        if not isinstance(tiempos_impacto_kemeny_red, bool):
+            raise ValueError(
+                "los tiempos de impacto no son un booleano"
+            )
+        if (
+            tiempos_impacto_kemeny_red
+            and not metrica_resistencia_foster_red
+        ):
+            raise ValueError(
+                "los tiempos de impacto exigen la metrica de Foster"
+            )
+        sensibilidad_kirchhoff_braess_red = flujo_tipado.get(
+            "sensibilidad_kirchhoff_braess", False
+        )
+        if not isinstance(sensibilidad_kirchhoff_braess_red, bool):
+            raise ValueError(
+                "la sensibilidad de Kirchhoff no es un booleano"
+            )
+        if (
+            sensibilidad_kirchhoff_braess_red
+            and not tiempos_impacto_kemeny_red
+        ):
+            raise ValueError(
+                "la sensibilidad de Kirchhoff exige los tiempos de impacto"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -13926,6 +14538,9 @@ def verificar_red(
             contingencia_doble_woodbury_red,
             curvatura_resistencia_devriendt_red,
             momentos_espectrales_superiores_red,
+            metrica_resistencia_foster_red,
+            tiempos_impacto_kemeny_red,
+            sensibilidad_kirchhoff_braess_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

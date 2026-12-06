@@ -2243,6 +2243,87 @@ verificador autónomo recompone las contingencias dobles, la curvatura y los
 momentos, y refuta cada campo movido a mano, una bandera sin su dependencia o
 un booleano falso (P-321h, P-321i).
 
+### Resistencia de Foster, tiempos de impacto y la paradoja de Braess
+
+El anillo 33 mide la resistencia efectiva de una red con la identidad de
+Foster, los tiempos medios de impacto del paseo aleatorio con la constante de
+Kemeny, y la sensibilidad del índice de Kirchhoff al retirar o añadir una
+arista, incluido el detector de la paradoja de Braess. Las tres banderas
+siguen la cascada opt-in: `metrica_resistencia_foster` (exige
+`momentos_espectrales_superiores`), `tiempos_impacto_kemeny` (exige
+`metrica_resistencia_foster`) y `sensibilidad_kirchhoff_braess` (exige
+`tiempos_impacto_kemeny`).
+
+**33a — la identidad de Foster y el defecto de corte.** Con
+`X = D L⁺ Dᵀ` indexada por aristas y `R_e = X_{e,e}` la resistencia efectiva
+del borde,
+
+    Tr(X) = Σ_e R_e = n − c,      por componente  Σ_{e∈C} R_e = |C| − 1.
+
+En K4 la traza vale `3` (seis aristas de `1/2`); en K3, C4, P4 y la estrella
+`K_{1,3}` vale `2`, `3`, `3` y `3`. Para cada vértice `v` y cada par `u, w` de
+su componente se publica el defecto
+
+    δ_R(u, v, w) = R_eff(u,v) + R_eff(v,w) − R_eff(u,w) ≥ 0,
+
+que se anula **si y solo si** `v` separa `u` de `w` —esto es, `u` y `w` caen
+en componentes distintas de `G − v`—. En K4 ningún defecto se anula (todos
+`1/2`); en P4 se anulan en `(1; 0, 2)`, `(1; 0, 3)`, `(2; 0, 3)` y
+`(2; 1, 3)`; en `K_{1,3}` el centro `2` anula los tres pares de hojas
+(P-331a, P-331b).
+
+**33b — tiempos de impacto, conmutación y Kemeny.** `H(u,v)` es el tiempo
+medio de impacto de `u` a `v` en el paseo aleatorio simple. Se publican tres
+identidades exactas:
+
+    (P H)_{uv} = H_{uv} − 1,      H_{uv} + H_{vu} = 2W R_eff(u,v),
+    K = Σ_v (deg_v / 2W) H(u,v),   K_f = n T₁,
+
+con `W = |E|` (de modo que `2W = Σ_v deg_v`), `K` independiente del origen
+`u`, y `T₁` la primera traza espectral del anillo 32. Los valores exactos son
+
+| grafo | `K` (Kemeny) | `K_f` |
+|---|---|---|
+| K4 | `9/4` | `3` |
+| K3 | `4/3` | `2` |
+| C4 | `5/2` | `5` |
+| P4 | `19/6` | `10` |
+| `K_{1,3}` | `5/2` | `9` |
+| pata (`K_{1,3}` + `(0,1)`) | `61/24` | `19/3` |
+
+(P-331c, P-331d, P-331e, P-331f).
+
+**33c — sensibilidad de Kirchhoff y Braess.** Para cada arista no puente `e`
+de una componente `C` de `m` vértices,
+
+    ΔK_f(−e) = m · d_biharm²(e) / (1 − R_eff(e)) > 0,
+
+y para cada arista candidata `f` dentro de la componente,
+
+    ΔK_f(+f) = − m · d_biharm²(f) / (1 + R_eff(f)) < 0,
+
+donde `d_biharm` es la distancia biarmónica del anillo 31. Ambas formas
+cerradas se contrastan contra la resolución directa de `G ∖ e` y `G + f`. En
+K4 retirar cualquier arista cuesta `1`; en K3 cuesta `2`; en C4 cuesta `5`;
+en `K_{1,3}` no hay arista no puente que retirar. Añadir `(0,2)` o `(1,3)` a
+C4 baja el índice en `1`; añadir `(0,2)`, `(0,3)` o `(1,3)` a P4 lo baja en
+`−11/3`, `−5` y `−11/3` (P-331g, P-331h).
+
+El **detector de Braess** señala los atajos que bajan `K_f` y a la vez
+**suben** la constante de Kemeny, y publica como testigo el de mayor
+`ΔKemeny` (desempate lexicográfico). El caso canónico es la estrella con
+centro en el vértice `2` y hojas `0, 1, 3`: añadir `(0,1)` produce la pata,
+con `K_f: 9 → 19/3` (`ΔK_f = −8/3`) y `K: 5/2 → 61/24`
+(`ΔK = +1/24`). La etiqueta importa: con el centro en `0`, la arista `(0,1)`
+sería paralela y no el testigo buscado (P-331i).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 33 y el cuerpo serializado
+y el digest de los anillos 5 a 32 son idénticos byte a byte (P-331j). El
+verificador autónomo recompone Foster, los tiempos de impacto y la sensibilidad
+de Kirchhoff, y refuta cada campo movido a mano, una bandera sin su
+dependencia o un booleano falso.
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2699,3 +2780,13 @@ un booleano falso (P-321h, P-321i).
 | las banderas del anillo 32 exigen su lectura previa | P-321h |
 | cada campo del anillo 32 refuta su mutación | P-321i |
 | sin banderas el anillo 31 no cambia | P-321j |
+| `Tr(X) = Σ R_e = n − c` por componente con `K4=3`, `K3=2` y `C4=3` | P-331a |
+| `δ_R = 0` si y solo si `v` separa `u` de `w` | P-331b |
+| la recurrencia `(P H)_{uv} = H_{uv} − 1` cierra en K4 y K3 | P-331c |
+| `H_{uv} + H_{vu} = 2W R_eff` y `K` no depende del origen | P-331d |
+| la constante de Kemeny exacta: `9/4`, `4/3`, `5/2`, `19/6`, `5/2`, `61/24` | P-331e |
+| `K_f = n T₁`: `3`, `2`, `5`, `10`, `9`, `19/3` | P-331f |
+| `ΔK_f(−e) = m d_biharm²/(1 − R_e)` da `1`, `2`, `5` | P-331g |
+| `ΔK_f(+f) = −m d_biharm²/(1 + R)` da `−1`, `−11/3`, `−5`, `−11/3` | P-331h |
+| Braess en `K_{1,3} + (0,1)`: `K_f −8/3`, Kemeny `+1/24` | P-331i |
+| las banderas del anillo 33 y la no regresión 5–32 se conservan | P-331j |

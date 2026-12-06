@@ -3915,6 +3915,9 @@ def _red_de_prueba(
     contingencia_doble_woodbury: bool = False,
     curvatura_resistencia_devriendt: bool = False,
     momentos_espectrales_superiores: bool = False,
+    metrica_resistencia_foster: bool = False,
+    tiempos_impacto_kemeny: bool = False,
+    sensibilidad_kirchhoff_braess: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -3999,6 +4002,9 @@ def _red_de_prueba(
             contingencia_doble_woodbury,
             curvatura_resistencia_devriendt,
             momentos_espectrales_superiores,
+            metrica_resistencia_foster,
+            tiempos_impacto_kemeny,
+            sensibilidad_kirchhoff_braess,
         ),
     )
 
@@ -6268,6 +6274,200 @@ def _auto_test_anillo32(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo33(directorio: str) -> int:
+    """Ejercita Foster, Kemeny y la sensibilidad de Kirchhoff (33).
+
+    Sobre `K4` la traza de Foster vale `3` y ningun defecto de corte se anula;
+    la constante de Kemeny vale `9/4` y `K_f = 3`; no hay arista que anadir.
+    Sobre `K3` la traza vale `2`, `K = 4/3` y `K_f = 2`. Sobre la estrella
+    `K_{1,3}` (centro el modulo `2`, hojas `0, 1, 3`) el centro anula los tres
+    defectos de corte de sus hojas y `K = 5/2`, `K_f = 9`; anadir la arista
+    `(0, 1)` produce la pata con `K_f = 19/3` (`Delta K_f = -8/3`) y
+    `K = 61/24` (`Delta K = 1/24`): el detector de Braess la senala. La
+    cascada rechaza una bandera sin su dependencia y las tres redes revalidan
+    por la puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    triangulo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p2, p3),
+    )
+    estrella = (
+        PerturbacionBidireccional(p3, p1),
+        PerturbacionBidireccional(p3, p2),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("foster_traza") != [3, 1]
+        or datos.get("foster_objetivo") != [3, 1]
+        or datos.get("foster_componentes") != [[3, 1]]
+        or datos.get("foster_separa_cierra") is not True
+        or datos.get("foster_cierra") is not True
+        or datos.get("metrica_resistencia_cierra") is not True
+        or datos.get("kemeny_kirchhoff") != [3, 1]
+        or datos.get("kemeny_valores") != [[9, 4]]
+        or datos.get("kemeny_recurrencia_cierra") is not True
+        or datos.get("kemeny_conmutacion_cierra") is not True
+        or datos.get("kemeny_cierra") is not True
+        or datos.get("tiempos_impacto_cierra") is not True
+        or datos.get("kirchhoff_anadidos") != []
+        or datos.get("braess_pares") != []
+        or datos.get("braess_testigo") != [-1, -1]
+        or datos.get("sensibilidad_kirchhoff_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 33 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 33 no revalida")
+        return 1
+    triangulo_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3),
+        acopladas=triangulo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    triangulo_datos = a_dict_red(triangulo_red)["descomposiciones_mobius"][0]
+    if (
+        triangulo_datos.get("foster_traza") != [2, 1]
+        or triangulo_datos.get("foster_objetivo") != [2, 1]
+        or triangulo_datos.get("kemeny_kirchhoff") != [2, 1]
+        or triangulo_datos.get("kemeny_valores") != [[4, 3]]
+        or triangulo_datos.get("metrica_resistencia_cierra") is not True
+        or triangulo_datos.get("tiempos_impacto_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 33 no es exacto en K3")
+        return 1
+    if desde_dict_red(a_dict_red(triangulo_red)).digest() != (
+        triangulo_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red triangular del anillo 33 no revalida")
+        return 1
+    estrella_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=estrella,
+        descomposicion_mobius=True,
+        **base,
+    )
+    estrella_datos = a_dict_red(estrella_red)["descomposiciones_mobius"][0]
+    if (
+        estrella_datos.get("foster_traza") != [3, 1]
+        or estrella_datos.get("kemeny_kirchhoff") != [9, 1]
+        or estrella_datos.get("kemeny_valores") != [[5, 2]]
+        or estrella_datos.get("kirchhoff_retiros") != []
+        or estrella_datos.get("braess_testigo") != [0, 1]
+        or estrella_datos.get("braess_kf_antes") != [9, 1]
+        or estrella_datos.get("braess_kf_despues") != [19, 3]
+        or estrella_datos.get("braess_kemeny_antes") != [5, 2]
+        or estrella_datos.get("braess_kemeny_despues") != [61, 24]
+        or estrella_datos.get("braess_delta_kf") != [-8, 3]
+        or estrella_datos.get("braess_delta_kemeny") != [1, 24]
+        or estrella_datos.get("braess_cierra") is not True
+        or estrella_datos.get("sensibilidad_kirchhoff_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 33 no detecta Braess en K13")
+        return 1
+    if desde_dict_red(a_dict_red(estrella_red)).digest() != (
+        estrella_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red estrella del anillo 33 no revalida")
+        return 1
+    for rota_clave in (
+        "metrica_resistencia_foster",
+        "tiempos_impacto_kemeny",
+    ):
+        rota = dict(base)
+        rota[rota_clave] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print("AUTOTEST | fallo | la cascada del anillo 33 no refuta")
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -6417,7 +6617,12 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # por el verificador.
         if _auto_test_anillo32(segundo) != 0:
             return 1
-        print("AUTOTEST | 31 comprobaciones | conforme")
+        # 32 · los casos sinteticos del anillo 33 (identidad de Foster,
+        # tiempos de impacto y Kemeny, sensibilidad de Kirchhoff y detector
+        # de Braess) pasan por el verificador.
+        if _auto_test_anillo33(segundo) != 0:
+            return 1
+        print("AUTOTEST | 32 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

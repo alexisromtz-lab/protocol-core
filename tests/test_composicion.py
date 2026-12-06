@@ -153,6 +153,9 @@ from protocol.composicion import (  # noqa: E402
     _contingencia_doble_woodbury,
     _curvatura_resistencia_devriendt,
     _momentos_espectrales_superiores,
+    _metrica_resistencia_foster,
+    _tiempos_impacto_kemeny,
+    _sensibilidad_kirchhoff_braess,
     _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
@@ -14401,6 +14404,10 @@ class TestRedAnillo31(_unittest.TestCase):
         contingencia_doble_woodbury: bool = False,
         curvatura_resistencia_devriendt: bool = False,
         momentos_espectrales_superiores: bool = False,
+        metrica_resistencia_foster: bool = False,
+        tiempos_impacto_kemeny: bool = False,
+        sensibilidad_kirchhoff_braess: bool = False,
+        acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
         v = self._etapa("V", pagina, ("A", "U"))
@@ -14409,11 +14416,19 @@ class TestRedAnillo31(_unittest.TestCase):
             PerturbacionDeclarada("V", direccion)
             for direccion in range(1, modulos + 1)
         )
-        acopladas = tuple(
-            PerturbacionBidireccional(primera, segunda)
-            for indice, primera in enumerate(perturbaciones)
-            for segunda in perturbaciones[indice + 1 :]
-        )
+        if acoplamientos is None:
+            acopladas = tuple(
+                PerturbacionBidireccional(primera, segunda)
+                for indice, primera in enumerate(perturbaciones)
+                for segunda in perturbaciones[indice + 1 :]
+            )
+        else:
+            acopladas = tuple(
+                PerturbacionBidireccional(
+                    perturbaciones[primero], perturbaciones[segundo]
+                )
+                for primero, segundo in acoplamientos
+            )
         return componer_red_dag(
             (v, z),
             flujo_tipado=FlujoTipado(
@@ -14476,6 +14491,11 @@ class TestRedAnillo31(_unittest.TestCase):
                 ),
                 momentos_espectrales_superiores=(
                     momentos_espectrales_superiores
+                ),
+                metrica_resistencia_foster=metrica_resistencia_foster,
+                tiempos_impacto_kemeny=tiempos_impacto_kemeny,
+                sensibilidad_kirchhoff_braess=(
+                    sensibilidad_kirchhoff_braess
                 ),
             ),
         )
@@ -15476,4 +15496,327 @@ class TestRedAnillo32(_unittest.TestCase):
         )
         _sys.stderr.write(
             "MEDICION | P-321j | anillo 32 apagado conserva el 31 | intacto\n"
+        )
+
+
+class TestRedAnillo33(_unittest.TestCase):
+    """Falsadores del anillo 33: Foster, Kemeny y Braess."""
+
+    _etapa = TestRedAnillo31._etapa
+    _red = TestRedAnillo31._red
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K4 = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+    _K3 = ((0, 1), (0, 2), (1, 2))
+    _C4 = ((0, 1), (1, 2), (2, 3), (3, 0))
+    _P4 = ((0, 1), (1, 2), (2, 3))
+    _K13 = ((2, 0), (2, 1), (2, 3))
+    _PAW = ((2, 0), (2, 1), (2, 3), (0, 1))
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+        )
+
+    def test_p331a_la_identidad_de_foster_cierra_por_componente(self) -> None:
+        for aristas, num_vertices, objetivo in (
+            (self._K4, 4, 3),
+            (self._K3, 3, 2),
+            (self._C4, 4, 3),
+            (self._P4, 4, 3),
+            (self._K13, 4, 3),
+        ):
+            metrica = _metrica_resistencia_foster(aristas, num_vertices)
+            self.assertEqual(metrica.traza_x, _Fraction(objetivo))
+            self.assertEqual(metrica.traza_objetivo, _Fraction(objetivo))
+            self.assertTrue(metrica.foster_cierra)
+            self.assertTrue(metrica.metrica_cierra)
+            for componente, suma in zip(
+                metrica.componentes, metrica.foster_componentes
+            ):
+                self.assertEqual(suma, _Fraction(len(componente) - 1))
+            self.assertEqual(
+                sum(metrica.foster_componentes, _Fraction(0)),
+                _Fraction(objetivo),
+            )
+        _sys.stderr.write(
+            "MEDICION | P-331a | Tr(X) = suma R_e = n - c por componente | "
+            "K4=3 K3=2 C4=3 P4=3 K13=3\n"
+        )
+
+    def test_p331b_el_defecto_de_corte_anula_solo_si_separa(self) -> None:
+        k4 = _metrica_resistencia_foster(self._K4, 4)
+        self.assertEqual(set(k4.defectos_corte), {_Fraction(1, 2)})
+        self.assertFalse(any(k4.separaciones_estrictas))
+        p4 = _metrica_resistencia_foster(self._P4, 4)
+        defectos = dict(zip(p4.separaciones, p4.defectos_corte))
+        self.assertEqual(defectos[(1, 0, 2)], _Fraction(0))
+        self.assertEqual(defectos[(1, 0, 3)], _Fraction(0))
+        self.assertEqual(defectos[(0, 1, 3)], _Fraction(2))
+        estrella = _metrica_resistencia_foster(self._K13, 4)
+        separa = dict(zip(estrella.separaciones, estrella.defectos_corte))
+        self.assertEqual(separa[(2, 0, 1)], _Fraction(0))
+        self.assertEqual(separa[(2, 0, 3)], _Fraction(0))
+        self.assertEqual(separa[(0, 1, 2)], _Fraction(2))
+        for metrica in (p4, estrella):
+            for defecto, estricta in zip(
+                metrica.defectos_corte,
+                metrica.separaciones_estrictas,
+            ):
+                self.assertGreaterEqual(defecto, 0)
+                self.assertEqual(defecto == 0, estricta)
+        _sys.stderr.write(
+            "MEDICION | P-331b | delta_R = 0 si y solo si v separa | "
+            "P4 (1;0,2)=0 K13 (2;0,1)=0 K4 todo 1/2\n"
+        )
+
+    def test_p331c_la_recurrencia_del_impacto_se_cumple(self) -> None:
+        k4 = _tiempos_impacto_kemeny(self._K4, 4)
+        self.assertTrue(k4.recurrencia_cierra)
+        self.assertTrue(k4.tiempos_cierran)
+        self.assertEqual(set(k4.tiempos_directos), {_Fraction(3)})
+        k3 = _tiempos_impacto_kemeny(self._K3, 3)
+        self.assertEqual(set(k3.tiempos_directos), {_Fraction(2)})
+        self.assertEqual(set(k3.tiempos_inversos), {_Fraction(2)})
+        _sys.stderr.write(
+            "MEDICION | P-331c | (P H)_uv = H_uv - 1 | K4 H=3 K3 H=2\n"
+        )
+
+    def test_p331d_la_conmutacion_y_el_kemeny_no_dependen_del_origen(
+        self,
+    ) -> None:
+        for aristas, num_vertices in (
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._K13, 4),
+        ):
+            tiempos = _tiempos_impacto_kemeny(aristas, num_vertices)
+            self.assertTrue(tiempos.conmutacion_cierra)
+            self.assertTrue(tiempos.kemeny_cierra)
+            grado_total = 2 * len(aristas)
+            for conmutacion, resistencia in zip(
+                tiempos.conmutaciones,
+                tiempos.resistencias,
+            ):
+                self.assertEqual(
+                    conmutacion,
+                    _Fraction(grado_total) * resistencia,
+                )
+        p4 = _tiempos_impacto_kemeny(self._P4, 4)
+        self.assertEqual(
+            p4.conmutaciones[0],
+            _Fraction(2 * 3) * p4.resistencias[0],
+        )
+        _sys.stderr.write(
+            "MEDICION | P-331d | H_uv + H_vu = 2W R_uv y K no depende de u | "
+            "C4 P4 K13\n"
+        )
+
+    def test_p331e_la_constante_de_kemeny_es_exacta(self) -> None:
+        esperados = (
+            (self._K4, 4, _Fraction(9, 4)),
+            (self._K3, 3, _Fraction(4, 3)),
+            (self._C4, 4, _Fraction(5, 2)),
+            (self._P4, 4, _Fraction(19, 6)),
+            (self._K13, 4, _Fraction(5, 2)),
+            (self._PAW, 4, _Fraction(61, 24)),
+        )
+        for aristas, num_vertices, valor in esperados:
+            tiempos = _tiempos_impacto_kemeny(aristas, num_vertices)
+            self.assertEqual(tiempos.kemeny_componentes, (valor,))
+        _sys.stderr.write(
+            "MEDICION | P-331e | Kemeny exacto | K4=9/4 K3=4/3 C4=5/2 "
+            "P4=19/6 K13=5/2 pata=61/24\n"
+        )
+
+    def test_p331f_el_indice_de_kirchhoff_es_n_por_la_traza(self) -> None:
+        esperados = (
+            (self._K4, 4, _Fraction(3)),
+            (self._K3, 3, _Fraction(2)),
+            (self._C4, 4, _Fraction(5)),
+            (self._P4, 4, _Fraction(10)),
+            (self._K13, 4, _Fraction(9)),
+            (self._PAW, 4, _Fraction(19, 3)),
+        )
+        for aristas, num_vertices, valor in esperados:
+            tiempos = _tiempos_impacto_kemeny(aristas, num_vertices)
+            self.assertEqual(tiempos.kirchhoff, valor)
+        _sys.stderr.write(
+            "MEDICION | P-331f | K_f = n T_1 | K4=3 K3=2 C4=5 P4=10 "
+            "K13=9 pata=19/3\n"
+        )
+
+    def test_p331g_la_sensibilidad_al_retirar_una_arista_es_cerrada(
+        self,
+    ) -> None:
+        for aristas, num_vertices, valor in (
+            (self._K4, 4, _Fraction(1)),
+            (self._K3, 3, _Fraction(2)),
+            (self._C4, 4, _Fraction(5)),
+        ):
+            sensibilidad = _sensibilidad_kirchhoff_braess(
+                aristas, num_vertices
+            )
+            self.assertTrue(sensibilidad.retiro_cierra)
+            self.assertEqual(
+                set(sensibilidad.retiro_sensibilidades), {valor}
+            )
+            self.assertEqual(set(sensibilidad.retiro_directos), {valor})
+            self.assertGreater(valor, 0)
+        estrella = _sensibilidad_kirchhoff_braess(self._K13, 4)
+        self.assertEqual(estrella.retiros, ())
+        _sys.stderr.write(
+            "MEDICION | P-331g | Delta K_f(-e) = m d_biharm^2/(1-R_e) | "
+            "K4=1 K3=2 C4=5\n"
+        )
+
+    def test_p331h_la_sensibilidad_al_anadir_una_arista_es_cerrada(
+        self,
+    ) -> None:
+        ciclo = _sensibilidad_kirchhoff_braess(self._C4, 4)
+        self.assertTrue(ciclo.anadido_cierra)
+        self.assertEqual(ciclo.anadidos, ((0, 2), (1, 3)))
+        self.assertEqual(
+            set(ciclo.anadido_sensibilidades), {_Fraction(-1)}
+        )
+        linea = _sensibilidad_kirchhoff_braess(self._P4, 4)
+        self.assertEqual(
+            linea.anadidos, ((0, 2), (0, 3), (1, 3))
+        )
+        self.assertEqual(
+            linea.anadido_sensibilidades,
+            (_Fraction(-11, 3), _Fraction(-5), _Fraction(-11, 3)),
+        )
+        self.assertTrue(linea.anadido_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-331h | Delta K_f(+f) = -m d_biharm^2/(1+R) < 0 | "
+            "C4 -1 P4 -11/3 -5 -11/3\n"
+        )
+
+    def test_p331i_el_detector_de_braess_encuentra_la_pata(self) -> None:
+        sensibilidad = _sensibilidad_kirchhoff_braess(self._K13, 4)
+        self.assertEqual(sensibilidad.braess, ((0, 1), (0, 3), (1, 3)))
+        self.assertEqual(sensibilidad.testigo, (0, 1))
+        self.assertEqual(sensibilidad.kf_antes, _Fraction(9))
+        self.assertEqual(sensibilidad.kf_despues, _Fraction(19, 3))
+        self.assertEqual(sensibilidad.delta_kf, _Fraction(-8, 3))
+        self.assertEqual(sensibilidad.kemeny_antes, _Fraction(5, 2))
+        self.assertEqual(sensibilidad.kemeny_despues, _Fraction(61, 24))
+        self.assertEqual(sensibilidad.delta_kemeny, _Fraction(1, 24))
+        self.assertTrue(sensibilidad.braess_cierra)
+        self.assertTrue(sensibilidad.sensibilidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-331i | Braess K13+(0,1) -> pata | "
+            "K_f -8/3 Kemeny +1/24\n"
+        )
+
+    def test_p331j_la_cascada_y_la_no_regresion_se_conservan(self) -> None:
+        base_32 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+        )
+        with self.assertRaises(ContratoViolado):
+            self._red(4, metrica_resistencia_foster=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, tiempos_impacto_kemeny=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, sensibilidad_kirchhoff_braess=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                **base_32,
+                metrica_resistencia_foster=True,
+                sensibilidad_kirchhoff_braess=True,
+            )
+        red = self._completa()
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        for campo in (
+            "foster_traza",
+            "foster_objetivo",
+            "foster_separaciones",
+            "foster_defectos",
+            "kemeny_kirchhoff",
+            "kemeny_valores",
+            "braess_testigo",
+            "braess_delta_kemeny",
+            "sensibilidad_kirchhoff_cierra",
+        ):
+            self.assertIn(campo, publicada)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        plantilla.verificar_red(datos, procedencia)
+        for campo, valor in (
+            ("foster_traza", [4, 1]),
+            ("foster_objetivo", [4, 1]),
+            ("foster_componentes", [[2, 1]]),
+            ("foster_defectos", [[1, 1]]),
+            ("foster_separaciones_estrictas", [True] * 12),
+            ("foster_cierra", False),
+            ("metrica_resistencia_cierra", False),
+            ("kemeny_kirchhoff", [4, 1]),
+            ("kemeny_valores", [[2, 1]]),
+            ("kemeny_tiempos_directos", [[1, 1]]),
+            ("kemeny_conmutaciones", [[1, 1]]),
+            ("kemeny_cierra", False),
+            ("tiempos_impacto_cierra", False),
+            ("kirchhoff_retiro_sensibilidades", [[2, 1]]),
+            ("kirchhoff_anadidos", [[0, 1]]),
+            ("braess_testigo", [0, 1]),
+            ("braess_delta_kemeny", [1, 24]),
+            ("sensibilidad_kirchhoff_cierra", False),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+        for bandera, previa in (
+            ("metrica_resistencia_foster", "momentos_espectrales_superiores"),
+            ("tiempos_impacto_kemeny", "metrica_resistencia_foster"),
+            ("sensibilidad_kirchhoff_braess", "tiempos_impacto_kemeny"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][previa] = False
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+        mutada = _json.loads(_json.dumps(datos))
+        mutada["descomposiciones_mobius"][0]["foster_traza"] = [4, 1]
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(mutada)
+        sin_banderas = self._red(4)
+        for campo in (
+            "foster_traza",
+            "kemeny_kirchhoff",
+            "braess_testigo",
+        ):
+            self.assertNotIn(
+                campo,
+                a_dict_red(sin_banderas)["descomposiciones_mobius"][0],
+            )
+        self.assertEqual(
+            sin_banderas.digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        completa_32 = self._red(4, **base_32)
+        self.assertEqual(
+            completa_32.digest(),
+            "8cd8f7fe764609b13b9497d45d250980a25f2947e517c31b9a6fc611f9ac5bac",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-331j | cascada 33 y no regresion 5-32 | "
+            "intacta\n"
         )
