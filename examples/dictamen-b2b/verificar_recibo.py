@@ -27,6 +27,7 @@ import json as _json
 import os as _os
 import sys as _sys
 from fractions import Fraction
+from math import factorial as _factorial
 from math import gcd as _gcd
 from math import isqrt as _isqrt
 from typing import Dict, List, Mapping, Sequence, Tuple
@@ -12985,6 +12986,483 @@ def _wiener_kirchhoff_dict(
     }
 
 
+def _valores_de_shapley_dict(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> List[Fraction]:
+    tamano = len(componente)
+    cantidad = len(locales)
+    if cantidad == 0:
+        return []
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    pares = [
+        (posicion[primero], posicion[segundo])
+        for primero, segundo in locales
+    ]
+    valores = [Fraction(0)] * cantidad
+    denominador = _factorial(cantidad)
+    padre = list(range(tamano))
+    for mascara in range(1 << cantidad):
+        for nodo in range(tamano):
+            padre[nodo] = nodo
+
+        def raiz_de(nodo: int) -> int:
+            while padre[nodo] != nodo:
+                padre[nodo] = padre[padre[nodo]]
+                nodo = padre[nodo]
+            return nodo
+
+        for paso, (primero, segundo) in enumerate(pares):
+            if not (mascara >> paso) & 1:
+                continue
+            izquierda = raiz_de(primero)
+            derecha = raiz_de(segundo)
+            if izquierda != derecha:
+                padre[derecha] = izquierda
+        incluidas = bin(mascara).count("1")
+        if incluidas == cantidad:
+            continue
+        peso = Fraction(
+            _factorial(incluidas) * _factorial(cantidad - incluidas - 1),
+            denominador,
+        )
+        for paso, (primero, segundo) in enumerate(pares):
+            if (mascara >> paso) & 1:
+                continue
+            if raiz_de(primero) != raiz_de(segundo):
+                valores[paso] += peso
+    return valores
+
+
+def _shapley_resistivo_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    enumeradas: List[bool] = []
+    shapleys: List[List[Fraction]] = []
+    resistencias: List[List[Fraction]] = []
+    eficiencias: List[Fraction] = []
+    fosters: List[Fraction] = []
+    separaciones: List[bool] = []
+    igualdades: List[bool] = []
+    simetrias: List[bool] = []
+    eficiencia_cierra = True
+    foster_cierra = True
+    puente_cierra = True
+    simetria_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        cantidad = len(locales)
+        valores_r = [
+            _resistencia_efectiva(pseudo, primero, segundo)
+            for primero, segundo in locales
+        ]
+        foster = sum(valores_r, Fraction(0))
+        if foster != tamano - 1:
+            foster_cierra = False
+        enumerada = cantidad <= 12
+        valores = (
+            _valores_de_shapley_dict(locales, componente)
+            if enumerada
+            else []
+        )
+        eficiencia = sum(valores, Fraction(0))
+        if enumerada and eficiencia != tamano - 1:
+            eficiencia_cierra = False
+        puentes = _puentes_de_componente_dict(locales, componente)
+        for paso in range(cantidad):
+            if not puentes[paso]:
+                continue
+            if valores_r[paso] != 1:
+                puente_cierra = False
+            if enumerada and valores[paso] != 1:
+                puente_cierra = False
+        if enumerada:
+            igualdad = all(
+                valores[paso] == valores_r[paso]
+                for paso in range(cantidad)
+            )
+            separacion = any(
+                valores[paso] != valores_r[paso]
+                for paso in range(cantidad)
+            )
+            constante = cantidad > 0 and all(
+                valor == valores_r[0] for valor in valores_r
+            )
+            simetria = True
+            if constante:
+                simetria = all(
+                    valor == valores_r[0] for valor in valores
+                )
+                if not simetria:
+                    simetria_cierra = False
+        else:
+            igualdad = False
+            separacion = False
+            simetria = False
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        enumeradas.append(enumerada)
+        shapleys.append(valores)
+        resistencias.append(valores_r)
+        eficiencias.append(eficiencia)
+        fosters.append(foster)
+        separaciones.append(separacion)
+        igualdades.append(igualdad)
+        simetrias.append(simetria)
+    if not (
+        eficiencia_cierra
+        and foster_cierra
+        and puente_cierra
+        and simetria_cierra
+    ):
+        raise ValueError("los valores de Shapley no cierran")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "shapley_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "shapley_vertices": vertices,
+        "shapley_aristas": cardinalidades,
+        "shapley_enumeradas": enumeradas,
+        "shapley_valores": [
+            [_par(valor) for valor in componente] for componente in shapleys
+        ],
+        "shapley_resistencias": [
+            [_par(valor) for valor in componente]
+            for componente in resistencias
+        ],
+        "shapley_eficiencias": [_par(valor) for valor in eficiencias],
+        "shapley_fosters": [_par(valor) for valor in fosters],
+        "shapley_separaciones": separaciones,
+        "shapley_igualdades": igualdades,
+        "shapley_simetrias": simetrias,
+        "shapley_eficiencia_cierra": eficiencia_cierra,
+        "shapley_foster_cierra": foster_cierra,
+        "shapley_puente_cierra": puente_cierra,
+        "shapley_simetria_cierra": simetria_cierra,
+    }
+
+
+def _raices_hasta_dict(
+    coeficientes: Sequence[int], cota: Fraction
+) -> int:
+    if cota <= 0:
+        return 0
+    total = _raices_estrictas_dict(coeficientes, cota)
+    if _evaluar_polinomio_dict(
+        [Fraction(valor) for valor in coeficientes], cota
+    ) == 0:
+        total += 1
+    return total
+
+
+def _sandwich_sturm_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    trazas_inversas: List[Fraction] = []
+    kfs: List[Fraction] = []
+    inferiores: List[Fraction] = []
+    superiores: List[Fraction] = []
+    raices_inferiores: List[int] = []
+    raices_entre: List[int] = []
+    estrictas: List[bool] = []
+    igualdades: List[bool] = []
+    completos: List[bool] = []
+    degenerados: List[bool] = []
+    sandwich_cierra = True
+    igualdad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        inversa = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        completo = len(locales) == tamano * (tamano - 1) // 2
+        reducido: List[int] = []
+        if tamano <= 1:
+            kf = Fraction(0)
+            inferior = Fraction(0)
+            superior = Fraction(0)
+            antes_inferior = 0
+            entre = 0
+            estricta = False
+            igualdad = True
+            degenerado = True
+        else:
+            kf = Fraction(tamano) * inversa
+            inferior = Fraction(tamano) / kf
+            superior = Fraction(tamano * (tamano - 1)) / kf
+            reducido = _reducido_del_laplaciano_dict(laplaciano)
+            antes_inferior = _raices_hasta_dict(reducido, inferior)
+            entre = (
+                _raices_hasta_dict(reducido, superior) - antes_inferior
+            )
+            estricta = antes_inferior == 0
+            igualdad = (
+                _raices_estrictas_dict(reducido, superior) == 0
+                and _evaluar_polinomio_dict(
+                    [Fraction(valor) for valor in reducido], superior
+                )
+                == 0
+            )
+            degenerado = tamano == 2
+        if tamano >= 3:
+            if not (estricta and entre >= 1):
+                sandwich_cierra = False
+        elif tamano == 2:
+            if not (
+                inferior == superior
+                and _evaluar_polinomio_dict(
+                    [Fraction(valor) for valor in reducido], superior
+                )
+                == 0
+            ):
+                sandwich_cierra = False
+        if igualdad != completo:
+            igualdad_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        trazas_inversas.append(inversa)
+        kfs.append(kf)
+        inferiores.append(inferior)
+        superiores.append(superior)
+        raices_inferiores.append(antes_inferior)
+        raices_entre.append(entre)
+        estrictas.append(estricta)
+        igualdades.append(igualdad)
+        completos.append(completo)
+        degenerados.append(degenerado)
+    if not (sandwich_cierra and igualdad_cierra):
+        raise ValueError("el sandwich de Sturm no cierra")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "sandwich_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "sandwich_vertices": vertices,
+        "sandwich_aristas": cardinalidades,
+        "sandwich_trazas_inversas": [
+            _par(valor) for valor in trazas_inversas
+        ],
+        "sandwich_kfs": [_par(valor) for valor in kfs],
+        "sandwich_inferiores": [_par(valor) for valor in inferiores],
+        "sandwich_superiores": [_par(valor) for valor in superiores],
+        "sandwich_raices_inferiores": raices_inferiores,
+        "sandwich_raices_entre": raices_entre,
+        "sandwich_estrictas": estrictas,
+        "sandwich_igualdades": igualdades,
+        "sandwich_completos": completos,
+        "sandwich_degenerados": degenerados,
+        "sandwich_sandwich_cierra": sandwich_cierra,
+        "sandwich_igualdad_cierra": igualdad_cierra,
+    }
+
+
+def _flujo_thomson_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares: List[List[Tuple[int, int]]] = []
+    resistencias: List[List[Fraction]] = []
+    distancias: List[List[int]] = []
+    disipaciones: List[List[Fraction]] = []
+    eficiencias: List[List[Fraction]] = []
+    kcl_cierra = True
+    kvl_cierra = True
+    disipacion_cierra = True
+    cota_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        cardinalidad = len(locales)
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        pares_componente: List[Tuple[int, int]] = []
+        valores_r: List[Fraction] = []
+        valores_d: List[int] = []
+        valores_e: List[Fraction] = []
+        valores_eta: List[Fraction] = []
+        if tamano >= 2 and cardinalidad >= 1:
+            matriz = _distancias_de_componente_dict(locales, componente)
+            fila = matriz[0]
+            mayor = max(fila)
+            candidatos = [
+                orden
+                for orden, valor in enumerate(fila)
+                if valor == mayor
+            ]
+            elegido = min(
+                candidatos, key=lambda orden: componente[orden]
+            )
+            pares_componente.append(locales[0])
+            pares_componente.append(
+                (componente[0], componente[elegido])
+            )
+            incidencia = [[0] * cardinalidad for _ in range(tamano)]
+            for paso, (primero, segundo) in enumerate(locales):
+                incidencia[posicion[primero]][paso] = -1
+                incidencia[posicion[segundo]][paso] = 1
+            pseudo_local = [
+                [
+                    pseudo[componente[i]][componente[j]]
+                    for j in range(tamano)
+                ]
+                for i in range(tamano)
+            ]
+            intermedio = _producto_racional_dict(pseudo_local, incidencia)
+            transpuesta = [
+                [incidencia[i][j] for i in range(tamano)]
+                for j in range(cardinalidad)
+            ]
+            corte = _producto_racional_dict(transpuesta, intermedio)
+            for primero, segundo in pares_componente:
+                potencial = [
+                    pseudo[componente[i]][primero]
+                    - pseudo[componente[i]][segundo]
+                    for i in range(tamano)
+                ]
+                corrientes = [
+                    potencial[posicion[derecha]]
+                    - potencial[posicion[izquierda]]
+                    for izquierda, derecha in locales
+                ]
+                for vertice in range(tamano):
+                    flujo = Fraction(0)
+                    for paso, (izquierda, derecha) in enumerate(locales):
+                        if posicion[izquierda] == vertice:
+                            flujo -= corrientes[paso]
+                        if posicion[derecha] == vertice:
+                            flujo += corrientes[paso]
+                    if componente[vertice] == primero:
+                        esperado = Fraction(1)
+                    elif componente[vertice] == segundo:
+                        esperado = Fraction(-1)
+                    else:
+                        esperado = Fraction(0)
+                    if flujo != esperado:
+                        kcl_cierra = False
+                for fila_corte in range(cardinalidad):
+                    corte_i = sum(
+                        (
+                            corte[fila_corte][columna]
+                            * corrientes[columna]
+                            for columna in range(cardinalidad)
+                        ),
+                        Fraction(0),
+                    )
+                    if corrientes[fila_corte] - corte_i != 0:
+                        kvl_cierra = False
+                energia = sum(
+                    (corriente * corriente for corriente in corrientes),
+                    Fraction(0),
+                )
+                resistencia = _resistencia_efectiva(
+                    pseudo, primero, segundo
+                )
+                distancia = matriz[posicion[primero]][posicion[segundo]]
+                if energia != resistencia:
+                    disipacion_cierra = False
+                if energia > distancia:
+                    cota_cierra = False
+                valores_r.append(resistencia)
+                valores_d.append(distancia)
+                valores_e.append(energia)
+                valores_eta.append(
+                    resistencia / distancia if distancia else Fraction(0)
+                )
+        vertices.append(tamano)
+        cardinalidades.append(cardinalidad)
+        pares.append(pares_componente)
+        resistencias.append(valores_r)
+        distancias.append(valores_d)
+        disipaciones.append(valores_e)
+        eficiencias.append(valores_eta)
+    if not (kcl_cierra and kvl_cierra and disipacion_cierra and cota_cierra):
+        raise ValueError("el flujo de Thomson no cierra")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "thomson_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "thomson_vertices": vertices,
+        "thomson_aristas": cardinalidades,
+        "thomson_pares": [
+            [[primero, segundo] for primero, segundo in componente]
+            for componente in pares
+        ],
+        "thomson_resistencias": [
+            [_par(valor) for valor in componente]
+            for componente in resistencias
+        ],
+        "thomson_distancias": [
+            list(componente) for componente in distancias
+        ],
+        "thomson_disipaciones": [
+            [_par(valor) for valor in componente]
+            for componente in disipaciones
+        ],
+        "thomson_eficiencias": [
+            [_par(valor) for valor in componente]
+            for componente in eficiencias
+        ],
+        "thomson_kcl_cierra": kcl_cierra,
+        "thomson_kvl_cierra": kvl_cierra,
+        "thomson_disipacion_cierra": disipacion_cierra,
+        "thomson_cota_cierra": cota_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -13084,6 +13562,9 @@ def _descomposicion_mobius_de_corte(
     con_tellegen_ciclo: bool = False,
     con_cota_kirchhoff: bool = False,
     con_wiener_kirchhoff: bool = False,
+    con_shapley_resistivo: bool = False,
+    con_sandwich_sturm: bool = False,
+    con_thomson: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -13214,6 +13695,9 @@ def _descomposicion_mobius_de_corte(
     tellegen = None
     cota = None
     wiener = None
+    shapley = None
+    sandwich = None
+    thomson = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -13558,6 +14042,24 @@ def _descomposicion_mobius_de_corte(
                                                                                                             aristas_nervio, k
                                                                                                         )
                                                                                                     )
+                                                                                                    if con_shapley_resistivo:
+                                                                                                        shapley = (
+                                                                                                            _shapley_resistivo_dict(
+                                                                                                                aristas_nervio, k
+                                                                                                            )
+                                                                                                        )
+                                                                                                        if con_sandwich_sturm:
+                                                                                                            sandwich = (
+                                                                                                                _sandwich_sturm_dict(
+                                                                                                                    aristas_nervio, k
+                                                                                                                )
+                                                                                                            )
+                                                                                                            if con_thomson:
+                                                                                                                thomson = (
+                                                                                                                    _flujo_thomson_dict(
+                                                                                                                        aristas_nervio, k
+                                                                                                                    )
+                                                                                                                )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -14232,6 +14734,15 @@ def _descomposicion_mobius_de_corte(
     if wiener is not None:
         for clave, valor in wiener.items():
             cuerpo[clave] = valor
+    if shapley is not None:
+        for clave, valor in shapley.items():
+            cuerpo[clave] = valor
+    if sandwich is not None:
+        for clave, valor in sandwich.items():
+            cuerpo[clave] = valor
+    if thomson is not None:
+        for clave, valor in thomson.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -14334,6 +14845,9 @@ def _analisis_cortes_red(
     tellegen_ortogonal_ciclo_corte: bool = False,
     cota_kirchhoff_conectividad: bool = False,
     wiener_kirchhoff_platonicos: bool = False,
+    shapley_resistivo_foster: bool = False,
+    sandwich_sturm_conectividad: bool = False,
+    flujo_thomson_platonicos: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -15181,6 +15695,13 @@ def _analisis_cortes_red(
                         con_wiener_kirchhoff=(
                             wiener_kirchhoff_platonicos
                         ),
+                        con_shapley_resistivo=(
+                            shapley_resistivo_foster
+                        ),
+                        con_sandwich_sturm=(
+                            sandwich_sturm_conectividad
+                        ),
+                        con_thomson=flujo_thomson_platonicos,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -16055,6 +16576,9 @@ def verificar_red(
             "tellegen_ortogonal_ciclo_corte",
             "cota_kirchhoff_conectividad",
             "wiener_kirchhoff_platonicos",
+            "shapley_resistivo_foster",
+            "sandwich_sturm_conectividad",
+            "flujo_thomson_platonicos",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -17183,6 +17707,48 @@ def verificar_red(
             raise ValueError(
                 "el indice de Wiener exige la cota de Kirchhoff"
             )
+        shapley_resistivo_foster_red = flujo_tipado.get(
+            "shapley_resistivo_foster", False
+        )
+        if not isinstance(shapley_resistivo_foster_red, bool):
+            raise ValueError(
+                "los valores de Shapley no son un booleano"
+            )
+        if (
+            shapley_resistivo_foster_red
+            and not wiener_kirchhoff_platonicos_red
+        ):
+            raise ValueError(
+                "los valores de Shapley exigen el indice de Wiener"
+            )
+        sandwich_sturm_conectividad_red = flujo_tipado.get(
+            "sandwich_sturm_conectividad", False
+        )
+        if not isinstance(sandwich_sturm_conectividad_red, bool):
+            raise ValueError(
+                "el sandwich de Sturm no es un booleano"
+            )
+        if (
+            sandwich_sturm_conectividad_red
+            and not shapley_resistivo_foster_red
+        ):
+            raise ValueError(
+                "el sandwich de Sturm exige los valores de Shapley"
+            )
+        flujo_thomson_platonicos_red = flujo_tipado.get(
+            "flujo_thomson_platonicos", False
+        )
+        if not isinstance(flujo_thomson_platonicos_red, bool):
+            raise ValueError(
+                "el flujo de Thomson no es un booleano"
+            )
+        if (
+            flujo_thomson_platonicos_red
+            and not sandwich_sturm_conectividad_red
+        ):
+            raise ValueError(
+                "el flujo de Thomson exige el sandwich de Sturm"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -17443,6 +18009,9 @@ def verificar_red(
             tellegen_ortogonal_ciclo_corte_red,
             cota_kirchhoff_conectividad_red,
             wiener_kirchhoff_platonicos_red,
+            shapley_resistivo_foster_red,
+            sandwich_sturm_conectividad_red,
+            flujo_thomson_platonicos_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

@@ -171,6 +171,9 @@ from protocol.composicion import (  # noqa: E402
     _tellegen_ortogonal_ciclo_corte,
     _cota_kirchhoff_conectividad,
     _wiener_kirchhoff_platonicos,
+    _shapley_resistivo_foster,
+    _sandwich_sturm_conectividad,
+    _flujo_thomson_platonicos,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14440,6 +14443,9 @@ class TestRedAnillo31(_unittest.TestCase):
         tellegen_ortogonal_ciclo_corte: bool = False,
         cota_kirchhoff_conectividad: bool = False,
         wiener_kirchhoff_platonicos: bool = False,
+        shapley_resistivo_foster: bool = False,
+        sandwich_sturm_conectividad: bool = False,
+        flujo_thomson_platonicos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14551,6 +14557,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 ),
                 cota_kirchhoff_conectividad=cota_kirchhoff_conectividad,
                 wiener_kirchhoff_platonicos=wiener_kirchhoff_platonicos,
+                shapley_resistivo_foster=shapley_resistivo_foster,
+                sandwich_sturm_conectividad=sandwich_sturm_conectividad,
+                flujo_thomson_platonicos=flujo_thomson_platonicos,
             ),
         )
 
@@ -18077,5 +18086,593 @@ class TestRedAnillo38(_unittest.TestCase):
         plantilla.verificar_red(a_dict_red(completa), self._procedencia(completa))
         _sys.stderr.write(
             "MEDICION | P-381j | anillos 5-37 intactos byte a byte | "
+            "5 digests\n"
+        )
+
+
+class TestRedAnillo39(_unittest.TestCase):
+    """Falsadores del anillo 39: Shapley, sandwich de Sturm y Thomson."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K3 = TestRedAnillo36._K3
+    _K4 = TestRedAnillo36._K4
+    _C4 = TestRedAnillo36._C4
+    _P4 = TestRedAnillo36._P4
+    _P3 = TestRedAnillo36._P3
+    _K13 = TestRedAnillo36._K13
+    _PAW = TestRedAnillo36._PAW
+    _K2 = TestRedAnillo36._K2
+    _TET = TestRedAnillo36._TET
+    _CUBE = TestRedAnillo36._CUBE
+    _OCT = TestRedAnillo36._OCT
+    _ICO = TestRedAnillo36._ICO
+    _DOD = TestRedAnillo36._DOD
+
+    _SOLIDOS = (
+        ("tetraedro", _TET, 4, 6),
+        ("cubo", _CUBE, 8, 12),
+        ("octaedro", _OCT, 6, 12),
+        ("icosaedro", _ICO, 12, 30),
+        ("dodecaedro", _DOD, 20, 30),
+    )
+
+    _SHAPLEY = (
+        ("tetraedro", _Fraction(1, 2), True, _Fraction(3), _Fraction(3)),
+        ("cubo", _Fraction(7, 12), True, _Fraction(7), _Fraction(7)),
+        ("octaedro", _Fraction(5, 12), True, _Fraction(5), _Fraction(5)),
+        ("icosaedro", None, False, _Fraction(0), _Fraction(11)),
+        ("dodecaedro", None, False, _Fraction(0), _Fraction(19)),
+    )
+
+    _SANDWICH = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            _Fraction(3),
+            _Fraction(4, 3),
+            _Fraction(4),
+            1,
+            True,
+            True,
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            _Fraction(58, 3),
+            _Fraction(12, 29),
+            _Fraction(84, 29),
+            1,
+            False,
+            False,
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            _Fraction(13, 2),
+            _Fraction(12, 13),
+            _Fraction(60, 13),
+            1,
+            False,
+            False,
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            _Fraction(28),
+            _Fraction(3, 7),
+            _Fraction(33, 7),
+            1,
+            False,
+            False,
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            _Fraction(548, 3),
+            _Fraction(15, 137),
+            _Fraction(285, 137),
+            2,
+            False,
+            False,
+        ),
+    )
+
+    _THOMSON = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            ((0, 1), (0, 1)),
+            (_Fraction(1, 2), _Fraction(1, 2)),
+            (1, 1),
+            (_Fraction(1, 2), _Fraction(1, 2)),
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            ((0, 1), (0, 7)),
+            (_Fraction(7, 12), _Fraction(5, 6)),
+            (1, 3),
+            (_Fraction(7, 12), _Fraction(5, 18)),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            ((0, 2), (0, 1)),
+            (_Fraction(5, 12), _Fraction(1, 2)),
+            (1, 2),
+            (_Fraction(5, 12), _Fraction(1, 4)),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            ((0, 1), (0, 11)),
+            (_Fraction(11, 30), _Fraction(1, 2)),
+            (1, 3),
+            (_Fraction(11, 30), _Fraction(1, 6)),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            ((0, 1), (0, 17)),
+            (_Fraction(19, 30), _Fraction(7, 6)),
+            (1, 5),
+            (_Fraction(19, 30), _Fraction(7, 30)),
+        ),
+    )
+
+    _WHEAT = ((0, 1), (0, 2), (1, 2), (1, 3), (2, 3))
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+            arboles_generadores_kirchhoff=True,
+            invariantes_vieta_espectrales=True,
+            dualidad_resistiva_planar=True,
+            impedancia_transferencia_kirchhoff=True,
+            momentos_newton_girard=True,
+            euler_resistivo_platonicos=True,
+            tellegen_ortogonal_ciclo_corte=True,
+            cota_kirchhoff_conectividad=True,
+            wiener_kirchhoff_platonicos=True,
+            shapley_resistivo_foster=True,
+            sandwich_sturm_conectividad=True,
+            flujo_thomson_platonicos=True,
+        )
+
+    def _concatenadas(self):
+        aristas: list = []
+        desplazamiento = 0
+        for _clase, grafo, numero, _aristas in self._SOLIDOS:
+            aristas.extend(
+                (primero + desplazamiento, segundo + desplazamiento)
+                for primero, segundo in grafo
+            )
+            desplazamiento += numero
+        return tuple(aristas), desplazamiento
+
+    def test_p391a_shapley_es_eficiente_y_coincide_con_foster(self) -> None:
+        aristas, numero = self._concatenadas()
+        shapley = _shapley_resistivo_foster(aristas, numero)
+        self.assertEqual(
+            shapley.aristas,
+            tuple(cantidad for _c, _g, _n, cantidad in self._SOLIDOS),
+        )
+        self.assertEqual(
+            shapley.enumeradas,
+            tuple(enumerada for _c, _v, enumerada, _e, _f in self._SHAPLEY),
+        )
+        self.assertEqual(
+            shapley.eficiencias,
+            tuple(eficiencia for _c, _v, _e, eficiencia, _f in self._SHAPLEY),
+        )
+        self.assertEqual(
+            shapley.fosters,
+            tuple(foster for _c, _v, _e, _f, foster in self._SHAPLEY),
+        )
+        self.assertEqual(shapley.separaciones, (False,) * 5)
+        self.assertEqual(shapley.igualdades, (True, True, True, False, False))
+        self.assertEqual(shapley.simetrias, (True, True, True, False, False))
+        self.assertTrue(shapley.eficiencia_cierra)
+        self.assertTrue(shapley.foster_cierra)
+        self.assertTrue(shapley.puente_cierra)
+        self.assertTrue(shapley.simetria_cierra)
+        for indice, (_c, _g, tamano, cantidad) in enumerate(self._SOLIDOS):
+            self.assertEqual(shapley.vertices[indice], tamano)
+            self.assertEqual(len(shapley.resistencias[indice]), cantidad)
+            self.assertEqual(
+                sum(shapley.resistencias[indice], _Fraction(0)),
+                _Fraction(tamano - 1),
+            )
+        for indice, (_c, valor, enumerada, _e, _f) in enumerate(self._SHAPLEY):
+            if not enumerada:
+                continue
+            self.assertEqual(shapley.shapleys[indice], (valor,) * len(
+                shapley.shapleys[indice]
+            ))
+            self.assertEqual(
+                sum(shapley.shapleys[indice], _Fraction(0)),
+                _Fraction(shapley.vertices[indice] - 1),
+            )
+        _sys.stderr.write(
+            "MEDICION | P-391a | sum phi = n-1 = sum R_eff y phi = "
+            "(n-1)/m en aristas transitivas | Fraction\n"
+        )
+
+    def test_p391b_shapley_y_resistencia_se_separan_en_wheatstone(
+        self,
+    ) -> None:
+        shapley = _shapley_resistivo_foster(self._WHEAT, 4)
+        self.assertEqual(shapley.aristas, (5,))
+        self.assertTrue(shapley.enumeradas[0])
+        self.assertEqual(
+            shapley.shapleys[0],
+            (
+                _Fraction(37, 60),
+                _Fraction(37, 60),
+                _Fraction(8, 15),
+                _Fraction(37, 60),
+                _Fraction(37, 60),
+            ),
+        )
+        self.assertEqual(
+            shapley.resistencias[0],
+            (
+                _Fraction(5, 8),
+                _Fraction(5, 8),
+                _Fraction(1, 2),
+                _Fraction(5, 8),
+                _Fraction(5, 8),
+            ),
+        )
+        self.assertEqual(shapley.shapleys[0][2], _Fraction(8, 15))
+        self.assertNotEqual(shapley.shapleys[0][2], shapley.resistencias[0][2])
+        self.assertEqual(shapley.eficiencias, (_Fraction(3),))
+        self.assertEqual(shapley.fosters, (_Fraction(3),))
+        self.assertEqual(shapley.separaciones, (True,))
+        self.assertEqual(shapley.igualdades, (False,))
+        self.assertTrue(shapley.simetria_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-391b | phi_diag = 8/15 != R_eff = 1/2 en "
+            "K4 menos arista | Fraction\n"
+        )
+
+    def test_p391c_los_puentes_tienen_shapley_uno(self) -> None:
+        for aristas, numero in (
+            (self._K2, 2),
+            (self._K3, 3),
+            (self._P3, 3),
+            (self._P4, 4),
+            (self._K13, 4),
+            (self._PAW, 4),
+            (self._C4, 4),
+        ):
+            shapley = _shapley_resistivo_foster(aristas, numero)
+            self.assertTrue(shapley.puente_cierra, aristas)
+            self.assertEqual(shapley.fosters, (_Fraction(numero - 1),))
+            puentes = shapley.shapleys[0]
+            self.assertEqual(
+                sum(puentes, _Fraction(0)), _Fraction(numero - 1)
+            )
+            for indice, valor in enumerate(puentes):
+                if valor == 1:
+                    self.assertEqual(
+                        shapley.resistencias[0][indice], _Fraction(1)
+                    )
+        paw = _shapley_resistivo_foster(self._PAW, 4)
+        self.assertEqual(
+            paw.shapleys[0], (_Fraction(2, 3), _Fraction(2, 3),
+                              _Fraction(2, 3), _Fraction(1))
+        )
+        _sys.stderr.write(
+            "MEDICION | P-391c | phi_e = 1 = R_eff en todo puente | int\n"
+        )
+
+    def test_p391d_el_sandwich_de_sturm_es_racional_y_exacto(self) -> None:
+        for (
+            clase,
+            grafo,
+            numero,
+            kf,
+            inferior,
+            superior,
+            entre,
+            igualdad,
+            completo,
+        ) in self._SANDWICH:
+            sandwich = _sandwich_sturm_conectividad(grafo, numero)
+            self.assertEqual(sandwich.kfs, (kf,), clase)
+            self.assertEqual(sandwich.inferiores, (inferior,), clase)
+            self.assertEqual(sandwich.superiores, (superior,), clase)
+            self.assertEqual(sandwich.raices_inferiores, (0,), clase)
+            self.assertEqual(sandwich.raices_entre, (entre,), clase)
+            self.assertEqual(sandwich.estrictas, (True,), clase)
+            self.assertEqual(sandwich.igualdades, (igualdad,), clase)
+            self.assertEqual(sandwich.completos, (completo,), clase)
+            self.assertEqual(sandwich.degenerados, (False,), clase)
+            self.assertEqual(inferior * kf, _Fraction(numero), clase)
+            self.assertEqual(
+                superior * kf, _Fraction(numero * (numero - 1)), clase
+            )
+            self.assertLess(inferior, superior, clase)
+        self.assertTrue(
+            _sandwich_sturm_conectividad(self._TET, 4).sandwich_cierra
+        )
+        tetra = _sandwich_sturm_conectividad(self._TET, 4)
+        self.assertTrue(tetra.sandwich_cierra)
+        self.assertTrue(tetra.igualdad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-391d | n/K_f < lambda_2 <= n(n-1)/K_f por "
+            "Sturm, igualdad iff K_n | Fraction\n"
+        )
+
+    def test_p391e_el_sandwich_relaja_el_caso_degenerado(self) -> None:
+        sandwich = _sandwich_sturm_conectividad(self._K2, 2)
+        self.assertEqual(sandwich.kfs, (_Fraction(1),))
+        self.assertEqual(sandwich.inferiores, (_Fraction(2),))
+        self.assertEqual(sandwich.superiores, (_Fraction(2),))
+        self.assertEqual(sandwich.degenerados, (True,))
+        self.assertEqual(sandwich.igualdades, (True,))
+        self.assertEqual(sandwich.completos, (True,))
+        self.assertTrue(sandwich.sandwich_cierra)
+        for aristas, numero, esperado in (
+            (self._K3, 3, True),
+            (self._K4, 4, True),
+            (self._C4, 4, False),
+            (self._P4, 4, False),
+            (self._K13, 4, False),
+        ):
+            sandwich = _sandwich_sturm_conectividad(aristas, numero)
+            self.assertEqual(sandwich.igualdades, (esperado,), aristas)
+            self.assertEqual(sandwich.completos, (esperado,), aristas)
+            self.assertTrue(sandwich.sandwich_cierra, aristas)
+        _sys.stderr.write(
+            "MEDICION | P-391e | n=2 degenerado con lambda_2 = 2 = n/K_f | "
+            "int\n"
+        )
+
+    def test_p391f_el_flujo_de_thomson_minimiza_la_disipacion(self) -> None:
+        for (
+            clase,
+            grafo,
+            numero,
+            pares,
+            resistencias,
+            distancias,
+            eficiencias,
+        ) in self._THOMSON:
+            thomson = _flujo_thomson_platonicos(grafo, numero)
+            self.assertEqual(thomson.pares, (pares,), clase)
+            self.assertEqual(thomson.resistencias, (resistencias,), clase)
+            self.assertEqual(thomson.distancias, (distancias,), clase)
+            self.assertEqual(thomson.disipaciones, (resistencias,), clase)
+            self.assertEqual(thomson.eficiencias, (eficiencias,), clase)
+            self.assertTrue(thomson.kcl_cierra, clase)
+            self.assertTrue(thomson.kvl_cierra, clase)
+            self.assertTrue(thomson.disipacion_cierra, clase)
+            self.assertTrue(thomson.cota_cierra, clase)
+            for indice, valor in enumerate(resistencias):
+                self.assertEqual(valor, thomson.disipaciones[0][indice])
+                self.assertLessEqual(valor, distancias[indice], clase)
+                self.assertEqual(
+                    eficiencias[indice],
+                    valor / distancias[indice],
+                    clase,
+                )
+        _sys.stderr.write(
+            "MEDICION | P-391f | B i = e_u - e_v, P_cyc i = 0 y "
+            "P_Kirch = R_eff <= d | Fraction\n"
+        )
+
+    def test_p391g_en_un_arbol_el_flujo_es_el_camino_minimo(
+        self,
+    ) -> None:
+        for aristas, numero in (
+            (self._K2, 2),
+            (self._P3, 3),
+            (self._P4, 4),
+            (self._K13, 4),
+        ):
+            thomson = _flujo_thomson_platonicos(aristas, numero)
+            self.assertEqual(
+                thomson.eficiencias, ((_Fraction(1),) * 2,), aristas
+            )
+            self.assertEqual(
+                thomson.disipaciones, thomson.resistencias, aristas
+            )
+            self.assertEqual(thomson.distancias[0][0], 1, aristas)
+            self.assertEqual(len(thomson.pares[0]), 2, aristas)
+        _sys.stderr.write(
+            "MEDICION | P-391g | eta_par = R_eff/d = 1 en todo arbol | int\n"
+        )
+
+    def test_p391h_la_cascada_de_indicadores_es_estricta(self) -> None:
+        base = dict(
+            euler_resistivo_platonicos=True,
+            tellegen_ortogonal_ciclo_corte=True,
+            cota_kirchhoff_conectividad=True,
+            wiener_kirchhoff_platonicos=True,
+        )
+        with self.assertRaises(ContratoViolado):
+            self._red(4, shapley_resistivo_foster=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, **base, sandwich_sturm_conectividad=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                **base,
+                shapley_resistivo_foster=True,
+                flujo_thomson_platonicos=True,
+            )
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "shapley_resistivo_foster",
+            "sandwich_sturm_conectividad",
+            "flujo_thomson_platonicos",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for prefijo in ("shapley_", "sandwich_", "thomson_"):
+            self.assertTrue(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-391h | cascada 39a -> 39b -> 39c estricta | "
+            "ContratoViolado\n"
+        )
+
+    def test_p391i_el_verificador_refuta_mutaciones_de_un_byte(
+        self,
+    ) -> None:
+        red = self._completa()
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        objetivos = (
+            ("shapley_valores", 0, 0, 0),
+            ("sandwich_inferiores", 0, 0, None),
+            ("thomson_disipaciones", 0, 0, 0),
+        )
+        for clave, indice, posicion, tercero in objetivos:
+            alterado = _json.loads(_json.dumps(datos))
+            descomposicion = alterado["descomposiciones_mobius"][0]
+            if tercero is None:
+                descomposicion[clave][indice][posicion] += 1
+            else:
+                descomposicion[clave][indice][posicion][tercero] += 1
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-391i | mutacion de phi_e, sandwich y P_Kirch "
+            "rehasheada | ContratoViolado\n"
+        )
+
+    def test_p391j_la_no_regresion_de_los_anillos_5_a_38(self) -> None:
+        base_34 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+        )
+        self.assertEqual(
+            self._red(4).digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        self.assertEqual(
+            self._red(4, **base_34).digest(),
+            "44e8ca6c4075788d5538ce2e5a4ce60745cab6bb46f1a7b60a46ba332152b89a",
+        )
+        anillo_35 = self._red(
+            4,
+            **base_34,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+        )
+        self.assertEqual(
+            anillo_35.digest(),
+            "4082107052100eb66adbae1bdf1b4422471e3004123cdc0d68b62466ee6a1dea",
+        )
+        self.assertEqual(
+            TestRedAnillo36._completa(self).digest(),
+            "05e2c231c62b61daf006f7b02bb05b0f0757df4df92dfd8e1858b57b0ba79790",
+        )
+        self.assertEqual(
+            TestRedAnillo37._completa(self).digest(),
+            "65f46cc715946e440452371c2161ec40656125553699c592b51c448a85b0b215",
+        )
+        self.assertEqual(
+            TestRedAnillo38._completa(self).digest(),
+            "a8a71e74b0b46e1101a66c8a6dfb92d4f70b70cc649c327b21013d3bccd32c59",
+        )
+        self.assertEqual(
+            self._red(
+                4,
+                **base_34,
+                participacion_biarmonica=True,
+                divergencia_foster_kirchhoff=True,
+                dualidad_platonicas=True,
+                arboles_generadores_kirchhoff=True,
+                invariantes_vieta_espectrales=True,
+                dualidad_resistiva_planar=True,
+                impedancia_transferencia_kirchhoff=True,
+                momentos_newton_girard=True,
+                euler_resistivo_platonicos=True,
+                tellegen_ortogonal_ciclo_corte=True,
+                cota_kirchhoff_conectividad=True,
+                wiener_kirchhoff_platonicos=True,
+                shapley_resistivo_foster=True,
+            ).digest(),
+            "830f6d00b2eb9bfabf5dfa1e3f2bfd3b0326545a41f273584bb43073b83af840",
+        )
+        completa = self._completa()
+        self.assertEqual(
+            completa.digest(),
+            "59cadba4d7a27a61eab634dab37a2a00452a6078961649e5f315e148754acbbb",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(completa)).digest(),
+            completa.digest(),
+        )
+        plantilla = self._plantilla()
+        plantilla.verificar_red(a_dict_red(completa), self._procedencia(completa))
+        _sys.stderr.write(
+            "MEDICION | P-391j | anillos 5-38 intactos byte a byte | "
             "5 digests\n"
         )

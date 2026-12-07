@@ -2773,6 +2773,113 @@ cota o en el índice de Wiener incluso después de rehashear el digest
 digest propio del 38.
 
 
+### Shapley, sandwich de Sturm y flujo de Thomson sobre los platónicos
+
+El anillo 39 apila tres lecturas nuevas sobre el 38: el valor de Shapley del
+juego de rango del matroide gráfico, el sandwich racional que cierra `λ₂` por
+abajo y el flujo de Kirchhoff de mínima disipación. Las tres siguen en `int` y
+`Fraction`. La cascada opt-in es `wiener_kirchhoff_platonicos` →
+`shapley_resistivo_foster` (39a) → `sandwich_sturm_conectividad` (39b) →
+`flujo_thomson_platonicos` (39c).
+
+**39a — el valor de Shapley del rango gráfico.** En una componente conexa
+`C = (V, E)` el matroide gráfico define el juego cooperativo
+
+    v(S) = r(S) = n − c(S),
+
+el rango del subgrafo `(V, S)`, con `c(S)` sus componentes conexas. La
+contribución marginal de una arista ausente `e = (a, b)` vale `1` exactamente
+cuando `a` y `b` caen en componentes distintas de `(V, S)`, y `0` en otro caso,
+de modo que el valor de Shapley
+
+    φ_e = Σ_{S ⊆ E∖{e}} (|S|! (m − |S| − 1)! / m!) (r(S∪e) − r(S))
+
+se enumera sobre los `2^m` subconjuntos con un union-find exacto. La eficiencia
+del juego da `Σ_e φ_e = n − 1`, el mismo total que la identidad de Foster
+`Σ_e R_eff(e) = n − 1`; el certificado exige ambos y falla cerrado si no
+cierran. La enumeración se hace sobre las componentes con `m ≤ 12` —`K₄`, el
+cubo `Q₃` y el octaedro `K₂,₂,₂`— y en las dos restantes se publica solo el
+lado de Foster, marcadas como no enumeradas. Cuando todas las resistencias
+coinciden, el certificado contrasta `φ_e` con `R_eff(e)` y publica la
+separación:
+
+| grafo | `m` | `φ_e` | `R_eff(e)` | `Σ φ = Σ R_eff` |
+|---|---|---|---|---|
+| `K₄` (TET) | 6 | `1/2` | `1/2` | `3` |
+| `Q₃` (CUBE) | 12 | `7/12` | `7/12` | `7` |
+| `K₂,₂,₂` (OCT) | 12 | `5/12` | `5/12` | `5` |
+| `K₄ ∖ e` diagonal | 5 | `8/15` | `1/2` | `3` |
+| `K₄ ∖ e` periférica | 5 | `37/60` | `5/8` | `3` |
+
+En los grafos transitivos de aristas ambos valores coinciden con `(n−1)/m`; en
+el Wheatstone `W = K₄ ∖ e` se separan: la diagonal tiene `φ = 8/15` pero
+`R_eff = 1/2`, y cada periférica `φ = 37/60` pero `R_eff = 5/8`. Todo puente
+tiene `φ_e = 1 = R_eff(e)`, que el certificado comprueba como testigo extra
+(P-391a, P-391b, P-391c).
+
+**39b — el sandwich racional de conectividad.** Con `T₁ = Σ_i 1/λ_i` y
+`K_f = n·T₁`, el 38 certifica la cota superior `λ₂ ≤ (n−1)/T₁`. La cota
+inferior de Kirchhoff-Foster
+
+    n/K_f = 1/T₁ < λ₂ ≤ n(n−1)/K_f
+
+cierra el sandwich sin raíces cuadradas ni autovalores flotantes. El
+certificado cuenta raíces distintas del polinomio reducido con la secuencia de
+Sturm y extremos `Fraction`: exige cero raíces en `(0, 1/T₁]` y al menos una en
+`(1/T₁, (n−1)/T₁]`. La igualdad superior caracteriza a los grafos completos:
+
+| grafo | `K_f` | `n/K_f` | `n(n−1)/K_f` |
+|---|---|---|---|
+| `K₄` | `3` | `4/3` | `4` (igualdad) |
+| `Q₃` | `58/3` | `12/29` | `84/29` |
+| `K₂,₂,₂` | `13/2` | `12/13` | `60/13` |
+| ICO | `28` | `3/7` | `33/7` |
+| DOD | `548/3` | `15/137` | `285/137` |
+
+En el dodecaedro el intervalo `(15/137, 285/137]` contiene dos raíces distintas,
+que es más de lo que el contrato exige. El caso `n = 2` es degenerado:
+`λ₂ = 2 = 1/T₁ = (n−1)/T₁`, y se marca como tal relajando la desigualdad
+estricta inferior (P-391d, P-391e).
+
+**39c — el flujo de Thomson.** Para un par `(u, v)` el flujo de Kirchhoff de
+mínima disipación es
+
+    p = L⁺ (e_u − e_v),   i_e = p_b − p_a   para cada arista e = (a, b).
+
+El certificado exige la ley de corrientes de Kirchhoff `B i = e_u − e_v`, la
+caída en el espacio de corte `P_cyc i = 0`, la disipación
+
+    P_Kirch = Σ_e i_e² = R_eff(u, v) ≤ d(u, v),
+
+y la eficiencia paralela `η_par = R_eff / d ≤ 1`. La cota es exacta porque el
+flujo unitario por un camino mínimo es un testigo con energía `d(u, v)`. Cada
+componente se prueba con dos pares deterministas: el de su primera arista
+local (par adyacente) y el vértice más lejano en distancia de BFS desde el
+primer vértice, con desempate por la etiqueta menor (par antipodal):
+
+| sólido | par antipodal | `R_eff` | `d` | `η_par` |
+|---|---|---|---|---|
+| tetraedro | `0–1` | `1/2` | `1` | `1/2` |
+| cubo | `0–7` | `5/6` | `3` | `5/18` |
+| octaedro | `0–1` | `1/2` | `2` | `1/4` |
+| icosaedro | `0–11` | `1/2` | `3` | `1/6` |
+| dodecaedro | `0–17` | `7/6` | `5` | `7/30` |
+
+En un árbol `η_par = 1` en los dos pares, porque el camino mínimo es único
+(P-391f, P-391g).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 39 y los digests de los
+anillos 5 a 38 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37 y `a8a71e74…` del 38 intactas (P-391j). La cascada rechaza
+una bandera sin su lectura previa (P-391h) y el verificador autónomo recalcula
+los `φ_e`, los dos extremos del sandwich y `P_Kirch`, refutando la mutación de
+un byte en cualquiera de ellos incluso después de rehashear el digest
+(P-391i). Con las tres banderas encendidas la red de cuatro módulos firma
+`59cadba4…`.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada

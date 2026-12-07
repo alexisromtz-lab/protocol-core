@@ -3933,6 +3933,9 @@ def _red_de_prueba(
     tellegen_ortogonal_ciclo_corte: bool = False,
     cota_kirchhoff_conectividad: bool = False,
     wiener_kirchhoff_platonicos: bool = False,
+    shapley_resistivo_foster: bool = False,
+    sandwich_sturm_conectividad: bool = False,
+    flujo_thomson_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4035,6 +4038,9 @@ def _red_de_prueba(
             tellegen_ortogonal_ciclo_corte,
             cota_kirchhoff_conectividad,
             wiener_kirchhoff_platonicos,
+            shapley_resistivo_foster,
+            sandwich_sturm_conectividad,
+            flujo_thomson_platonicos,
         ),
     )
 
@@ -7356,6 +7362,177 @@ def _auto_test_anillo38(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo39(directorio: str) -> int:
+    """Ejercita Shapley, el sandwich de Sturm y el flujo de Thomson (39).
+
+    Sobre el mismo `K4` sintetico el anillo 39a enumera los `2^6` subconjuntos
+    de aristas y obtiene `phi_e = 1/2` en las seis, igual a `R_eff` porque el
+    grafo es transitivo de aristas, con eficiencia `sum phi = 3 = sum R_eff`.
+    El 39b cierra el sandwich `4/3 < lambda_2 <= 4` con la igualdad superior
+    del grafo completo. El 39c empuja una unidad de corriente entre los pares
+    deterministas y certifica `P_Kirch = R_eff = 1/2 <= d = 1`, con
+    `eta_par = 1/2`. La cascada rechaza una bandera sin su dependencia y la
+    red revalida por la puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+        tellegen_ortogonal_ciclo_corte=True,
+        cota_kirchhoff_conectividad=True,
+        wiener_kirchhoff_platonicos=True,
+        shapley_resistivo_foster=True,
+        sandwich_sturm_conectividad=True,
+        flujo_thomson_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("shapley_vertices") != [4]
+        or datos.get("shapley_aristas") != [6]
+        or datos.get("shapley_enumeradas") != [True]
+        or datos.get("shapley_valores") != [[[1, 2]] * 6]
+        or datos.get("shapley_resistencias") != [[[1, 2]] * 6]
+        or datos.get("shapley_eficiencias") != [[3, 1]]
+        or datos.get("shapley_fosters") != [[3, 1]]
+        or datos.get("shapley_separaciones") != [False]
+        or datos.get("shapley_igualdades") != [True]
+        or datos.get("shapley_simetrias") != [True]
+        or datos.get("shapley_eficiencia_cierra") is not True
+        or datos.get("shapley_foster_cierra") is not True
+        or datos.get("shapley_puente_cierra") is not True
+        or datos.get("shapley_simetria_cierra") is not True
+        or datos.get("sandwich_vertices") != [4]
+        or datos.get("sandwich_aristas") != [6]
+        or datos.get("sandwich_trazas_inversas") != [[3, 4]]
+        or datos.get("sandwich_kfs") != [[3, 1]]
+        or datos.get("sandwich_inferiores") != [[4, 3]]
+        or datos.get("sandwich_superiores") != [[4, 1]]
+        or datos.get("sandwich_raices_inferiores") != [0]
+        or datos.get("sandwich_raices_entre") != [1]
+        or datos.get("sandwich_estrictas") != [True]
+        or datos.get("sandwich_igualdades") != [True]
+        or datos.get("sandwich_completos") != [True]
+        or datos.get("sandwich_degenerados") != [False]
+        or datos.get("sandwich_sandwich_cierra") is not True
+        or datos.get("sandwich_igualdad_cierra") is not True
+        or datos.get("thomson_vertices") != [4]
+        or datos.get("thomson_aristas") != [6]
+        or datos.get("thomson_pares") != [[[0, 1], [0, 1]]]
+        or datos.get("thomson_resistencias") != [[[1, 2], [1, 2]]]
+        or datos.get("thomson_distancias") != [[1, 1]]
+        or datos.get("thomson_disipaciones") != [[[1, 2], [1, 2]]]
+        or datos.get("thomson_eficiencias") != [[[1, 2], [1, 2]]]
+        or datos.get("thomson_kcl_cierra") is not True
+        or datos.get("thomson_kvl_cierra") is not True
+        or datos.get("thomson_disipacion_cierra") is not True
+        or datos.get("thomson_cota_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 39 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 39 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("shapley_resistivo_foster", "wiener_kirchhoff_platonicos"),
+        ("sandwich_sturm_conectividad", "shapley_resistivo_foster"),
+        ("flujo_thomson_platonicos", "sandwich_sturm_conectividad"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 39 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -7532,7 +7709,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # y Wiener) pasan por el verificador.
         if _auto_test_anillo38(segundo) != 0:
             return 1
-        print("AUTOTEST | 37 comprobaciones | conforme")
+        # 38 · los casos sinteticos del anillo 39 (Shapley, sandwich de Sturm
+        # y flujo de Thomson) pasan por el verificador.
+        if _auto_test_anillo39(segundo) != 0:
+            return 1
+        print("AUTOTEST | 38 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

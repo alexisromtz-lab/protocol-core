@@ -76,7 +76,7 @@ from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
 from functools import lru_cache
-from math import gcd, isqrt
+from math import factorial, gcd, isqrt
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .ausencia import Testigo, VeredictoDeAusencia
@@ -2325,6 +2325,15 @@ class FlujoTipado:
     #: Anillo 38c: publica distancias de BFS, Wiener y `K_f <= W`. Exige
     #: `cota_kirchhoff_conectividad`.
     wiener_kirchhoff_platonicos: bool = False
+    #: Anillo 39a: publica los valores de Shapley del rango grafico y su
+    #: contraste con Foster. Exige `wiener_kirchhoff_platonicos`.
+    shapley_resistivo_foster: bool = False
+    #: Anillo 39b: publica el sandwich racional `n/K_f < lambda_2 <=
+    #: n(n-1)/K_f`. Exige `shapley_resistivo_foster`.
+    sandwich_sturm_conectividad: bool = False
+    #: Anillo 39c: publica los flujos de Kirchhoff de minima disipacion y
+    #: `eta_par`. Exige `sandwich_sturm_conectividad`.
+    flujo_thomson_platonicos: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2762,6 +2771,21 @@ class FlujoTipado:
                 "wiener_kirchhoff_platonicos",
                 self.wiener_kirchhoff_platonicos,
                 self.cota_kirchhoff_conectividad,
+            ),
+            (
+                "shapley_resistivo_foster",
+                self.shapley_resistivo_foster,
+                self.wiener_kirchhoff_platonicos,
+            ),
+            (
+                "sandwich_sturm_conectividad",
+                self.sandwich_sturm_conectividad,
+                self.shapley_resistivo_foster,
+            ),
+            (
+                "flujo_thomson_platonicos",
+                self.flujo_thomson_platonicos,
+                self.sandwich_sturm_conectividad,
             ),
         ):
             if not isinstance(valor, bool):
@@ -5459,6 +5483,120 @@ class WienerKirchhoffPlatonicos:
 
 
 @dataclass(frozen=True)
+class ShapleyResistivoFoster:
+    """Valores de Shapley del rango grafico y su contraste con Foster (39a).
+
+    El matroide grafico de una componente conexa `C = (V, E)` define el juego
+    cooperativo `v(S) = r(S) = n - c(S)`, el rango del subgrafo `(V, S)`. El
+    valor de Shapley de la arista `e` es
+
+        phi_e = sum_{S subconjunto de E \\ {e}}
+                (|S|! (m - |S| - 1)! / m!) (r(S + e) - r(S)),
+
+    donde la contribucion marginal `r(S + e) - r(S)` vale `1` exactamente
+    cuando los extremos de `e` estan en componentes distintas de `(V, S)` y
+    `0` en otro caso. La eficiencia del juego da `sum_e phi_e = n - 1`, el
+    mismo total que la identidad de Foster `sum_e R_eff(e) = n - 1`. Sobre las
+    componentes con `m <= 12` —tetraedro, cubo y octaedro— la enumeracion es
+    exacta; en las dos restantes se publica solo el lado de Foster.
+
+    Shapley y resistencia no son la misma magnitud: en el grafo de Wheatstone
+    `W = K_4 \\ e` la arista diagonal tiene `phi = 8/15` pero `R_eff = 1/2`,
+    mientras cada arista periferica tiene `phi = 37/60` y `R_eff = 5/8`. En un
+    grafo transitivo de aristas ambos valores coinciden con `(n-1)/m`:
+    `K_4: 1/2`, `Q_3: 7/12`, `K_{2,2,2}: 5/12`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    enumeradas: Tuple[bool, ...] = ()
+    shapleys: Tuple[Tuple[Fraction, ...], ...] = ()
+    resistencias: Tuple[Tuple[Fraction, ...], ...] = ()
+    eficiencias: Tuple[Fraction, ...] = ()
+    fosters: Tuple[Fraction, ...] = ()
+    separaciones: Tuple[bool, ...] = ()
+    igualdades: Tuple[bool, ...] = ()
+    simetrias: Tuple[bool, ...] = ()
+    eficiencia_cierra: bool = True
+    foster_cierra: bool = True
+    puente_cierra: bool = True
+    simetria_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class SandwichSturmConectividad:
+    """Sandwich racional `n/K_f < lambda_2 <= n(n-1)/K_f` (39b).
+
+    Con `T_1 = sum_i 1/lambda_i` y `K_f = n T_1`, el anillo 38 certifica la
+    cota superior `lambda_2 <= (n-1)/T_1` por la secuencia de Sturm del
+    polinomio reducido. La cota inferior de Kirchhoff-Foster
+
+        n / K_f = 1 / T_1 < lambda_2
+
+    cierra el sandwich racional, sin raices cuadradas ni autovalores
+    flotantes. El certificado cuenta raices distintas en intervalos con
+    extremos `Fraction`: ninguna en `(0, 1/T_1]` y al menos una en
+    `(1/T_1, (n-1)/T_1]`. La igualdad superior caracteriza a los grafos
+    completos (`K_4: 4/3 < 4 <= 4`; `Q_3: 12/29 < 2 <= 84/29`;
+    `K_{2,2,2}: 12/13 < 4 <= 60/13`). El caso `n = 2` es degenerado:
+    `lambda_2 = 2 = 1/T_1 = (n-1)/T_1`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    trazas_inversas: Tuple[Fraction, ...] = ()
+    kfs: Tuple[Fraction, ...] = ()
+    inferiores: Tuple[Fraction, ...] = ()
+    superiores: Tuple[Fraction, ...] = ()
+    raices_inferiores: Tuple[int, ...] = ()
+    raices_entre: Tuple[int, ...] = ()
+    estrictas: Tuple[bool, ...] = ()
+    igualdades: Tuple[bool, ...] = ()
+    completos: Tuple[bool, ...] = ()
+    degenerados: Tuple[bool, ...] = ()
+    sandwich_cierra: bool = True
+    igualdad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class FlujoThomsonPlatonicos:
+    """Flujos de Kirchhoff de minima disipacion y `eta_par` (39c).
+
+    Sobre cada componente se eligen dos pares deterministas: el de la primera
+    arista local (par adyacente) y el vertice mas lejano en distancia de BFS
+    desde el primer vertice, con desempate por la etiqueta menor (par
+    antipodal). Para el par `(u, v)` el flujo de Thomson es
+
+        p = L^+ (e_u - e_v),   i_e = p_b - p_a
+
+    para cada arista `e = (a, b)`. El flujo satisface la ley de corrientes de
+    Kirchhoff `B i = e_u - e_v`, cae en el espacio de corte `P_cyc i = 0` y
+    minimiza la disipacion
+
+        P_Kirch = sum_e i_e^2 = R_eff(u, v) <= d(u, v),
+
+    porque el flujo unitario por un camino minimo es un testigo con energia
+    exactamente `d(u, v)`. La eficiencia paralela `eta_par = R_eff / d` mide
+    la fraccion de esa cota que alcanza el flujo optimo.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    pares: Tuple[Tuple[Tuple[int, int], ...], ...] = ()
+    resistencias: Tuple[Tuple[Fraction, ...], ...] = ()
+    distancias: Tuple[Tuple[int, ...], ...] = ()
+    disipaciones: Tuple[Tuple[Fraction, ...], ...] = ()
+    eficiencias: Tuple[Tuple[Fraction, ...], ...] = ()
+    kcl_cierra: bool = True
+    kvl_cierra: bool = True
+    disipacion_cierra: bool = True
+    cota_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -5666,6 +5804,21 @@ class DescomposicionMobius:
     #: `cota_kirchhoff_conectividad`.
     wiener_kirchhoff_platonicos: Optional[
         WienerKirchhoffPlatonicos
+    ] = None
+    #: Anillo 39a: valores de Shapley del juego de rango del matroide
+    #: grafico y contraste con Foster. Exige `wiener_kirchhoff_platonicos`.
+    shapley_resistivo_foster: Optional[
+        ShapleyResistivoFoster
+    ] = None
+    #: Anillo 39b: sandwich racional `n/K_f < lambda_2 <= n(n-1)/K_f` por
+    #: Sturm. Exige `shapley_resistivo_foster`.
+    sandwich_sturm_conectividad: Optional[
+        SandwichSturmConectividad
+    ] = None
+    #: Anillo 39c: flujos de Kirchhoff de minima disipacion y `eta_par`.
+    #: Exige `sandwich_sturm_conectividad`.
+    flujo_thomson_platonicos: Optional[
+        FlujoThomsonPlatonicos
     ] = None
 
 
@@ -18449,6 +18602,476 @@ def _wiener_kirchhoff_platonicos(
     )
 
 
+def _raices_hasta(
+    coeficientes: Sequence[int], cota: Fraction
+) -> int:
+    """Raices distintas del polinomio reducido en `(0, cota]` (39b)."""
+
+    if cota <= 0:
+        return 0
+    total = _raices_estrictas_antes(coeficientes, cota)
+    if _evaluar_polinomio(
+        [Fraction(valor) for valor in coeficientes], cota
+    ) == 0:
+        total += 1
+    return total
+
+
+def _valores_de_shapley_de_componente(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Tuple[Fraction, ...]:
+    """Shapley exacto del juego de rango `v(S) = r(S)` (39a).
+
+    Enumera los `2^m` subconjuntos de aristas. La contribucion marginal de
+    una arista ausente es `1` si sus extremos siguen en componentes distintas
+    y `0` si ya estan unidos; el peso depende solo de `|S|`.
+    """
+
+    tamano = len(componente)
+    cantidad = len(locales)
+    if cantidad == 0:
+        return tuple()
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    pares = [(posicion[primero], posicion[segundo]) for primero, segundo in locales]
+    valores = [Fraction(0)] * cantidad
+    denominador = factorial(cantidad)
+    padre = list(range(tamano))
+
+    for mascara in range(1 << cantidad):
+        for nodo in range(tamano):
+            padre[nodo] = nodo
+
+        def raiz_de(nodo: int) -> int:
+            while padre[nodo] != nodo:
+                padre[nodo] = padre[padre[nodo]]
+                nodo = padre[nodo]
+            return nodo
+
+        for paso, (primero, segundo) in enumerate(pares):
+            if not (mascara >> paso) & 1:
+                continue
+            izquierda = raiz_de(primero)
+            derecha = raiz_de(segundo)
+            if izquierda != derecha:
+                padre[derecha] = izquierda
+        incluidas = bin(mascara).count("1")
+        if incluidas == cantidad:
+            continue
+        peso = Fraction(
+            factorial(incluidas) * factorial(cantidad - incluidas - 1),
+            denominador,
+        )
+        for paso, (primero, segundo) in enumerate(pares):
+            if (mascara >> paso) & 1:
+                continue
+            if raiz_de(primero) != raiz_de(segundo):
+                valores[paso] += peso
+    return tuple(valores)
+
+
+def _shapley_resistivo_foster(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> ShapleyResistivoFoster:
+    """Valores de Shapley del rango grafico y contraste con Foster (39a)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    enumeradas: List[bool] = []
+    shapleys: List[Tuple[Fraction, ...]] = []
+    resistencias: List[Tuple[Fraction, ...]] = []
+    eficiencias: List[Fraction] = []
+    fosters: List[Fraction] = []
+    separaciones: List[bool] = []
+    igualdades: List[bool] = []
+    simetrias: List[bool] = []
+    eficiencia_cierra = True
+    foster_cierra = True
+    puente_cierra = True
+    simetria_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        cantidad = len(locales)
+        valores_r = tuple(
+            _resistencia_efectiva(pseudo, primero, segundo)
+            for primero, segundo in locales
+        )
+        foster = sum(valores_r, Fraction(0))
+        if foster != tamano - 1:
+            foster_cierra = False
+        enumerada = cantidad <= 12
+        valores = (
+            _valores_de_shapley_de_componente(locales, componente)
+            if enumerada
+            else tuple()
+        )
+        eficiencia = sum(valores, Fraction(0))
+        if enumerada and eficiencia != tamano - 1:
+            eficiencia_cierra = False
+        puentes = _puentes_de_componente(locales, componente)
+        for paso in range(cantidad):
+            if not puentes[paso]:
+                continue
+            if valores_r[paso] != 1:
+                puente_cierra = False
+            if enumerada and valores[paso] != 1:
+                puente_cierra = False
+        if enumerada:
+            igualdad = all(
+                valores[paso] == valores_r[paso] for paso in range(cantidad)
+            )
+            separacion = any(
+                valores[paso] != valores_r[paso] for paso in range(cantidad)
+            )
+            constante = cantidad > 0 and all(
+                valor == valores_r[0] for valor in valores_r
+            )
+            simetria = True
+            if constante:
+                simetria = all(
+                    valor == valores_r[0] for valor in valores
+                )
+                if not simetria:
+                    simetria_cierra = False
+        else:
+            igualdad = False
+            separacion = False
+            simetria = False
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        enumeradas.append(enumerada)
+        shapleys.append(valores)
+        resistencias.append(valores_r)
+        eficiencias.append(eficiencia)
+        fosters.append(foster)
+        separaciones.append(separacion)
+        igualdades.append(igualdad)
+        simetrias.append(simetria)
+    if not (
+        eficiencia_cierra
+        and foster_cierra
+        and puente_cierra
+        and simetria_cierra
+    ):
+        raise ContratoViolado(
+            "los valores de Shapley no cierran",
+            eficiencia=eficiencia_cierra,
+            foster=foster_cierra,
+            puente=puente_cierra,
+            simetria=simetria_cierra,
+        )
+    return ShapleyResistivoFoster(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        enumeradas=tuple(enumeradas),
+        shapleys=tuple(shapleys),
+        resistencias=tuple(resistencias),
+        eficiencias=tuple(eficiencias),
+        fosters=tuple(fosters),
+        separaciones=tuple(separaciones),
+        igualdades=tuple(igualdades),
+        simetrias=tuple(simetrias),
+        eficiencia_cierra=eficiencia_cierra,
+        foster_cierra=foster_cierra,
+        puente_cierra=puente_cierra,
+        simetria_cierra=simetria_cierra,
+    )
+
+
+def _sandwich_sturm_conectividad(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> SandwichSturmConectividad:
+    """Sandwich racional `n/K_f < lambda_2 <= n(n-1)/K_f` (39b)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    trazas_inversas: List[Fraction] = []
+    kfs: List[Fraction] = []
+    inferiores: List[Fraction] = []
+    superiores: List[Fraction] = []
+    raices_inferiores: List[int] = []
+    raices_entre: List[int] = []
+    estrictas: List[bool] = []
+    igualdades: List[bool] = []
+    completos: List[bool] = []
+    degenerados: List[bool] = []
+    sandwich_cierra = True
+    igualdad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        inversa = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        completo = len(locales) == tamano * (tamano - 1) // 2
+        if tamano <= 1:
+            kf = Fraction(0)
+            inferior = Fraction(0)
+            superior = Fraction(0)
+            antes_inferior = 0
+            entre = 0
+            estricta = False
+            igualdad = True
+            degenerado = True
+        else:
+            kf = Fraction(tamano) * inversa
+            inferior = Fraction(tamano) / kf
+            superior = Fraction(tamano * (tamano - 1)) / kf
+            reducido = _reducido_del_laplaciano(laplaciano)
+            antes_inferior = _raices_hasta(reducido, inferior)
+            entre = (
+                _raices_hasta(reducido, superior) - antes_inferior
+            )
+            estricta = antes_inferior == 0
+            igualdad = (
+                _raices_estrictas_antes(reducido, superior) == 0
+                and _evaluar_polinomio(
+                    [Fraction(valor) for valor in reducido], superior
+                )
+                == 0
+            )
+            degenerado = tamano == 2
+        if tamano >= 3:
+            if not (estricta and entre >= 1):
+                sandwich_cierra = False
+        elif tamano == 2:
+            if not (
+                inferior == superior
+                and _evaluar_polinomio(
+                    [
+                        Fraction(valor)
+                        for valor in _reducido_del_laplaciano(laplaciano)
+                    ],
+                    superior,
+                )
+                == 0
+            ):
+                sandwich_cierra = False
+        if igualdad != completo:
+            igualdad_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        trazas_inversas.append(inversa)
+        kfs.append(kf)
+        inferiores.append(inferior)
+        superiores.append(superior)
+        raices_inferiores.append(antes_inferior)
+        raices_entre.append(entre)
+        estrictas.append(estricta)
+        igualdades.append(igualdad)
+        completos.append(completo)
+        degenerados.append(degenerado)
+    if not (sandwich_cierra and igualdad_cierra):
+        raise ContratoViolado(
+            "el sandwich de Sturm no cierra",
+            sandwich=sandwich_cierra,
+            igualdad=igualdad_cierra,
+        )
+    return SandwichSturmConectividad(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        trazas_inversas=tuple(trazas_inversas),
+        kfs=tuple(kfs),
+        inferiores=tuple(inferiores),
+        superiores=tuple(superiores),
+        raices_inferiores=tuple(raices_inferiores),
+        raices_entre=tuple(raices_entre),
+        estrictas=tuple(estrictas),
+        igualdades=tuple(igualdades),
+        completos=tuple(completos),
+        degenerados=tuple(degenerados),
+        sandwich_cierra=sandwich_cierra,
+        igualdad_cierra=igualdad_cierra,
+    )
+
+
+def _flujo_thomson_platonicos(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> FlujoThomsonPlatonicos:
+    """Flujos de Kirchhoff de minima disipacion y `eta_par` (39c)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares: List[Tuple[Tuple[int, int], ...]] = []
+    resistencias: List[Tuple[Fraction, ...]] = []
+    distancias: List[Tuple[int, ...]] = []
+    disipaciones: List[Tuple[Fraction, ...]] = []
+    eficiencias: List[Tuple[Fraction, ...]] = []
+    kcl_cierra = True
+    kvl_cierra = True
+    disipacion_cierra = True
+    cota_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        cardinalidad = len(locales)
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        pares_componente: List[Tuple[int, int]] = []
+        valores_r: List[Fraction] = []
+        valores_d: List[int] = []
+        valores_e: List[Fraction] = []
+        valores_eta: List[Fraction] = []
+        if tamano >= 2 and cardinalidad >= 1:
+            matriz = _distancias_de_componente(locales, componente)
+            fila = matriz[0]
+            mayor = max(fila)
+            candidatos = [
+                orden
+                for orden, valor in enumerate(fila)
+                if valor == mayor
+            ]
+            elegido = min(
+                candidatos, key=lambda orden: componente[orden]
+            )
+            pares_componente.append(locales[0])
+            pares_componente.append(
+                (componente[0], componente[elegido])
+            )
+            incidencia = [[0] * cardinalidad for _ in range(tamano)]
+            for paso, (primero, segundo) in enumerate(locales):
+                incidencia[posicion[primero]][paso] = -1
+                incidencia[posicion[segundo]][paso] = 1
+            pseudo_local = [
+                [
+                    pseudo[componente[i]][componente[j]]
+                    for j in range(tamano)
+                ]
+                for i in range(tamano)
+            ]
+            intermedio = _producto_racional(pseudo_local, incidencia)
+            transpuesta = [
+                [incidencia[i][j] for i in range(tamano)]
+                for j in range(cardinalidad)
+            ]
+            corte = _producto_racional(transpuesta, intermedio)
+            for primero, segundo in pares_componente:
+                potencial = [
+                    pseudo[componente[i]][primero]
+                    - pseudo[componente[i]][segundo]
+                    for i in range(tamano)
+                ]
+                corrientes = [
+                    potencial[posicion[derecha]]
+                    - potencial[posicion[izquierda]]
+                    for izquierda, derecha in locales
+                ]
+                for vertice in range(tamano):
+                    flujo = Fraction(0)
+                    for paso, (izquierda, derecha) in enumerate(locales):
+                        if posicion[izquierda] == vertice:
+                            flujo -= corrientes[paso]
+                        if posicion[derecha] == vertice:
+                            flujo += corrientes[paso]
+                    if componente[vertice] == primero:
+                        esperado = Fraction(1)
+                    elif componente[vertice] == segundo:
+                        esperado = Fraction(-1)
+                    else:
+                        esperado = Fraction(0)
+                    if flujo != esperado:
+                        kcl_cierra = False
+                for fila_corte in range(cardinalidad):
+                    corte_i = sum(
+                        (
+                            corte[fila_corte][columna]
+                            * corrientes[columna]
+                            for columna in range(cardinalidad)
+                        ),
+                        Fraction(0),
+                    )
+                    if corrientes[fila_corte] - corte_i != 0:
+                        kvl_cierra = False
+                energia = sum(
+                    (corriente * corriente for corriente in corrientes),
+                    Fraction(0),
+                )
+                resistencia = _resistencia_efectiva(
+                    pseudo, primero, segundo
+                )
+                distancia = matriz[posicion[primero]][posicion[segundo]]
+                if energia != resistencia:
+                    disipacion_cierra = False
+                if energia > distancia:
+                    cota_cierra = False
+                valores_r.append(resistencia)
+                valores_d.append(distancia)
+                valores_e.append(energia)
+                valores_eta.append(
+                    resistencia / distancia
+                    if distancia
+                    else Fraction(0)
+                )
+        vertices.append(tamano)
+        cardinalidades.append(cardinalidad)
+        pares.append(tuple(pares_componente))
+        resistencias.append(tuple(valores_r))
+        distancias.append(tuple(valores_d))
+        disipaciones.append(tuple(valores_e))
+        eficiencias.append(tuple(valores_eta))
+    if not (kcl_cierra and kvl_cierra and disipacion_cierra and cota_cierra):
+        raise ContratoViolado(
+            "el flujo de Thomson no cierra",
+            kcl=kcl_cierra,
+            kvl=kvl_cierra,
+            disipacion=disipacion_cierra,
+            cota=cota_cierra,
+        )
+    return FlujoThomsonPlatonicos(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        pares=tuple(pares),
+        resistencias=tuple(resistencias),
+        distancias=tuple(distancias),
+        disipaciones=tuple(disipaciones),
+        eficiencias=tuple(eficiencias),
+        kcl_cierra=kcl_cierra,
+        kvl_cierra=kvl_cierra,
+        disipacion_cierra=disipacion_cierra,
+        cota_cierra=cota_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -18513,6 +19136,9 @@ def _descomposicion_mobius_de_corte(
     con_tellegen_ciclo: bool = False,
     con_cota_kirchhoff: bool = False,
     con_wiener_kirchhoff: bool = False,
+    con_shapley_resistivo: bool = False,
+    con_sandwich_sturm: bool = False,
+    con_thomson: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -18656,6 +19282,9 @@ def _descomposicion_mobius_de_corte(
     tellegen_ciclo = None
     cota_kirchhoff = None
     wiener_kirchhoff = None
+    shapley_resistivo = None
+    sandwich_sturm = None
+    flujo_thomson = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -18996,6 +19625,24 @@ def _descomposicion_mobius_de_corte(
                                                                                                             aristas_nervio, k
                                                                                                         )
                                                                                                     )
+                                                                                                    if con_shapley_resistivo:
+                                                                                                        shapley_resistivo = (
+                                                                                                            _shapley_resistivo_foster(
+                                                                                                                aristas_nervio, k
+                                                                                                            )
+                                                                                                        )
+                                                                                                        if con_sandwich_sturm:
+                                                                                                            sandwich_sturm = (
+                                                                                                                _sandwich_sturm_conectividad(
+                                                                                                                    aristas_nervio, k
+                                                                                                                )
+                                                                                                            )
+                                                                                                            if con_thomson:
+                                                                                                                flujo_thomson = (
+                                                                                                                    _flujo_thomson_platonicos(
+                                                                                                                        aristas_nervio, k
+                                                                                                                    )
+                                                                                                                )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -19084,6 +19731,9 @@ def _descomposicion_mobius_de_corte(
         tellegen_ortogonal_ciclo_corte=tellegen_ciclo,
         cota_kirchhoff_conectividad=cota_kirchhoff,
         wiener_kirchhoff_platonicos=wiener_kirchhoff,
+        shapley_resistivo_foster=shapley_resistivo,
+        sandwich_sturm_conectividad=sandwich_sturm,
+        flujo_thomson_platonicos=flujo_thomson,
     )
 
 
@@ -20158,6 +20808,9 @@ def _descomposicion_mobius_dict(
     tellegen_ortogonal_ciclo_corte: bool = False,
     cota_kirchhoff_conectividad: bool = False,
     wiener_kirchhoff_platonicos: bool = False,
+    shapley_resistivo_foster: bool = False,
+    sandwich_sturm_conectividad: bool = False,
+    flujo_thomson_platonicos: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -21796,6 +22449,114 @@ def _descomposicion_mobius_dict(
         cuerpo["wiener_igualdad_pares_cierra"] = wiener.igualdad_pares_cierra
         cuerpo["wiener_cota_wiener_cierra"] = wiener.cota_wiener_cierra
         cuerpo["wiener_holgura_cierra"] = wiener.holgura_cierra
+    shapley = descomposicion.shapley_resistivo_foster
+    if shapley_resistivo_foster and shapley is not None:
+        cuerpo["shapley_componentes"] = [
+            list(componente) for componente in shapley.componentes
+        ]
+        cuerpo["shapley_vertices"] = list(shapley.vertices)
+        cuerpo["shapley_aristas"] = list(shapley.aristas)
+        cuerpo["shapley_enumeradas"] = list(shapley.enumeradas)
+        cuerpo["shapley_valores"] = [
+            [
+                [valor.numerator, valor.denominator]
+                for valor in componente
+            ]
+            for componente in shapley.shapleys
+        ]
+        cuerpo["shapley_resistencias"] = [
+            [
+                [valor.numerator, valor.denominator]
+                for valor in componente
+            ]
+            for componente in shapley.resistencias
+        ]
+        cuerpo["shapley_eficiencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in shapley.eficiencias
+        ]
+        cuerpo["shapley_fosters"] = [
+            [valor.numerator, valor.denominator]
+            for valor in shapley.fosters
+        ]
+        cuerpo["shapley_separaciones"] = list(shapley.separaciones)
+        cuerpo["shapley_igualdades"] = list(shapley.igualdades)
+        cuerpo["shapley_simetrias"] = list(shapley.simetrias)
+        cuerpo["shapley_eficiencia_cierra"] = shapley.eficiencia_cierra
+        cuerpo["shapley_foster_cierra"] = shapley.foster_cierra
+        cuerpo["shapley_puente_cierra"] = shapley.puente_cierra
+        cuerpo["shapley_simetria_cierra"] = shapley.simetria_cierra
+    sandwich = descomposicion.sandwich_sturm_conectividad
+    if sandwich_sturm_conectividad and sandwich is not None:
+        cuerpo["sandwich_componentes"] = [
+            list(componente) for componente in sandwich.componentes
+        ]
+        cuerpo["sandwich_vertices"] = list(sandwich.vertices)
+        cuerpo["sandwich_aristas"] = list(sandwich.aristas)
+        cuerpo["sandwich_trazas_inversas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sandwich.trazas_inversas
+        ]
+        cuerpo["sandwich_kfs"] = [
+            [valor.numerator, valor.denominator] for valor in sandwich.kfs
+        ]
+        cuerpo["sandwich_inferiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sandwich.inferiores
+        ]
+        cuerpo["sandwich_superiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sandwich.superiores
+        ]
+        cuerpo["sandwich_raices_inferiores"] = list(
+            sandwich.raices_inferiores
+        )
+        cuerpo["sandwich_raices_entre"] = list(sandwich.raices_entre)
+        cuerpo["sandwich_estrictas"] = list(sandwich.estrictas)
+        cuerpo["sandwich_igualdades"] = list(sandwich.igualdades)
+        cuerpo["sandwich_completos"] = list(sandwich.completos)
+        cuerpo["sandwich_degenerados"] = list(sandwich.degenerados)
+        cuerpo["sandwich_sandwich_cierra"] = sandwich.sandwich_cierra
+        cuerpo["sandwich_igualdad_cierra"] = sandwich.igualdad_cierra
+    thomson = descomposicion.flujo_thomson_platonicos
+    if flujo_thomson_platonicos and thomson is not None:
+        cuerpo["thomson_componentes"] = [
+            list(componente) for componente in thomson.componentes
+        ]
+        cuerpo["thomson_vertices"] = list(thomson.vertices)
+        cuerpo["thomson_aristas"] = list(thomson.aristas)
+        cuerpo["thomson_pares"] = [
+            [[primero, segundo] for primero, segundo in componente]
+            for componente in thomson.pares
+        ]
+        cuerpo["thomson_resistencias"] = [
+            [
+                [valor.numerator, valor.denominator]
+                for valor in componente
+            ]
+            for componente in thomson.resistencias
+        ]
+        cuerpo["thomson_distancias"] = [
+            list(componente) for componente in thomson.distancias
+        ]
+        cuerpo["thomson_disipaciones"] = [
+            [
+                [valor.numerator, valor.denominator]
+                for valor in componente
+            ]
+            for componente in thomson.disipaciones
+        ]
+        cuerpo["thomson_eficiencias"] = [
+            [
+                [valor.numerator, valor.denominator]
+                for valor in componente
+            ]
+            for componente in thomson.eficiencias
+        ]
+        cuerpo["thomson_kcl_cierra"] = thomson.kcl_cierra
+        cuerpo["thomson_kvl_cierra"] = thomson.kvl_cierra
+        cuerpo["thomson_disipacion_cierra"] = thomson.disipacion_cierra
+        cuerpo["thomson_cota_cierra"] = thomson.cota_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -22846,6 +23607,15 @@ def _analisis_cortes(
                         ),
                         con_wiener_kirchhoff=(
                             flujo_tipado.wiener_kirchhoff_platonicos
+                        ),
+                        con_shapley_resistivo=(
+                            flujo_tipado.shapley_resistivo_foster
+                        ),
+                        con_sandwich_sturm=(
+                            flujo_tipado.sandwich_sturm_conectividad
+                        ),
+                        con_thomson=(
+                            flujo_tipado.flujo_thomson_platonicos
                         ),
                     )
                     if descomposicion is not None:
@@ -24522,6 +25292,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["cota_kirchhoff_conectividad"] = True
             if self.flujo_tipado.wiener_kirchhoff_platonicos:
                 cuerpo["flujo_tipado"]["wiener_kirchhoff_platonicos"] = True
+            if self.flujo_tipado.shapley_resistivo_foster:
+                cuerpo["flujo_tipado"]["shapley_resistivo_foster"] = True
+            if self.flujo_tipado.sandwich_sturm_conectividad:
+                cuerpo["flujo_tipado"]["sandwich_sturm_conectividad"] = True
+            if self.flujo_tipado.flujo_thomson_platonicos:
+                cuerpo["flujo_tipado"]["flujo_thomson_platonicos"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -24870,6 +25646,15 @@ class ReciboRed:
                         ),
                         wiener_kirchhoff_platonicos=(
                             self.flujo_tipado.wiener_kirchhoff_platonicos
+                        ),
+                        shapley_resistivo_foster=(
+                            self.flujo_tipado.shapley_resistivo_foster
+                        ),
+                        sandwich_sturm_conectividad=(
+                            self.flujo_tipado.sandwich_sturm_conectividad
+                        ),
+                        flujo_thomson_platonicos=(
+                            self.flujo_tipado.flujo_thomson_platonicos
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -25662,6 +26447,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "el indice de Wiener del caudal no es un booleano"
             )
+        crudo_shapley_resistivo_foster = crudo_tipado.get(
+            "shapley_resistivo_foster", False
+        )
+        if not isinstance(crudo_shapley_resistivo_foster, bool):
+            raise ContratoViolado(
+                "los valores de Shapley del caudal no son un booleano"
+            )
+        crudo_sandwich_sturm_conectividad = crudo_tipado.get(
+            "sandwich_sturm_conectividad", False
+        )
+        if not isinstance(crudo_sandwich_sturm_conectividad, bool):
+            raise ContratoViolado(
+                "el sandwich de Sturm del caudal no es un booleano"
+            )
+        crudo_flujo_thomson_platonicos = crudo_tipado.get(
+            "flujo_thomson_platonicos", False
+        )
+        if not isinstance(crudo_flujo_thomson_platonicos, bool):
+            raise ContratoViolado(
+                "el flujo de Thomson del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -25790,6 +26596,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_tellegen_ortogonal_ciclo_corte,
             crudo_cota_kirchhoff_conectividad,
             crudo_wiener_kirchhoff_platonicos,
+            crudo_shapley_resistivo_foster,
+            crudo_sandwich_sturm_conectividad,
+            crudo_flujo_thomson_platonicos,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
