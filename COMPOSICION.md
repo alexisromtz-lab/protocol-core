@@ -3100,6 +3100,97 @@ cualquiera de ellos incluso después de rehashear el digest (P-411j). Con las
 tres banderas encendidas la red de cuatro módulos firma `27b7de23…`.
 
 
+### Cofactores de Matrix-Tree, principio de Dirichlet y perfil forestal
+
+El anillo 42 apila tres lecturas nuevas sobre el 41, todas en `int` y
+`Fraction`, sin `float`, sin resolver sistemas lineales y sin red: los
+cofactores de Matrix-Tree con los menores de orden `n−2`, la extensión
+armónica con el principio de Dirichlet y el perfil forestal radial con la
+dualidad planar de las cinco platónicas. La cascada opt-in es
+`distancia_regular_platonicos` → `kirchhoff_menor_forests` (42a) →
+`energia_dirichlet_armonicas` (42b) → `arboles_generadores_platonicos` (42c).
+
+**42a — cofactores y bosques de dos componentes.** En una componente conexa
+`C` de `n` vértices y `m` aristas, el teorema de Matrix-Tree dice que todo
+cofactor principal de `L` vale `τ(C)`, de modo que
+
+    Σ_{v} det L^{(v)} = n · τ(C).
+
+El menor que borra el par `{u, v}` cuenta los bosques de dos componentes que
+separan `u` de `v`, y su suma sobre las `n(n−1)/2` parejas es el coeficiente
+`c_{n−2}` del polinomio característico `det(xI − L)`:
+
+    Σ_{u<v} det L^{(u,v)} = c_{n−2} = n · τ(C) · tr(L⁺).
+
+La segunda igualdad es la identidad de Kirchhoff–Foster ya publicada por el
+41b, de modo que el 42a la vuelve a certificar por una vía determinantal
+independiente. La traza de `L⁺` se calcula además de forma directa como
+`Σ_v L⁺_{vv}` y se exige que coincida con `c_{n−2}/(nτ)`; la suma de las
+resistencias efectivas de todas las parejas se contrasta con `n · tr(L⁺)`.
+
+| sólido | `τ` | `Σ det L^{(v)}` | `c_{n−2}` | `tr L⁺` |
+|---|---|---|---|---|
+| tetraedro | `16` | `64` | `48` | `3/4` |
+| cubo | `384` | `3072` | `7424` | `29/12` |
+| octaedro | `384` | `2304` | `2496` | `13/12` |
+| icosaedro | `5184000` | `62208000` | `145152000` | `7/3` |
+| dodecaedro | `5184000` | `103680000` | `946944000` | `137/15` |
+
+**42b — extensión armónica y principio de Dirichlet.** Para un par `(u, v)`
+con `R = R_eff(u, v)` el potencial unitario es
+
+    g(x) = (L⁺_{xu} − L⁺_{xv}) / R + 1 − (L⁺_{uu} − L⁺_{uv}) / R,
+
+que cumple `g(u) = 1`, `g(v) = 0` y `(L g)(x) = 0` en todo vértice interior;
+la energía de Dirichlet es `E(g) = gᵀ L g = 1/R`. La cara de corriente unidad
+`f(x) = L⁺_{xu} − L⁺_{xv}` satisface `f(u) − f(v) = R` y `E(f) = R`. El
+certificado comprueba además el principio variacional `E(g + h) = E(g) + E(h)`
+al desplazar un vértice interior, con `E(h) = d(x) > 0`. Las parejas se
+agrupan por distancia de BFS y se publican las sumas por capa; la energía total
+de una capa de `c` parejas es `c/R_k` y su resistencia total `c·R_k`.
+
+| sólido | energía por capa | resistencia por capa |
+|---|---|---|
+| tetraedro | `(12)` | `(3)` |
+| cubo | `(144/7, 16, 24/5)` | `(7, 9, 10/3)` |
+| octaedro | `(144/5, 6)` | `(5, 3/2)` |
+| icosaedro | `(900/11, 450/7, 12)` | `(11, 14, 3)` |
+| dodecaedro | `(900/19, 200/3, 225/4, 450/17, 60/7)` | `(19, 54, 64, 34, 35/3)` |
+
+**42c — perfil forestal radial y dualidad planar.** El mismo menor
+`det L^{(u,v)}` se reagrupa por distancia y se contrasta, pareja a pareja, con
+`τ · R_eff(u, v)`, la forma forestal de la identidad de Kirchhoff. En las
+platónicas ambas magnitudes son constantes por capa; en redes arbitrarias la
+uniformidad se publica como observación y solo se refuta una identidad
+estructural. El borde (capa a distancia uno) suma `τ · (n−1)` bosques y `n−1`
+resistencias, la ley de Foster. Para un par de sólidos duales, la planaridad
+empareja cada arista `e` con su arista dual `e*` y exige
+
+    τ = τ*,   Σ_{e ∈ borde} τ_e + Σ_{e* ∈ borde*} τ_{e*} = m · τ,
+    Σ_{e ∈ borde} R_e + Σ_{e* ∈ borde*} R_{e*} = m,
+
+que en el tetraedro, autodual, se reduce a `2·Σ R = m` y `2·Σ τ = m·τ`.
+
+| sólido | `τ` | borde forestal | borde resistivo | pares (nº, diámetro) |
+|---|---|---|---|---|
+| tetraedro | `16` | `48` | `3` | `(6, 1)` |
+| cubo | `384` | `2688` | `7` | `(28, 3)` |
+| octaedro | `384` | `1920` | `5` | `(15, 2)` |
+| icosaedro | `5184000` | `57024000` | `11` | `(66, 3)` |
+| dodecaedro | `5184000` | `98496000` | `19` | `(190, 5)` |
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 42 y los digests de los
+anillos 5 a 41 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38, `59cadba4…` del 39, `c8ec77bf…` del
+40 y `27b7de23…` del 41 intactas (P-421i). La cascada rechaza una bandera sin
+su lectura previa (P-421h) y el verificador autónomo recalcula los cofactores,
+la extensión armónica y el perfil forestal, refutando la mutación de un byte
+en cualquiera de ellos incluso después de rehashear el digest (P-421i). Con
+las tres banderas encendidas la red de cuatro módulos firma `b309f445…`.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada

@@ -3942,6 +3942,9 @@ def _red_de_prueba(
     rayleigh_arboles_generadores: bool = False,
     tetali_biarmonico: bool = False,
     distancia_regular_platonicos: bool = False,
+    kirchhoff_menor_forests: bool = False,
+    energia_dirichlet_armonicas: bool = False,
+    arboles_generadores_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4053,6 +4056,9 @@ def _red_de_prueba(
             rayleigh_arboles_generadores,
             tetali_biarmonico,
             distancia_regular_platonicos,
+            kirchhoff_menor_forests,
+            energia_dirichlet_armonicas,
+            arboles_generadores_platonicos,
         ),
     )
 
@@ -7945,6 +7951,202 @@ def _auto_test_anillo41(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo42(directorio: str) -> int:
+    """Ejercita Kirchhoff, Dirichlet y el perfil forestal (42).
+
+    Sobre el mismo `K4` sintetico el anillo 42a publica `tau = 16`, los
+    cuatro cofactores principales en `16`, los seis menores de orden dos en
+    `48 = c_2`, la traza `3/4` y `sum R_eff = 3 = n tr(L^+)`. El 42b
+    comprueba que la extension armonica existe, que `E(g) R_eff = 1` y que
+    desplazar un vertice interior solo suma energia; la capa radial publica
+    `6` pares con energia total `12` y resistencia total `3`. El 42c
+    clasifica la red como tetraedro y cierra la autodualidad `2 sum R = m`.
+    La cascada rechaza una bandera sin su dependencia.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+        tellegen_ortogonal_ciclo_corte=True,
+        cota_kirchhoff_conectividad=True,
+        wiener_kirchhoff_platonicos=True,
+        shapley_resistivo_foster=True,
+        sandwich_sturm_conectividad=True,
+        flujo_thomson_platonicos=True,
+        kemeny_hitting_commute=True,
+        sturm_normalizado_cheeger=True,
+        kemeny_hitting_platonicos=True,
+        rayleigh_arboles_generadores=True,
+        tetali_biarmonico=True,
+        distancia_regular_platonicos=True,
+        kirchhoff_menor_forests=True,
+        energia_dirichlet_armonicas=True,
+        arboles_generadores_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("menor_vertices") != [4]
+        or datos.get("menor_aristas") != [6]
+        or datos.get("menor_arboles") != [16]
+        or datos.get("menor_cofactores") != [64]
+        or datos.get("menor_dos_forestales") != [48]
+        or datos.get("menor_trazas") != [[3, 4]]
+        or datos.get("menor_resistencias") != [[3, 1]]
+        or datos.get("menor_caracteristicas") != [48]
+        or datos.get("menor_cofactor_cierra") is not True
+        or datos.get("menor_traza_cierra") is not True
+        or datos.get("menor_dos_forestal_cierra") is not True
+        or datos.get("menor_resistencia_cierra") is not True
+        or datos.get("menor_caracteristica_cierra") is not True
+        or datos.get("dirichlet_vertices") != [4]
+        or datos.get("dirichlet_aristas") != [6]
+        or datos.get("dirichlet_diametros") != [1]
+        or datos.get("dirichlet_capas") != [[1, 3]]
+        or datos.get("dirichlet_pares_capa") != [[0, 6]]
+        or datos.get("dirichlet_energias_capa") != [[[0, 1], [12, 1]]]
+        or datos.get("dirichlet_resistencias_capa") != [[[0, 1], [3, 1]]]
+        or datos.get("dirichlet_uniformidades_energia") != [[True, True]]
+        or datos.get("dirichlet_uniformidades_resistencia")
+        != [[True, True]]
+        or datos.get("dirichlet_armonicas") != [True]
+        or datos.get("dirichlet_extensiones") != [True]
+        or datos.get("dirichlet_dirichlet") != [True]
+        or datos.get("dirichlet_conductancias") != [True]
+        or datos.get("dirichlet_variacionales") != [True]
+        or datos.get("dirichlet_armonica_cierra") is not True
+        or datos.get("dirichlet_extension_cierra") is not True
+        or datos.get("dirichlet_dirichlet_cierra") is not True
+        or datos.get("dirichlet_conductancia_cierra") is not True
+        or datos.get("dirichlet_variacional_cierra") is not True
+        or datos.get("forestal_clases") != ["tetraedro"]
+        or datos.get("forestal_vertices") != [4]
+        or datos.get("forestal_aristas") != [6]
+        or datos.get("forestal_arboles") != [16]
+        or datos.get("forestal_diametros") != [1]
+        or datos.get("forestal_capas") != [[1, 3]]
+        or datos.get("forestal_pares_capa") != [[0, 6]]
+        or datos.get("forestal_forestales_capa") != [[0, 48]]
+        or datos.get("forestal_resistencias_capa") != [[[0, 1], [3, 1]]]
+        or datos.get("forestal_borde_forestal") != [48]
+        or datos.get("forestal_borde_resistencia") != [[3, 1]]
+        or datos.get("forestal_dos_forestales") != [48]
+        or datos.get("forestal_uniformidades_forestal") != [[True, True]]
+        or datos.get("forestal_uniformidades_resistencia")
+        != [[True, True]]
+        or datos.get("forestal_pares") != [[6, 1]]
+        or datos.get("forestal_forestal_cierra") is not True
+        or datos.get("forestal_dos_forestal_cierra") is not True
+        or datos.get("forestal_uniformidad_cierra") is not True
+        or datos.get("forestal_tau_dual_cierra") is not True
+        or datos.get("forestal_borde_dual_cierra") is not True
+        or datos.get("forestal_arbol_dual_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 42 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 42 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("kirchhoff_menor_forests", "distancia_regular_platonicos"),
+        ("energia_dirichlet_armonicas", "kirchhoff_menor_forests"),
+        ("arboles_generadores_platonicos", "energia_dirichlet_armonicas"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 42 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -8133,7 +8335,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # distancia regular) pasan por el verificador.
         if _auto_test_anillo41(segundo) != 0:
             return 1
-        print("AUTOTEST | 40 comprobaciones | conforme")
+        # 41 · los casos sinteticos del anillo 42 (Kirchhoff, Dirichlet y
+        # perfil forestal) pasan por el verificador.
+        if _auto_test_anillo42(segundo) != 0:
+            return 1
+        print("AUTOTEST | 41 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

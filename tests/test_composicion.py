@@ -180,6 +180,9 @@ from protocol.composicion import (  # noqa: E402
     _rayleigh_arboles_generadores,
     _tetali_biarmonico,
     _distancia_regular_platonicos,
+    _kirchhoff_menor_forests,
+    _energia_dirichlet_armonicas,
+    _arboles_generadores_platonicos,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14458,6 +14461,9 @@ class TestRedAnillo31(_unittest.TestCase):
         rayleigh_arboles_generadores: bool = False,
         tetali_biarmonico: bool = False,
         distancia_regular_platonicos: bool = False,
+        kirchhoff_menor_forests: bool = False,
+        energia_dirichlet_armonicas: bool = False,
+        arboles_generadores_platonicos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14578,6 +14584,11 @@ class TestRedAnillo31(_unittest.TestCase):
                 rayleigh_arboles_generadores=rayleigh_arboles_generadores,
                 tetali_biarmonico=tetali_biarmonico,
                 distancia_regular_platonicos=distancia_regular_platonicos,
+                kirchhoff_menor_forests=kirchhoff_menor_forests,
+                energia_dirichlet_armonicas=energia_dirichlet_armonicas,
+                arboles_generadores_platonicos=(
+                    arboles_generadores_platonicos
+                ),
             ),
         )
 
@@ -19874,5 +19885,567 @@ class TestRedAnillo41(_unittest.TestCase):
         plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
         _sys.stderr.write(
             "MEDICION | P-411j | mutaciones rehasheadas y anillos 5-40 "
+            "intactos | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo42(_unittest.TestCase):
+    """Falsadores del anillo 42: Kirchhoff, Dirichlet y perfil forestal."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K2 = TestRedAnillo36._K2
+    _K3 = TestRedAnillo36._K3
+    _K4 = TestRedAnillo36._K4
+    _C4 = TestRedAnillo36._C4
+    _P4 = TestRedAnillo36._P4
+    _P3 = TestRedAnillo36._P3
+    _K13 = TestRedAnillo36._K13
+    _PAW = TestRedAnillo36._PAW
+    _TET = TestRedAnillo36._TET
+    _CUBE = TestRedAnillo36._CUBE
+    _OCT = TestRedAnillo36._OCT
+    _ICO = TestRedAnillo36._ICO
+    _DOD = TestRedAnillo36._DOD
+
+    _SOLIDOS = TestRedAnillo41._SOLIDOS
+    _BIARMONICO = TestRedAnillo41._BIARMONICO
+
+    _DOS_FORESTALES = (
+        ("tetraedro", _TET, 4, 16, 48),
+        ("cubo", _CUBE, 8, 384, 7424),
+        ("octaedro", _OCT, 6, 384, 2496),
+        ("icosaedro", _ICO, 12, 5184000, 145152000),
+        ("dodecaedro", _DOD, 20, 5184000, 946944000),
+    )
+
+    _DIRICHLET = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            ((0, 6),),
+            ((_Fraction(0), _Fraction(12)),),
+            ((_Fraction(0), _Fraction(3)),),
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            ((0, 12, 12, 4),),
+            (
+                (
+                    _Fraction(0),
+                    _Fraction(144, 7),
+                    _Fraction(16),
+                    _Fraction(24, 5),
+                ),
+            ),
+            (
+                (
+                    _Fraction(0),
+                    _Fraction(7),
+                    _Fraction(9),
+                    _Fraction(10, 3),
+                ),
+            ),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            ((0, 12, 3),),
+            ((_Fraction(0), _Fraction(144, 5), _Fraction(6)),),
+            ((_Fraction(0), _Fraction(5), _Fraction(3, 2)),),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            ((0, 30, 30, 6),),
+            (
+                (
+                    _Fraction(0),
+                    _Fraction(900, 11),
+                    _Fraction(450, 7),
+                    _Fraction(12),
+                ),
+            ),
+            (
+                (
+                    _Fraction(0),
+                    _Fraction(11),
+                    _Fraction(14),
+                    _Fraction(3),
+                ),
+            ),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            ((0, 30, 60, 60, 30, 10),),
+            (
+                (
+                    _Fraction(0),
+                    _Fraction(900, 19),
+                    _Fraction(200, 3),
+                    _Fraction(225, 4),
+                    _Fraction(450, 17),
+                    _Fraction(60, 7),
+                ),
+            ),
+            (
+                (
+                    _Fraction(0),
+                    _Fraction(19),
+                    _Fraction(54),
+                    _Fraction(64),
+                    _Fraction(34),
+                    _Fraction(35, 3),
+                ),
+            ),
+        ),
+    )
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+            arboles_generadores_kirchhoff=True,
+            invariantes_vieta_espectrales=True,
+            dualidad_resistiva_planar=True,
+            impedancia_transferencia_kirchhoff=True,
+            momentos_newton_girard=True,
+            euler_resistivo_platonicos=True,
+            tellegen_ortogonal_ciclo_corte=True,
+            cota_kirchhoff_conectividad=True,
+            wiener_kirchhoff_platonicos=True,
+            shapley_resistivo_foster=True,
+            sandwich_sturm_conectividad=True,
+            flujo_thomson_platonicos=True,
+            kemeny_hitting_commute=True,
+            sturm_normalizado_cheeger=True,
+            kemeny_hitting_platonicos=True,
+            rayleigh_arboles_generadores=True,
+            tetali_biarmonico=True,
+            distancia_regular_platonicos=True,
+            kirchhoff_menor_forests=True,
+            energia_dirichlet_armonicas=True,
+            arboles_generadores_platonicos=True,
+        )
+
+    def test_p421a_los_cofactores_de_matrix_tree_suman_tau_en_k4_y_c4(
+        self,
+    ) -> None:
+        completo = _kirchhoff_menor_forests(self._K4, 4)
+        self.assertEqual(completo.vertices, (4,))
+        self.assertEqual(completo.aristas, (6,))
+        self.assertEqual(completo.arboles, (16,))
+        self.assertEqual(completo.menores, (64,))
+        self.assertEqual(completo.menores_dos, (48,))
+        self.assertEqual(completo.trazas, (_Fraction(3, 4),))
+        self.assertEqual(completo.resistencias, (_Fraction(3),))
+        self.assertEqual(completo.caracteristicas, (48,))
+        self.assertTrue(completo.menor_cierra)
+        self.assertTrue(completo.traza_cierra)
+        self.assertTrue(completo.dos_forestal_cierra)
+        self.assertTrue(completo.resistencia_cierra)
+        self.assertTrue(completo.caracteristica_cierra)
+        ciclo = _kirchhoff_menor_forests(self._C4, 4)
+        self.assertEqual(ciclo.arboles, (4,))
+        self.assertEqual(ciclo.menores, (16,))
+        self.assertEqual(ciclo.menores_dos, (20,))
+        self.assertEqual(ciclo.trazas, (_Fraction(5, 4),))
+        self.assertEqual(ciclo.resistencias, (_Fraction(5),))
+        self.assertEqual(ciclo.caracteristicas, (20,))
+        self.assertTrue(ciclo.menor_cierra)
+        self.assertTrue(ciclo.dos_forestal_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-421a | suma de cofactores = n tau y c_{n-2} = "
+            "n tau tr(L+) en K4 y C4 | int\n"
+        )
+
+    def test_p421b_las_platonicas_publican_sus_cofactores_y_menores(
+        self,
+    ) -> None:
+        for nombre, aristas, numero, tau, dos in self._DOS_FORESTALES:
+            menor = _kirchhoff_menor_forests(aristas, numero)
+            self.assertEqual(menor.arboles, (tau,), nombre)
+            self.assertEqual(menor.menores, (numero * tau,), nombre)
+            self.assertEqual(menor.menores_dos, (dos,), nombre)
+            self.assertEqual(menor.caracteristicas, (dos,), nombre)
+            self.assertTrue(menor.menor_cierra, nombre)
+            self.assertTrue(menor.dos_forestal_cierra, nombre)
+            self.assertTrue(menor.caracteristica_cierra, nombre)
+        for nombre, aristas, numero, traza, _cuadrado in self._BIARMONICO:
+            menor = _kirchhoff_menor_forests(aristas, numero)
+            self.assertEqual(menor.trazas, (traza,), nombre)
+            self.assertEqual(
+                menor.resistencias, (numero * traza,), nombre
+            )
+            self.assertTrue(menor.traza_cierra, nombre)
+            self.assertTrue(menor.resistencia_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-421b | cofactores, menores de orden n-2 y traza de "
+            "L+ en las cinco platonicas | int\n"
+        )
+
+    def test_p421c_el_bosque_de_dos_componentes_cierra_en_toda_red(
+        self,
+    ) -> None:
+        for aristas, numero in (
+            (self._K2, 2),
+            (self._K3, 3),
+            (self._P3, 3),
+            (self._P4, 4),
+            (self._PAW, 4),
+            (self._K13, 4),
+            (self._C4, 4),
+            (self._K4, 4),
+        ):
+            menor = _kirchhoff_menor_forests(aristas, numero)
+            self.assertTrue(menor.menor_cierra, aristas)
+            self.assertTrue(menor.traza_cierra, aristas)
+            self.assertTrue(menor.dos_forestal_cierra, aristas)
+            self.assertTrue(menor.resistencia_cierra, aristas)
+            self.assertTrue(menor.caracteristica_cierra, aristas)
+            self.assertEqual(
+                menor.menores_dos[0],
+                menor.caracteristicas[0],
+                aristas,
+            )
+        borde = _kirchhoff_menor_forests(self._K2, 2)
+        self.assertEqual(borde.menores, (2,))
+        self.assertEqual(borde.menores_dos, (1,))
+        self.assertEqual(borde.trazas, (_Fraction(1, 2),))
+        self.assertEqual(borde.caracteristicas, (1,))
+        _sys.stderr.write(
+            "MEDICION | P-421c | c_{n-2} = sum_{(u,v)} det L^{(u,v)} y "
+            "traza de L+ en toda red | Fraction\n"
+        )
+
+    def test_p421d_la_extension_armonica_satisface_dirichlet(
+        self,
+    ) -> None:
+        for aristas, numero, energias, resistencias in (
+            (
+                self._K4,
+                4,
+                ((_Fraction(0), _Fraction(12)),),
+                ((_Fraction(0), _Fraction(3)),),
+            ),
+            (
+                self._C4,
+                4,
+                ((_Fraction(0), _Fraction(16, 3), _Fraction(2)),),
+                ((_Fraction(0), _Fraction(3), _Fraction(2)),),
+            ),
+            (
+                self._P4,
+                4,
+                (
+                    (
+                        _Fraction(0),
+                        _Fraction(3),
+                        _Fraction(1),
+                        _Fraction(1, 3),
+                    ),
+                ),
+                (
+                    (
+                        _Fraction(0),
+                        _Fraction(3),
+                        _Fraction(4),
+                        _Fraction(3),
+                    ),
+                ),
+            ),
+        ):
+            dirichlet = _energia_dirichlet_armonicas(aristas, numero)
+            self.assertEqual(dirichlet.armonicas, (True,), aristas)
+            self.assertEqual(dirichlet.extensiones, (True,), aristas)
+            self.assertEqual(dirichlet.dirichlet, (True,), aristas)
+            self.assertEqual(dirichlet.conductancias, (True,), aristas)
+            self.assertEqual(dirichlet.variacionales, (True,), aristas)
+            self.assertEqual(dirichlet.energias_capa, energias, aristas)
+            self.assertEqual(
+                dirichlet.resistencias_capa, resistencias, aristas
+            )
+            self.assertTrue(dirichlet.armonica_cierra, aristas)
+            self.assertTrue(dirichlet.extension_cierra, aristas)
+            self.assertTrue(dirichlet.dirichlet_cierra, aristas)
+            self.assertTrue(dirichlet.conductancia_cierra, aristas)
+            self.assertTrue(dirichlet.variacional_cierra, aristas)
+        _sys.stderr.write(
+            "MEDICION | P-421d | E(g) R_eff = 1 y E(g+h) = E(g) + E(h) en "
+            "K4, C4 y P4 | Fraction\n"
+        )
+
+    def test_p421e_las_capas_radiales_de_las_platonicas_suman_energia(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            pares,
+            energias,
+            resistencias,
+        ) in self._DIRICHLET:
+            dirichlet = _energia_dirichlet_armonicas(aristas, numero)
+            self.assertEqual(dirichlet.pares_capa, pares, nombre)
+            self.assertEqual(dirichlet.energias_capa, energias, nombre)
+            self.assertEqual(
+                dirichlet.resistencias_capa, resistencias, nombre
+            )
+            self.assertEqual(
+                dirichlet.uniformidades_energia,
+                ((True,) * len(pares[0]),),
+                nombre,
+            )
+            self.assertEqual(
+                dirichlet.uniformidades_resistencia,
+                ((True,) * len(pares[0]),),
+                nombre,
+            )
+            for nivel, cantidad in enumerate(pares[0]):
+                if cantidad:
+                    self.assertEqual(
+                        energias[0][nivel]
+                        * (resistencias[0][nivel] / cantidad),
+                        _Fraction(cantidad),
+                        nombre,
+                    )
+            self.assertTrue(dirichlet.armonica_cierra, nombre)
+            self.assertTrue(dirichlet.dirichlet_cierra, nombre)
+            self.assertTrue(dirichlet.conductancia_cierra, nombre)
+            self.assertTrue(dirichlet.variacional_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-421e | energia y resistencia por capa radial en las "
+            "cinco platonicas | Fraction\n"
+        )
+
+    def test_p421f_el_perfil_forestal_reproduce_tau_por_capa(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            cantidad,
+            tau,
+            probabilidad,
+        ) in self._SOLIDOS:
+            forestal = _arboles_generadores_platonicos(aristas, numero)
+            self.assertEqual(forestal.clases, (nombre,), nombre)
+            self.assertEqual(forestal.arboles, (tau,), nombre)
+            self.assertEqual(
+                forestal.borde_forestal,
+                (tau * (numero - 1),),
+                nombre,
+            )
+            self.assertEqual(
+                forestal.borde_resistencia,
+                (_Fraction(numero - 1),),
+                nombre,
+            )
+            self.assertEqual(forestal.dos_forestales[0] >
+                             0, True, nombre)
+            self.assertEqual(
+                forestal.pares,
+                ((numero * (numero - 1) // 2, forestal.diametros[0]),),
+                nombre,
+            )
+            self.assertEqual(
+                forestal.uniformidades_forestal,
+                ((True,) * (forestal.diametros[0] + 1),),
+                nombre,
+            )
+            self.assertEqual(
+                forestal.uniformidades_resistencia,
+                ((True,) * (forestal.diametros[0] + 1),),
+                nombre,
+            )
+            self.assertEqual(
+                forestal.borde_resistencia[0],
+                _Fraction(cantidad) * probabilidad,
+                nombre,
+            )
+            self.assertTrue(forestal.forestal_cierra, nombre)
+            self.assertTrue(forestal.dos_forestal_cierra, nombre)
+            self.assertTrue(forestal.uniformidad_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-421f | tau_{u,v} = tau R_eff por capa y borde "
+            "forestal en las cinco platonicas | int\n"
+        )
+
+    def test_p421g_la_dualidad_planar_cierra_entre_las_platonicas(
+        self,
+    ) -> None:
+        aristas = []
+        desplazamiento = 0
+        for _nombre, grafo, numero in (
+            ("tetraedro", self._TET, 4),
+            ("cubo", self._CUBE, 8),
+            ("octaedro", self._OCT, 6),
+            ("icosaedro", self._ICO, 12),
+            ("dodecaedro", self._DOD, 20),
+        ):
+            aristas.extend(
+                (primero + desplazamiento, segundo + desplazamiento)
+                for primero, segundo in grafo
+            )
+            desplazamiento += numero
+        forestal = _arboles_generadores_platonicos(
+            tuple(aristas), desplazamiento
+        )
+        self.assertEqual(
+            forestal.clases,
+            ("tetraedro", "cubo", "octaedro", "icosaedro", "dodecaedro"),
+        )
+        self.assertTrue(forestal.forestal_cierra)
+        self.assertTrue(forestal.dos_forestal_cierra)
+        self.assertTrue(forestal.uniformidad_cierra)
+        self.assertTrue(forestal.tau_dual_cierra)
+        self.assertTrue(forestal.borde_dual_cierra)
+        self.assertTrue(forestal.arbol_dual_cierra)
+        self.assertEqual(forestal.arboles[1], forestal.arboles[2])
+        self.assertEqual(forestal.arboles[3], forestal.arboles[4])
+        self.assertEqual(
+            forestal.borde_forestal[1] + forestal.borde_forestal[2],
+            12 * forestal.arboles[1],
+        )
+        self.assertEqual(
+            forestal.borde_forestal[3] + forestal.borde_forestal[4],
+            30 * forestal.arboles[3],
+        )
+        self.assertEqual(
+            forestal.borde_resistencia[1]
+            + forestal.borde_resistencia[2],
+            _Fraction(12),
+        )
+        self.assertEqual(
+            forestal.borde_resistencia[3]
+            + forestal.borde_resistencia[4],
+            _Fraction(30),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-421g | tau y borde forestal se emparejan por "
+            "dualidad planar | Fraction\n"
+        )
+
+    def test_p421h_la_cascada_y_los_prefijos_del_anillo_son_estrictos(
+        self,
+    ) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, kirchhoff_menor_forests=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                distancia_regular_platonicos=True,
+                kirchhoff_menor_forests=True,
+                energia_dirichlet_armonicas=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                distancia_regular_platonicos=True,
+                kirchhoff_menor_forests=True,
+                energia_dirichlet_armonicas=True,
+                arboles_generadores_platonicos=True,
+            )
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "kirchhoff_menor_forests",
+            "energia_dirichlet_armonicas",
+            "arboles_generadores_platonicos",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for prefijo in ("menor_", "dirichlet_", "forestal_"):
+            self.assertTrue(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-421h | cascada 42a -> 42b -> 42c estricta | "
+            "ContratoViolado\n"
+        )
+
+    def test_p421i_el_verificador_refuta_mutaciones_y_no_regresan_los_anillos(
+        self,
+    ) -> None:
+        red = self._completa()
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        objetivos = (
+            ("menor_cofactores", 0),
+            ("dirichlet_energias_capa", 0),
+            ("forestal_borde_resistencia", 0),
+        )
+        for clave, indice in objetivos:
+            alterado = _json.loads(_json.dumps(datos))
+            descomposicion = alterado["descomposiciones_mobius"][0]
+            if isinstance(descomposicion[clave][indice], int):
+                descomposicion[clave][indice] += 1
+            elif isinstance(descomposicion[clave][indice][0], list):
+                descomposicion[clave][indice][0][0] += 1
+            else:
+                descomposicion[clave][indice][0] += 1
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        self.assertEqual(
+            TestRedAnillo41._completa(self).digest(),
+            "27b7de23d30ab925097925db124d0894fc070004a208446183b54a7515c74810",
+        )
+        self.assertEqual(
+            red.digest(),
+            "b309f445cebdf0750cab77498222a956cf350cb251fa40409c2902629191a74c",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(),
+            red.digest(),
+        )
+        plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-421i | mutaciones rehasheadas y anillos 5-41 "
             "intactos | ContratoViolado\n"
         )

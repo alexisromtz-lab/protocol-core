@@ -14713,6 +14713,586 @@ def _distancia_regular_dict(
     }
 
 
+def _kirchhoff_menor_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    arboles: List[int] = []
+    cofactores: List[int] = []
+    dos_forestales: List[int] = []
+    trazas: List[Fraction] = []
+    resistencias: List[Fraction] = []
+    caracteristicas: List[int] = []
+    menor_cierra = True
+    traza_cierra = True
+    dos_forestal_cierra = True
+    resistencia_cierra = True
+    caracteristica_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        if tamano <= 1:
+            arboles.append(1)
+            cofactores.append(1)
+            dos_forestales.append(0)
+            trazas.append(Fraction(0))
+            resistencias.append(Fraction(0))
+            caracteristicas.append(0)
+            continue
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        arbol = _arboles_de_componente_dict(locales, componente)
+        suma_cofactores = 0
+        for borrado in range(tamano):
+            filas = [fila for fila in range(tamano) if fila != borrado]
+            cofactor = _determinante_entero(
+                [
+                    [laplaciano[fila][columna] for columna in filas]
+                    for fila in filas
+                ]
+            )
+            if cofactor != arbol:
+                menor_cierra = False
+            suma_cofactores += cofactor
+        pares = [
+            (primero, segundo)
+            for primero in range(tamano)
+            for segundo in range(primero + 1, tamano)
+        ]
+        dos = 0
+        for primero, segundo in pares:
+            filas = [
+                fila
+                for fila in range(tamano)
+                if fila not in (primero, segundo)
+            ]
+            dos += _determinante_entero(
+                [
+                    [laplaciano[fila][columna] for columna in filas]
+                    for fila in filas
+                ]
+            )
+        traza = Fraction(dos, suma_cofactores)
+        resistencia = sum(
+            (
+                _resistencia_efectiva(
+                    pseudo, componente[primero], componente[segundo]
+                )
+                for primero, segundo in pares
+            ),
+            Fraction(0),
+        )
+        traza_directa = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        matriz_poli: List[List[Tuple[int, ...]]] = []
+        for fila in range(tamano):
+            renglon: List[Tuple[int, ...]] = []
+            for columna in range(tamano):
+                if fila == columna:
+                    renglon.append((-laplaciano[fila][columna], 1))
+                else:
+                    renglon.append((-laplaciano[fila][columna],))
+            matriz_poli.append(renglon)
+        polinomio = _determinante_polinomio(matriz_poli)
+        caracteristica = (
+            polinomio[2] * (-1 if (tamano - 2) % 2 else 1)
+            if len(polinomio) > 2
+            else 0
+        )
+        if suma_cofactores != tamano * arbol:
+            menor_cierra = False
+        if traza != traza_directa:
+            traza_cierra = False
+        if dos != arbol * resistencia:
+            dos_forestal_cierra = False
+        if resistencia != tamano * traza_directa:
+            resistencia_cierra = False
+        if caracteristica != dos:
+            caracteristica_cierra = False
+        arboles.append(arbol)
+        cofactores.append(suma_cofactores)
+        dos_forestales.append(dos)
+        trazas.append(traza)
+        resistencias.append(resistencia)
+        caracteristicas.append(caracteristica)
+    if not (
+        menor_cierra
+        and traza_cierra
+        and dos_forestal_cierra
+        and resistencia_cierra
+        and caracteristica_cierra
+    ):
+        raise ValueError("los cofactores de Kirchhoff no cierran")
+    return {
+        "menor_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "menor_vertices": vertices,
+        "menor_aristas": cardinalidades,
+        "menor_arboles": arboles,
+        "menor_cofactores": cofactores,
+        "menor_dos_forestales": dos_forestales,
+        "menor_trazas": [
+            [valor.numerator, valor.denominator] for valor in trazas
+        ],
+        "menor_resistencias": [
+            [valor.numerator, valor.denominator] for valor in resistencias
+        ],
+        "menor_caracteristicas": caracteristicas,
+        "menor_cofactor_cierra": menor_cierra,
+        "menor_traza_cierra": traza_cierra,
+        "menor_dos_forestal_cierra": dos_forestal_cierra,
+        "menor_resistencia_cierra": resistencia_cierra,
+        "menor_caracteristica_cierra": caracteristica_cierra,
+    }
+
+
+def _energia_dirichlet_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    diametros: List[int] = []
+    capas_publicadas: List[List[int]] = []
+    pares_capa: List[List[int]] = []
+    energias_capa: List[List[Fraction]] = []
+    resistencias_capa: List[List[Fraction]] = []
+    uniformidades_energia: List[List[bool]] = []
+    uniformidades_resistencia: List[List[bool]] = []
+    armonicas: List[bool] = []
+    extensiones: List[bool] = []
+    dirichlet: List[bool] = []
+    conductancias: List[bool] = []
+    variacionales: List[bool] = []
+    armonica_cierra = True
+    extension_cierra = True
+    dirichlet_cierra = True
+    conductancia_cierra = True
+    variacional_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        if tamano <= 1:
+            diametros.append(0)
+            capas_publicadas.append([tamano])
+            pares_capa.append([0])
+            energias_capa.append([Fraction(0)])
+            resistencias_capa.append([Fraction(0)])
+            uniformidades_energia.append([True])
+            uniformidades_resistencia.append([True])
+            armonicas.append(True)
+            extensiones.append(True)
+            dirichlet.append(True)
+            conductancias.append(True)
+            variacionales.append(True)
+            continue
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        matriz = _distancias_de_componente_dict(locales, componente)
+        diametro = max(max(fila) for fila in matriz)
+        capas = [0] * (diametro + 1)
+        for vertice in componente:
+            capas[matriz[0][posicion[vertice]]] += 1
+        vecinos: Dict[int, List[int]] = {vertice: [] for vertice in componente}
+        for izquierda, derecha in locales:
+            vecinos[izquierda].append(derecha)
+            vecinos[derecha].append(izquierda)
+        armonica = True
+        extension = True
+        dirichlet_local = True
+        conductancia = True
+        variacional = True
+        energias: List[List[Fraction]] = [[] for _ in range(diametro + 1)]
+        resistencias: List[List[Fraction]] = [
+            [] for _ in range(diametro + 1)
+        ]
+        for primero in range(tamano):
+            for segundo in range(primero + 1, tamano):
+                origen = componente[primero]
+                destino = componente[segundo]
+                resistencia = _resistencia_efectiva(pseudo, origen, destino)
+                nivel = matriz[primero][segundo]
+                corrimiento = (
+                    pseudo[origen][origen] - pseudo[origen][destino]
+                ) / resistencia
+                valores: Dict[int, Fraction] = {}
+                for vertice in componente:
+                    valores[vertice] = (
+                        pseudo[vertice][origen] - pseudo[vertice][destino]
+                    ) / resistencia + 1 - corrimiento
+                if valores[origen] != 1 or valores[destino] != 0:
+                    extension = False
+                for vertice in componente:
+                    if vertice in (origen, destino):
+                        continue
+                    residual = Fraction(len(vecinos[vertice])) * valores[vertice]
+                    for vecino in vecinos[vertice]:
+                        residual -= valores[vecino]
+                    if residual != 0:
+                        armonica = False
+                energia = sum(
+                    (
+                        (valores[izquierda] - valores[derecha]) ** 2
+                        for izquierda, derecha in locales
+                    ),
+                    Fraction(0),
+                )
+                if energia * resistencia != 1:
+                    dirichlet_local = False
+                corrientes: Dict[int, Fraction] = {}
+                for vertice in componente:
+                    corrientes[vertice] = (
+                        pseudo[vertice][origen] - pseudo[vertice][destino]
+                    )
+                energia_corriente = sum(
+                    (
+                        (corrientes[izquierda] - corrientes[derecha]) ** 2
+                        for izquierda, derecha in locales
+                    ),
+                    Fraction(0),
+                )
+                if (
+                    corrientes[origen] - corrientes[destino] != resistencia
+                    or energia_corriente != resistencia
+                ):
+                    conductancia = False
+                if tamano > 2:
+                    interior = next(
+                        vertice
+                        for vertice in componente
+                        if vertice not in (origen, destino)
+                    )
+                    desplazada = sum(
+                        (
+                            (
+                                valores[izquierda]
+                                + (1 if izquierda == interior else 0)
+                                - valores[derecha]
+                                - (1 if derecha == interior else 0)
+                            )
+                            ** 2
+                            for izquierda, derecha in locales
+                        ),
+                        Fraction(0),
+                    )
+                    if (
+                        desplazada
+                        != energia + len(vecinos[interior])
+                        or len(vecinos[interior]) <= 0
+                    ):
+                        variacional = False
+                energias[nivel].append(energia)
+                resistencias[nivel].append(resistencia)
+        sumas_energia = [
+            sum(valores_nivel, Fraction(0)) for valores_nivel in energias
+        ]
+        sumas_resistencia = [
+            sum(valores_nivel, Fraction(0)) for valores_nivel in resistencias
+        ]
+        conteos = [len(valores_nivel) for valores_nivel in resistencias]
+        uniforme_energia = [
+            len(set(valores_nivel)) <= 1 for valores_nivel in energias
+        ]
+        uniforme_resistencia = [
+            len(set(valores_nivel)) <= 1 for valores_nivel in resistencias
+        ]
+        if not armonica:
+            armonica_cierra = False
+        if not extension:
+            extension_cierra = False
+        if not dirichlet_local:
+            dirichlet_cierra = False
+        if not conductancia:
+            conductancia_cierra = False
+        if not variacional:
+            variacional_cierra = False
+        diametros.append(diametro)
+        capas_publicadas.append(capas)
+        pares_capa.append(conteos)
+        energias_capa.append(sumas_energia)
+        resistencias_capa.append(sumas_resistencia)
+        uniformidades_energia.append(uniforme_energia)
+        uniformidades_resistencia.append(uniforme_resistencia)
+        armonicas.append(armonica)
+        extensiones.append(extension)
+        dirichlet.append(dirichlet_local)
+        conductancias.append(conductancia)
+        variacionales.append(variacional)
+    if not (
+        armonica_cierra
+        and extension_cierra
+        and dirichlet_cierra
+        and conductancia_cierra
+        and variacional_cierra
+    ):
+        raise ValueError("el principio de Dirichlet no cierra")
+    return {
+        "dirichlet_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "dirichlet_vertices": vertices,
+        "dirichlet_aristas": cardinalidades,
+        "dirichlet_diametros": diametros,
+        "dirichlet_capas": capas_publicadas,
+        "dirichlet_pares_capa": pares_capa,
+        "dirichlet_energias_capa": [
+            [[valor.numerator, valor.denominator] for valor in componente]
+            for componente in energias_capa
+        ],
+        "dirichlet_resistencias_capa": [
+            [[valor.numerator, valor.denominator] for valor in componente]
+            for componente in resistencias_capa
+        ],
+        "dirichlet_uniformidades_energia": uniformidades_energia,
+        "dirichlet_uniformidades_resistencia": uniformidades_resistencia,
+        "dirichlet_armonicas": armonicas,
+        "dirichlet_extensiones": extensiones,
+        "dirichlet_dirichlet": dirichlet,
+        "dirichlet_conductancias": conductancias,
+        "dirichlet_variacionales": variacionales,
+        "dirichlet_armonica_cierra": armonica_cierra,
+        "dirichlet_extension_cierra": extension_cierra,
+        "dirichlet_dirichlet_cierra": dirichlet_cierra,
+        "dirichlet_conductancia_cierra": conductancia_cierra,
+        "dirichlet_variacional_cierra": variacional_cierra,
+    }
+
+
+def _arboles_platonicos_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    clases: List[str] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    arboles: List[int] = []
+    diametros: List[int] = []
+    capas_publicadas: List[List[int]] = []
+    pares_capa: List[List[int]] = []
+    forestales_capa: List[List[int]] = []
+    resistencias_capa: List[List[Fraction]] = []
+    borde_forestal: List[int] = []
+    borde_resistencia: List[Fraction] = []
+    dos_forestales: List[int] = []
+    uniformidades_forestal: List[List[bool]] = []
+    uniformidades_resistencia: List[List[bool]] = []
+    pares_publicados: List[List[int]] = []
+    forestal_cierra = True
+    dos_forestal_cierra = True
+    uniformidad_cierra = True
+    tau_dual_cierra = True
+    borde_dual_cierra = True
+    arbol_dual_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        if tamano <= 1:
+            clases.append("otro")
+            arboles.append(1)
+            diametros.append(0)
+            capas_publicadas.append([tamano])
+            pares_capa.append([0])
+            forestales_capa.append([0])
+            resistencias_capa.append([Fraction(0)])
+            borde_forestal.append(0)
+            borde_resistencia.append(Fraction(0))
+            dos_forestales.append(0)
+            uniformidades_forestal.append([True])
+            uniformidades_resistencia.append([True])
+            pares_publicados.append([0, 0])
+            continue
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        arbol = _arboles_de_componente_dict(locales, componente)
+        clases.append(
+            _CLASES_PLATONICAS_DICT.get((tamano, len(locales), arbol), "otro")
+        )
+        matriz = _distancias_de_componente_dict(locales, componente)
+        diametro = max(max(fila) for fila in matriz)
+        capas = [0] * (diametro + 1)
+        for vertice in componente:
+            capas[matriz[0][posicion[vertice]]] += 1
+        forestal_nivel = [0] * (diametro + 1)
+        resistencia_nivel = [Fraction(0)] * (diametro + 1)
+        conteo_nivel = [0] * (diametro + 1)
+        valores_forestal: List[List[int]] = [
+            [] for _ in range(diametro + 1)
+        ]
+        valores_resistencia: List[List[Fraction]] = [
+            [] for _ in range(diametro + 1)
+        ]
+        pares = [
+            (primero, segundo)
+            for primero in range(tamano)
+            for segundo in range(primero + 1, tamano)
+        ]
+        for primero, segundo in pares:
+            filas = [
+                fila
+                for fila in range(tamano)
+                if fila not in (primero, segundo)
+            ]
+            menor = _determinante_entero(
+                [
+                    [laplaciano[fila][columna] for columna in filas]
+                    for fila in filas
+                ]
+            )
+            resistencia = _resistencia_efectiva(
+                pseudo, componente[primero], componente[segundo]
+            )
+            nivel = matriz[primero][segundo]
+            forestal_nivel[nivel] += menor
+            resistencia_nivel[nivel] += resistencia
+            conteo_nivel[nivel] += 1
+            valores_forestal[nivel].append(menor)
+            valores_resistencia[nivel].append(resistencia)
+            if menor != arbol * resistencia:
+                forestal_cierra = False
+        dos = sum(forestal_nivel)
+        traza_directa = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        if dos != tamano * arbol * traza_directa:
+            dos_forestal_cierra = False
+        uniforme_forestal = [
+            len(set(valores_nivel)) <= 1
+            for valores_nivel in valores_forestal
+        ]
+        uniforme_resistencia = [
+            len(set(valores_nivel)) <= 1
+            for valores_nivel in valores_resistencia
+        ]
+        if not all(uniforme_forestal) or not all(uniforme_resistencia):
+            uniformidad_cierra = False
+        arboles.append(arbol)
+        diametros.append(diametro)
+        capas_publicadas.append(capas)
+        pares_capa.append(conteo_nivel)
+        forestales_capa.append(forestal_nivel)
+        resistencias_capa.append(resistencia_nivel)
+        borde_forestal.append(forestal_nivel[1] if diametro >= 1 else 0)
+        borde_resistencia.append(
+            resistencia_nivel[1] if diametro >= 1 else Fraction(0)
+        )
+        dos_forestales.append(dos)
+        uniformidades_forestal.append(uniforme_forestal)
+        uniformidades_resistencia.append(uniforme_resistencia)
+        pares_publicados.append([len(pares), diametro])
+    ubicacion: Dict[str, int] = {}
+    for indice, clase in enumerate(clases):
+        if clase in _DUAL_PLATONICO_DICT and clase not in ubicacion:
+            ubicacion[clase] = indice
+    for clase, indice in ubicacion.items():
+        dual = _DUAL_PLATONICO_DICT[clase]
+        if dual not in ubicacion:
+            continue
+        companero = ubicacion[dual]
+        if clase == dual:
+            if 2 * borde_forestal[indice] != (
+                cardinalidades[indice] * arboles[indice]
+            ):
+                arbol_dual_cierra = False
+            if 2 * borde_resistencia[indice] != cardinalidades[indice]:
+                borde_dual_cierra = False
+            continue
+        if clase > dual:
+            continue
+        if arboles[indice] != arboles[companero]:
+            tau_dual_cierra = False
+        if borde_forestal[indice] + borde_forestal[companero] != (
+            cardinalidades[indice] * arboles[indice]
+        ):
+            arbol_dual_cierra = False
+        if borde_resistencia[indice] + borde_resistencia[companero] != (
+            cardinalidades[indice]
+        ):
+            borde_dual_cierra = False
+    if not (
+        forestal_cierra
+        and dos_forestal_cierra
+        and tau_dual_cierra
+        and borde_dual_cierra
+        and arbol_dual_cierra
+    ):
+        raise ValueError("el perfil forestal no cierra")
+    return {
+        "forestal_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "forestal_clases": clases,
+        "forestal_vertices": vertices,
+        "forestal_aristas": cardinalidades,
+        "forestal_arboles": arboles,
+        "forestal_diametros": diametros,
+        "forestal_capas": capas_publicadas,
+        "forestal_pares_capa": pares_capa,
+        "forestal_forestales_capa": forestales_capa,
+        "forestal_resistencias_capa": [
+            [[valor.numerator, valor.denominator] for valor in componente]
+            for componente in resistencias_capa
+        ],
+        "forestal_borde_forestal": borde_forestal,
+        "forestal_borde_resistencia": [
+            [valor.numerator, valor.denominator]
+            for valor in borde_resistencia
+        ],
+        "forestal_dos_forestales": dos_forestales,
+        "forestal_uniformidades_forestal": uniformidades_forestal,
+        "forestal_uniformidades_resistencia": uniformidades_resistencia,
+        "forestal_pares": pares_publicados,
+        "forestal_forestal_cierra": forestal_cierra,
+        "forestal_dos_forestal_cierra": dos_forestal_cierra,
+        "forestal_uniformidad_cierra": uniformidad_cierra,
+        "forestal_tau_dual_cierra": tau_dual_cierra,
+        "forestal_borde_dual_cierra": borde_dual_cierra,
+        "forestal_arbol_dual_cierra": arbol_dual_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -14821,6 +15401,9 @@ def _descomposicion_mobius_de_corte(
     con_rayleigh: bool = False,
     con_tetali: bool = False,
     con_distancia: bool = False,
+    con_kirchhoff_menor: bool = False,
+    con_dirichlet_armonicas: bool = False,
+    con_arboles_platonicos: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -14960,6 +15543,9 @@ def _descomposicion_mobius_de_corte(
     rayleigh = None
     tetali = None
     distancia_regular = None
+    kirchhoff_menor = None
+    dirichlet_armonicas = None
+    arboles_platonicos = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -15355,6 +15941,24 @@ def _descomposicion_mobius_de_corte(
                                                                                                                                     if con_distancia:
                                                                                                                                         distancia_regular = (
                                                                                                                                             _distancia_regular_dict(
+                                                                                                                                                aristas_nervio, k
+                                                                                                                                            )
+                                                                                                                                        )
+                                                                                                                                    if con_kirchhoff_menor:
+                                                                                                                                        kirchhoff_menor = (
+                                                                                                                                            _kirchhoff_menor_dict(
+                                                                                                                                                aristas_nervio, k
+                                                                                                                                            )
+                                                                                                                                        )
+                                                                                                                                    if con_dirichlet_armonicas:
+                                                                                                                                        dirichlet_armonicas = (
+                                                                                                                                            _energia_dirichlet_dict(
+                                                                                                                                                aristas_nervio, k
+                                                                                                                                            )
+                                                                                                                                        )
+                                                                                                                                    if con_arboles_platonicos:
+                                                                                                                                        arboles_platonicos = (
+                                                                                                                                            _arboles_platonicos_dict(
                                                                                                                                                 aristas_nervio, k
                                                                                                                                             )
                                                                                                                                         )
@@ -16059,6 +16663,15 @@ def _descomposicion_mobius_de_corte(
     if distancia_regular is not None:
         for clave, valor in distancia_regular.items():
             cuerpo[clave] = valor
+    if kirchhoff_menor is not None:
+        for clave, valor in kirchhoff_menor.items():
+            cuerpo[clave] = valor
+    if dirichlet_armonicas is not None:
+        for clave, valor in dirichlet_armonicas.items():
+            cuerpo[clave] = valor
+    if arboles_platonicos is not None:
+        for clave, valor in arboles_platonicos.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -16170,6 +16783,9 @@ def _analisis_cortes_red(
     rayleigh_arboles_generadores: bool = False,
     tetali_biarmonico: bool = False,
     distancia_regular_platonicos: bool = False,
+    kirchhoff_menor_forests: bool = False,
+    energia_dirichlet_armonicas: bool = False,
+    arboles_generadores_platonicos: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -17036,6 +17652,13 @@ def _analisis_cortes_red(
                         con_rayleigh=rayleigh_arboles_generadores,
                         con_tetali=tetali_biarmonico,
                         con_distancia=distancia_regular_platonicos,
+                        con_kirchhoff_menor=kirchhoff_menor_forests,
+                        con_dirichlet_armonicas=(
+                            energia_dirichlet_armonicas
+                        ),
+                        con_arboles_platonicos=(
+                            arboles_generadores_platonicos
+                        ),
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -17919,6 +18542,9 @@ def verificar_red(
             "rayleigh_arboles_generadores",
             "tetali_biarmonico",
             "distancia_regular_platonicos",
+            "kirchhoff_menor_forests",
+            "energia_dirichlet_armonicas",
+            "arboles_generadores_platonicos",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -19168,6 +19794,48 @@ def verificar_red(
             raise ValueError(
                 "la distancia regular exige la asimetria de Tetali"
             )
+        kirchhoff_menor_forests_red = flujo_tipado.get(
+            "kirchhoff_menor_forests", False
+        )
+        if not isinstance(kirchhoff_menor_forests_red, bool):
+            raise ValueError(
+                "los cofactores de Kirchhoff no son un booleano"
+            )
+        if (
+            kirchhoff_menor_forests_red
+            and not distancia_regular_platonicos_red
+        ):
+            raise ValueError(
+                "los cofactores de Kirchhoff exigen la distancia regular"
+            )
+        energia_dirichlet_armonicas_red = flujo_tipado.get(
+            "energia_dirichlet_armonicas", False
+        )
+        if not isinstance(energia_dirichlet_armonicas_red, bool):
+            raise ValueError(
+                "la energia de Dirichlet no es un booleano"
+            )
+        if (
+            energia_dirichlet_armonicas_red
+            and not kirchhoff_menor_forests_red
+        ):
+            raise ValueError(
+                "la energia de Dirichlet exige los cofactores de Kirchhoff"
+            )
+        arboles_generadores_platonicos_red = flujo_tipado.get(
+            "arboles_generadores_platonicos", False
+        )
+        if not isinstance(arboles_generadores_platonicos_red, bool):
+            raise ValueError(
+                "los arboles generadores no son un booleano"
+            )
+        if (
+            arboles_generadores_platonicos_red
+            and not energia_dirichlet_armonicas_red
+        ):
+            raise ValueError(
+                "los arboles generadores exigen la energia de Dirichlet"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -19437,6 +20105,9 @@ def verificar_red(
             rayleigh_arboles_generadores_red,
             tetali_biarmonico_red,
             distancia_regular_platonicos_red,
+            kirchhoff_menor_forests_red,
+            energia_dirichlet_armonicas_red,
+            arboles_generadores_platonicos_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
