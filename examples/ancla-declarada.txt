@@ -172,3 +172,14 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=d30cc16
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07, tercer acto: el anillo 41 anade la correlacion negativa de
+# Rayleigh sobre los arboles de expansion con la ley de Foster y los menores
+# por doble delecion, la asimetria de Tetali con el sandwich biarmonico del
+# laplaciano pseudo-inverso, y los numeros de interseccion de las cinco
+# platonicas con su recurrencia radial exacta; la pagina del censo cambia de
+# digest (58885ee9… -> 8bfa60c9…). Se reancla en el commit que publica la
+# pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=fbc2767
+ruta=examples/predicado-censo.json
