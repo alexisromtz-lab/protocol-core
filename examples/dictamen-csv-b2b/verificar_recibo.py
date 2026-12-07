@@ -14041,6 +14041,678 @@ def _kemeny_platonicos_dict(
     }
 
 
+def _rayleigh_arboles_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    arboles: List[int] = []
+    contribuciones: List[List[int]] = []
+    resistencias: List[List[Fraction]] = []
+    trazas: List[Fraction] = []
+    cortes: List[List[List[Fraction]]] = []
+    determinantes: List[List[Fraction]] = []
+    foster_cierra = True
+    corte_cierra = True
+    menor_cierra = True
+    arbol_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        aristas_componente = len(locales)
+        vertices.append(tamano)
+        cardinalidades.append(aristas_componente)
+        if tamano <= 1:
+            arboles.append(1)
+            contribuciones.append([])
+            resistencias.append([])
+            trazas.append(Fraction(0))
+            cortes.append([])
+            determinantes.append([])
+            continue
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        incidencia = [[0] * aristas_componente for _ in range(tamano)]
+        for columna, (primero, segundo) in enumerate(locales):
+            incidencia[posicion[primero]][columna] = -1
+            incidencia[posicion[segundo]][columna] = 1
+        local_pseudo = [
+            [pseudo[primero][segundo] for segundo in componente]
+            for primero in componente
+        ]
+        intermedio = [
+            [
+                sum(
+                    (
+                        local_pseudo[fila][paso] * incidencia[paso][columna]
+                        for paso in range(tamano)
+                    ),
+                    Fraction(0),
+                )
+                for columna in range(aristas_componente)
+            ]
+            for fila in range(tamano)
+        ]
+        corte: List[List[Fraction]] = [
+            [
+                sum(
+                    (
+                        incidencia[paso][izquierda] * intermedio[paso][derecha]
+                        for paso in range(tamano)
+                    ),
+                    Fraction(0),
+                )
+                for derecha in range(aristas_componente)
+            ]
+            for izquierda in range(aristas_componente)
+        ]
+        for izquierda in range(aristas_componente):
+            primero, segundo = locales[izquierda]
+            valor = _resistencia_efectiva(pseudo, primero, segundo)
+            if corte[izquierda][izquierda] != valor:
+                corte_cierra = False
+        for izquierda in range(aristas_componente):
+            for derecha in range(izquierda + 1, aristas_componente):
+                if corte[izquierda][derecha] != corte[derecha][izquierda]:
+                    corte_cierra = False
+                u1, v1 = locales[izquierda]
+                u2, v2 = locales[derecha]
+                expandido = (
+                    local_pseudo[posicion[u1]][posicion[u2]]
+                    - local_pseudo[posicion[u1]][posicion[v2]]
+                    - local_pseudo[posicion[v1]][posicion[u2]]
+                    + local_pseudo[posicion[v1]][posicion[v2]]
+                )
+                if expandido != corte[izquierda][derecha]:
+                    corte_cierra = False
+        total = _arboles_de_componente_dict(locales, componente)
+        if total <= 0:
+            raise ValueError("una componente conexa no tiene arboles")
+        menos: List[int] = []
+        aportes: List[int] = []
+        probabilidades: List[Fraction] = []
+        for borrada in range(aristas_componente):
+            filtradas = [
+                arista
+                for posicion_arista, arista in enumerate(locales)
+                if posicion_arista != borrada
+            ]
+            restantes = _arboles_de_componente_dict(filtradas, componente)
+            menos.append(restantes)
+            aportes.append(total - restantes)
+            probabilidad = Fraction(total - restantes, total)
+            primero, segundo = locales[borrada]
+            if probabilidad != _resistencia_efectiva(
+                pseudo, primero, segundo
+            ):
+                arbol_cierra = False
+            probabilidades.append(probabilidad)
+        menores: List[Fraction] = []
+        for izquierda in range(aristas_componente):
+            for derecha in range(izquierda + 1, aristas_componente):
+                filtradas = [
+                    arista
+                    for posicion_arista, arista in enumerate(locales)
+                    if posicion_arista not in (izquierda, derecha)
+                ]
+                ambas = _arboles_de_componente_dict(filtradas, componente)
+                con_ambas = total - menos[izquierda] - menos[derecha] + ambas
+                determinante = Fraction(con_ambas, total)
+                producto = (
+                    probabilidades[izquierda] * probabilidades[derecha]
+                )
+                cuadrado = corte[izquierda][derecha] ** 2
+                if determinante != producto - cuadrado:
+                    arbol_cierra = False
+                if determinante < 0 or determinante > producto:
+                    menor_cierra = False
+                if (determinante == producto) != (
+                    corte[izquierda][derecha] == 0
+                ):
+                    menor_cierra = False
+                menores.append(determinante)
+        traza = sum(probabilidades, Fraction(0))
+        if traza != Fraction(tamano - 1):
+            foster_cierra = False
+        if sum(aportes) != (tamano - 1) * total:
+            foster_cierra = False
+        arboles.append(total)
+        contribuciones.append(aportes)
+        resistencias.append(probabilidades)
+        trazas.append(traza)
+        cortes.append(corte)
+        determinantes.append(menores)
+    if not (
+        foster_cierra and corte_cierra and menor_cierra and arbol_cierra
+    ):
+        raise ValueError("la correlacion de Rayleigh no cierra")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "rayleigh_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "rayleigh_vertices": vertices,
+        "rayleigh_aristas": cardinalidades,
+        "rayleigh_arboles": arboles,
+        "rayleigh_contribuciones": contribuciones,
+        "rayleigh_resistencias": [
+            [_par(valor) for valor in componente]
+            for componente in resistencias
+        ],
+        "rayleigh_trazas": [_par(valor) for valor in trazas],
+        "rayleigh_cortes": [
+            [[_par(valor) for valor in fila] for fila in matriz]
+            for matriz in cortes
+        ],
+        "rayleigh_determinantes": [
+            [_par(valor) for valor in componente]
+            for componente in determinantes
+        ],
+        "rayleigh_foster_cierra": foster_cierra,
+        "rayleigh_corte_cierra": corte_cierra,
+        "rayleigh_menor_cierra": menor_cierra,
+        "rayleigh_arbol_cierra": arbol_cierra,
+    }
+
+
+def _tetali_biarmonico_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    cuadrado = _cuadrado_de_la_pseudo(pseudo)
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    asimetrias: List[List[Fraction]] = []
+    identidades: List[List[Fraction]] = []
+    trazas: List[Fraction] = []
+    trazas_cuadradas: List[Fraction] = []
+    mitades: List[Fraction] = []
+    inferiores: List[Fraction] = []
+    superiores: List[Fraction] = []
+    degenerados: List[bool] = []
+    igualdades: List[bool] = []
+    regulares: List[bool] = []
+    simetricas: List[bool] = []
+    diagonales_constantes: List[bool] = []
+    tetali_cierra = True
+    biarmonico_cierra = True
+    sandwich_cierra = True
+    estricto_cierra = True
+    igualdad_cierra = True
+    simetria_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        if tamano <= 1:
+            asimetrias.append([])
+            identidades.append([])
+            trazas.append(Fraction(0))
+            trazas_cuadradas.append(Fraction(0))
+            mitades.append(Fraction(0))
+            inferiores.append(Fraction(0))
+            superiores.append(Fraction(0))
+            degenerados.append(True)
+            igualdades.append(False)
+            regulares.append(True)
+            simetricas.append(True)
+            diagonales_constantes.append(True)
+            continue
+        asimetria_local: List[Fraction] = []
+        identidad_local: List[Fraction] = []
+        for origen in componente:
+            for destino in componente:
+                if origen == destino:
+                    continue
+                izquierda = _impacto_medio(
+                    pseudo, grados, componente, origen, destino
+                ) - _impacto_medio(
+                    pseudo, grados, componente, destino, origen
+                )
+                derecha = sum(
+                    (
+                        Fraction(grados[intermedio])
+                        * (
+                            _resistencia_efectiva(
+                                pseudo, destino, intermedio
+                            )
+                            - _resistencia_efectiva(
+                                pseudo, origen, intermedio
+                            )
+                        )
+                        for intermedio in componente
+                    ),
+                    Fraction(0),
+                )
+                if izquierda != derecha:
+                    tetali_cierra = False
+                asimetria_local.append(izquierda)
+                identidad_local.append(derecha)
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        traza_cuadrada = sum(
+            (cuadrado[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        mitad = Fraction(0)
+        for origen in componente:
+            for destino in componente:
+                mitad += sum(
+                    (
+                        (
+                            pseudo[intermedio][origen]
+                            - pseudo[intermedio][destino]
+                        )
+                        ** 2
+                        for intermedio in componente
+                    ),
+                    Fraction(0),
+                )
+        mitad = mitad / 2
+        if mitad != tamano * traza_cuadrada:
+            biarmonico_cierra = False
+        inferior = (
+            traza * traza / Fraction(tamano - 1)
+            if tamano >= 2
+            else Fraction(0)
+        )
+        superior = traza * traza
+        degenerado = tamano < 3
+        igualdad = traza_cuadrada == inferior
+        simple = len(locales) == len(
+            {
+                (min(primero, segundo), max(primero, segundo))
+                for primero, segundo in locales
+            }
+        )
+        completo = simple and len(locales) == tamano * (tamano - 1) // 2
+        if not degenerado:
+            if not (inferior <= traza_cuadrada < superior):
+                sandwich_cierra = False
+            if simple and (igualdad != completo):
+                igualdad_cierra = False
+            if not (traza_cuadrada < superior):
+                estricto_cierra = False
+        regular = all(
+            grados[vertice] == grados[componente[0]]
+            for vertice in componente
+        )
+        diagonal_constante = (
+            len({pseudo[vertice][vertice] for vertice in componente}) == 1
+        )
+        simetrico = all(valor == 0 for valor in asimetria_local)
+        if regular and (simetrico != diagonal_constante):
+            simetria_cierra = False
+        asimetrias.append(asimetria_local)
+        identidades.append(identidad_local)
+        trazas.append(traza)
+        trazas_cuadradas.append(traza_cuadrada)
+        mitades.append(mitad)
+        inferiores.append(inferior)
+        superiores.append(superior)
+        degenerados.append(degenerado)
+        igualdades.append(igualdad)
+        regulares.append(regular)
+        simetricas.append(simetrico)
+        diagonales_constantes.append(diagonal_constante)
+    if not (
+        tetali_cierra
+        and biarmonico_cierra
+        and sandwich_cierra
+        and estricto_cierra
+        and igualdad_cierra
+        and simetria_cierra
+    ):
+        raise ValueError("la asimetria biarmonica no cierra")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "tetali_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "tetali_vertices": vertices,
+        "tetali_aristas": cardinalidades,
+        "tetali_asimetrias": [
+            [_par(valor) for valor in componente]
+            for componente in asimetrias
+        ],
+        "tetali_identidades": [
+            [_par(valor) for valor in componente]
+            for componente in identidades
+        ],
+        "tetali_trazas": [_par(valor) for valor in trazas],
+        "tetali_trazas_cuadradas": [
+            _par(valor) for valor in trazas_cuadradas
+        ],
+        "tetali_mitades": [_par(valor) for valor in mitades],
+        "tetali_inferiores": [_par(valor) for valor in inferiores],
+        "tetali_superiores": [_par(valor) for valor in superiores],
+        "tetali_degenerados": degenerados,
+        "tetali_igualdades": igualdades,
+        "tetali_regulares": regulares,
+        "tetali_simetricas": simetricas,
+        "tetali_diagonales_constantes": diagonales_constantes,
+        "tetali_tetali_cierra": tetali_cierra,
+        "tetali_biarmonico_cierra": biarmonico_cierra,
+        "tetali_sandwich_cierra": sandwich_cierra,
+        "tetali_estricto_cierra": estricto_cierra,
+        "tetali_igualdad_cierra": igualdad_cierra,
+        "tetali_simetria_cierra": simetria_cierra,
+    }
+
+
+def _perfil_distancia_regular_dict(
+    locales: Sequence[Tuple[int, int]],
+    componente: Sequence[int],
+    matriz: Sequence[Sequence[int]],
+    base: int,
+    posicion: Dict[int, int],
+) -> Tuple[int, List[int], List[List[Tuple[int, int, int]]]]:
+    distancia_maxima = max(matriz[posicion[base]])
+    capas = [0] * (distancia_maxima + 1)
+    for vertice in componente:
+        capas[matriz[posicion[base]][posicion[vertice]]] += 1
+    triples: List[List[Tuple[int, int, int]]] = []
+    for nivel in range(distancia_maxima + 1):
+        conjunto: List[Tuple[int, int, int]] = []
+        for vertice in componente:
+            if matriz[posicion[base]][posicion[vertice]] != nivel:
+                continue
+            atras = 0
+            igual = 0
+            adelante = 0
+            for vecino in componente:
+                if vecino == vertice:
+                    continue
+                multiplicidad = sum(
+                    1
+                    for primero, segundo in locales
+                    if (primero, segundo)
+                    in ((vertice, vecino), (vecino, vertice))
+                )
+                if multiplicidad == 0:
+                    continue
+                distancia = matriz[posicion[base]][posicion[vecino]]
+                if distancia == nivel - 1:
+                    atras += multiplicidad
+                elif distancia == nivel:
+                    igual += multiplicidad
+                elif distancia == nivel + 1:
+                    adelante += multiplicidad
+                else:
+                    adelante += 1000 * multiplicidad
+            conjunto.append((atras, igual, adelante))
+        triples.append(conjunto)
+    return distancia_maxima, capas, triples
+
+
+def _distancia_regular_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    diametros: List[int] = []
+    capas_publicadas: List[List[int]] = []
+    intersecciones_b: List[List[int]] = []
+    intersecciones_c: List[List[int]] = []
+    adyacencias_a: List[List[int]] = []
+    resistencias_capa: List[List[Fraction]] = []
+    impactos_capa: List[List[Fraction]] = []
+    deltas_publicados: List[List[Fraction]] = []
+    recurrencias: List[List[Fraction]] = []
+    objetivos: List[List[Fraction]] = []
+    regulares: List[bool] = []
+    uniformidades_resistencia: List[List[bool]] = []
+    uniformidades_impacto: List[List[bool]] = []
+    regular_cierra = True
+    recurrencia_cierra = True
+    radial_cierra = True
+    estructura_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        if tamano <= 1:
+            diametros.append(0)
+            capas_publicadas.append([tamano])
+            intersecciones_b.append([0])
+            intersecciones_c.append([0])
+            adyacencias_a.append([0])
+            resistencias_capa.append([Fraction(0)])
+            impactos_capa.append([Fraction(0)])
+            deltas_publicados.append([])
+            recurrencias.append([])
+            objetivos.append([])
+            regulares.append(True)
+            uniformidades_resistencia.append([True])
+            uniformidades_impacto.append([True])
+            continue
+        matriz = _distancias_de_componente_dict(locales, componente)
+        perfiles = [
+            _perfil_distancia_regular_dict(
+                locales, componente, matriz, base, posicion
+            )
+            for base in componente
+        ]
+        diametro, capas, triples = perfiles[0]
+        regular = True
+        for otro_diametro, otras_capas, otros_triples in perfiles:
+            if otro_diametro != diametro or otras_capas != capas:
+                regular = False
+                continue
+            for nivel in range(diametro + 1):
+                if len(set(otros_triples[nivel])) > 1:
+                    regular = False
+        if sum(capas) != tamano:
+            estructura_cierra = False
+        interseccion_c: List[int] = []
+        interseccion_a: List[int] = []
+        interseccion_b: List[int] = []
+        for nivel in range(diametro + 1):
+            valores = set(triples[nivel])
+            if len(valores) == 1:
+                atras, igual, adelante = next(iter(valores))
+            else:
+                atras = igual = adelante = -1
+            interseccion_c.append(atras)
+            interseccion_a.append(igual)
+            interseccion_b.append(adelante)
+        if regular:
+            grado = grados[componente[0]]
+            if interseccion_b[0] != grado:
+                estructura_cierra = False
+            if interseccion_c[0] != 0 or interseccion_a[0] != 0:
+                estructura_cierra = False
+            if diametro >= 1 and interseccion_c[1] != 1:
+                estructura_cierra = False
+            if interseccion_b[diametro] != 0:
+                estructura_cierra = False
+            for nivel in range(diametro + 1):
+                if (
+                    interseccion_c[nivel]
+                    + interseccion_a[nivel]
+                    + interseccion_b[nivel]
+                    != grado
+                ):
+                    estructura_cierra = False
+        resistencias_nivel: List[Fraction] = []
+        impactos_nivel: List[Fraction] = []
+        uniforme_resistencia: List[bool] = []
+        uniforme_impacto: List[bool] = []
+        for nivel in range(diametro + 1):
+            valores_resistencia: List[Fraction] = []
+            valores_impacto: List[Fraction] = []
+            for origen in componente:
+                for destino in componente:
+                    if origen == destino:
+                        continue
+                    if matriz[posicion[origen]][posicion[destino]] != nivel:
+                        continue
+                    valores_resistencia.append(
+                        _resistencia_efectiva(pseudo, origen, destino)
+                    )
+                    valores_impacto.append(
+                        _impacto_medio(
+                            pseudo, grados, componente, origen, destino
+                        )
+                    )
+            if valores_resistencia:
+                uniforme_r = len(set(valores_resistencia)) == 1
+                uniforme_h = len(set(valores_impacto)) == 1
+                resistencia = (
+                    valores_resistencia[0]
+                    if uniforme_r
+                    else sum(valores_resistencia, Fraction(0))
+                    / len(valores_resistencia)
+                )
+                impacto = (
+                    valores_impacto[0]
+                    if uniforme_h
+                    else sum(valores_impacto, Fraction(0))
+                    / len(valores_impacto)
+                )
+            else:
+                uniforme_r = True
+                uniforme_h = True
+                resistencia = Fraction(0)
+                impacto = Fraction(0)
+            resistencias_nivel.append(resistencia)
+            impactos_nivel.append(impacto)
+            uniforme_resistencia.append(uniforme_r)
+            uniforme_impacto.append(uniforme_h)
+        deltas_nivel = [
+            resistencias_nivel[nivel + 1] - resistencias_nivel[nivel]
+            for nivel in range(diametro)
+        ]
+        recurrencia_nivel: List[Fraction] = []
+        objetivo_nivel: List[Fraction] = []
+        for nivel in range(1, diametro):
+            valor = (
+                interseccion_c[nivel] * deltas_nivel[nivel - 1]
+                - interseccion_b[nivel] * deltas_nivel[nivel]
+            )
+            recurrencia_nivel.append(valor)
+            objetivo_nivel.append(Fraction(2, tamano))
+            if regular and valor != Fraction(2, tamano):
+                recurrencia_cierra = False
+        if regular:
+            if not all(uniforme_resistencia) or not all(uniforme_impacto):
+                recurrencia_cierra = False
+            if (
+                diametro >= 1
+                and resistencias_nivel[1] != Fraction(tamano - 1, len(locales))
+            ):
+                radial_cierra = False
+        if not regular:
+            regular_cierra = False
+        diametros.append(diametro)
+        capas_publicadas.append(capas)
+        intersecciones_b.append(interseccion_b)
+        intersecciones_c.append(interseccion_c)
+        adyacencias_a.append(interseccion_a)
+        resistencias_capa.append(resistencias_nivel)
+        impactos_capa.append(impactos_nivel)
+        deltas_publicados.append(deltas_nivel)
+        recurrencias.append(recurrencia_nivel)
+        objetivos.append(objetivo_nivel)
+        regulares.append(regular)
+        uniformidades_resistencia.append(uniforme_resistencia)
+        uniformidades_impacto.append(uniforme_impacto)
+    if not estructura_cierra:
+        raise ValueError("la estructura distancia-regular no cierra")
+    if regular_cierra and not recurrencia_cierra:
+        raise ValueError("la recurrencia radial no cierra")
+    if regular_cierra and not radial_cierra:
+        raise ValueError("la semilla radial no cierra")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "distancia_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "distancia_vertices": vertices,
+        "distancia_aristas": cardinalidades,
+        "distancia_diametros": diametros,
+        "distancia_capas": capas_publicadas,
+        "distancia_intersecciones_b": intersecciones_b,
+        "distancia_intersecciones_c": intersecciones_c,
+        "distancia_adyacencias_a": adyacencias_a,
+        "distancia_resistencias_capa": [
+            [_par(valor) for valor in componente]
+            for componente in resistencias_capa
+        ],
+        "distancia_impactos_capa": [
+            [_par(valor) for valor in componente]
+            for componente in impactos_capa
+        ],
+        "distancia_deltas": [
+            [_par(valor) for valor in componente]
+            for componente in deltas_publicados
+        ],
+        "distancia_recurrencias": [
+            [_par(valor) for valor in componente]
+            for componente in recurrencias
+        ],
+        "distancia_objetivos": [
+            [_par(valor) for valor in componente]
+            for componente in objetivos
+        ],
+        "distancia_regulares": regulares,
+        "distancia_uniformidades_resistencia": uniformidades_resistencia,
+        "distancia_uniformidades_impacto": uniformidades_impacto,
+        "distancia_regular_cierra": regular_cierra,
+        "distancia_recurrencia_cierra": recurrencia_cierra,
+        "distancia_radial_cierra": radial_cierra,
+        "distancia_estructura_cierra": estructura_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -14146,6 +14818,9 @@ def _descomposicion_mobius_de_corte(
     con_kemeny_hitting: bool = False,
     con_sturm_normalizado: bool = False,
     con_kemeny_platonicos: bool = False,
+    con_rayleigh: bool = False,
+    con_tetali: bool = False,
+    con_distancia: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -14282,6 +14957,9 @@ def _descomposicion_mobius_de_corte(
     kemeny_hitting = None
     sturm_normalizado = None
     kemeny_platonicos = None
+    rayleigh = None
+    tetali = None
+    distancia_regular = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -14662,6 +15340,24 @@ def _descomposicion_mobius_de_corte(
                                                                                                                                     aristas_nervio, k
                                                                                                                                 )
                                                                                                                             )
+                                                                                                                            if con_rayleigh:
+                                                                                                                                rayleigh = (
+                                                                                                                                    _rayleigh_arboles_dict(
+                                                                                                                                        aristas_nervio, k
+                                                                                                                                    )
+                                                                                                                                )
+                                                                                                                                if con_tetali:
+                                                                                                                                    tetali = (
+                                                                                                                                        _tetali_biarmonico_dict(
+                                                                                                                                            aristas_nervio, k
+                                                                                                                                        )
+                                                                                                                                    )
+                                                                                                                                    if con_distancia:
+                                                                                                                                        distancia_regular = (
+                                                                                                                                            _distancia_regular_dict(
+                                                                                                                                                aristas_nervio, k
+                                                                                                                                            )
+                                                                                                                                        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -15354,6 +16050,15 @@ def _descomposicion_mobius_de_corte(
     if kemeny_platonicos is not None:
         for clave, valor in kemeny_platonicos.items():
             cuerpo[clave] = valor
+    if rayleigh is not None:
+        for clave, valor in rayleigh.items():
+            cuerpo[clave] = valor
+    if tetali is not None:
+        for clave, valor in tetali.items():
+            cuerpo[clave] = valor
+    if distancia_regular is not None:
+        for clave, valor in distancia_regular.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -15462,6 +16167,9 @@ def _analisis_cortes_red(
     kemeny_hitting_commute: bool = False,
     sturm_normalizado_cheeger: bool = False,
     kemeny_hitting_platonicos: bool = False,
+    rayleigh_arboles_generadores: bool = False,
+    tetali_biarmonico: bool = False,
+    distancia_regular_platonicos: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -16325,6 +17033,9 @@ def _analisis_cortes_red(
                         con_kemeny_platonicos=(
                             kemeny_hitting_platonicos
                         ),
+                        con_rayleigh=rayleigh_arboles_generadores,
+                        con_tetali=tetali_biarmonico,
+                        con_distancia=distancia_regular_platonicos,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -17205,6 +17916,9 @@ def verificar_red(
             "kemeny_hitting_commute",
             "sturm_normalizado_cheeger",
             "kemeny_hitting_platonicos",
+            "rayleigh_arboles_generadores",
+            "tetali_biarmonico",
+            "distancia_regular_platonicos",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -18417,6 +19131,43 @@ def verificar_red(
             raise ValueError(
                 "el Kemeny de las platonicas exige el sandwich normalizado"
             )
+        rayleigh_arboles_generadores_red = flujo_tipado.get(
+            "rayleigh_arboles_generadores", False
+        )
+        if not isinstance(rayleigh_arboles_generadores_red, bool):
+            raise ValueError(
+                "la correlacion de Rayleigh no es un booleano"
+            )
+        if (
+            rayleigh_arboles_generadores_red
+            and not kemeny_hitting_platonicos_red
+        ):
+            raise ValueError(
+                "la correlacion de Rayleigh exige el Kemeny de las platonicas"
+            )
+        tetali_biarmonico_red = flujo_tipado.get("tetali_biarmonico", False)
+        if not isinstance(tetali_biarmonico_red, bool):
+            raise ValueError(
+                "la asimetria de Tetali no es un booleano"
+            )
+        if tetali_biarmonico_red and not rayleigh_arboles_generadores_red:
+            raise ValueError(
+                "la asimetria de Tetali exige la correlacion de Rayleigh"
+            )
+        distancia_regular_platonicos_red = flujo_tipado.get(
+            "distancia_regular_platonicos", False
+        )
+        if not isinstance(distancia_regular_platonicos_red, bool):
+            raise ValueError(
+                "la distancia regular no es un booleano"
+            )
+        if (
+            distancia_regular_platonicos_red
+            and not tetali_biarmonico_red
+        ):
+            raise ValueError(
+                "la distancia regular exige la asimetria de Tetali"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -18683,6 +19434,9 @@ def verificar_red(
             kemeny_hitting_commute_red,
             sturm_normalizado_cheeger_red,
             kemeny_hitting_platonicos_red,
+            rayleigh_arboles_generadores_red,
+            tetali_biarmonico_red,
+            distancia_regular_platonicos_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

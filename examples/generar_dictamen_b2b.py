@@ -3939,6 +3939,9 @@ def _red_de_prueba(
     kemeny_hitting_commute: bool = False,
     sturm_normalizado_cheeger: bool = False,
     kemeny_hitting_platonicos: bool = False,
+    rayleigh_arboles_generadores: bool = False,
+    tetali_biarmonico: bool = False,
+    distancia_regular_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4047,6 +4050,9 @@ def _red_de_prueba(
             kemeny_hitting_commute,
             sturm_normalizado_cheeger,
             kemeny_hitting_platonicos,
+            rayleigh_arboles_generadores,
+            tetali_biarmonico,
+            distancia_regular_platonicos,
         ),
     )
 
@@ -7718,6 +7724,227 @@ def _auto_test_anillo40(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo41(directorio: str) -> int:
+    """Ejercita Rayleigh, Tetali y distancia regular (41).
+
+    Sobre el mismo `K4` sintetico el anillo 41a publica `tau = 16`,
+    `p_e = 1/2` en las seis aristas y `P_cut` con diagonal `1/2`, `1/4` en
+    las parejas que comparten vertice y `0` en las disjuntas; la ley de
+    Foster cierra en `3 = n - 1`. El 41b anula la asimetria de Tetali,
+    certifica `1/2 sum ||L^+ (e_u - e_v)||^2 = 3/4 = n tr(L^{+2})` y verifica
+    el sandwich `3/16 <= 3/16 < 9/16` con igualdad inferior. El 41c devuelve
+    `{3; 3}` con `Delta_0 = 1/2` y verificacion vacua por `d = 1`. La cascada
+    rechaza una bandera sin su dependencia y la red revalida por la puerta de
+    atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+        tellegen_ortogonal_ciclo_corte=True,
+        cota_kirchhoff_conectividad=True,
+        wiener_kirchhoff_platonicos=True,
+        shapley_resistivo_foster=True,
+        sandwich_sturm_conectividad=True,
+        flujo_thomson_platonicos=True,
+        kemeny_hitting_commute=True,
+        sturm_normalizado_cheeger=True,
+        kemeny_hitting_platonicos=True,
+        rayleigh_arboles_generadores=True,
+        tetali_biarmonico=True,
+        distancia_regular_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("rayleigh_vertices") != [4]
+        or datos.get("rayleigh_aristas") != [6]
+        or datos.get("rayleigh_arboles") != [16]
+        or datos.get("rayleigh_contribuciones") != [[8, 8, 8, 8, 8, 8]]
+        or datos.get("rayleigh_resistencias")
+        != [[[1, 2], [1, 2], [1, 2], [1, 2], [1, 2], [1, 2]]]
+        or datos.get("rayleigh_trazas") != [[3, 1]]
+        or datos.get("rayleigh_cortes")
+        != [
+            [
+                [[1, 2], [1, 4], [1, 4], [-1, 4], [-1, 4], [0, 1]],
+                [[1, 4], [1, 2], [1, 4], [1, 4], [0, 1], [-1, 4]],
+                [[1, 4], [1, 4], [1, 2], [0, 1], [1, 4], [1, 4]],
+                [[-1, 4], [1, 4], [0, 1], [1, 2], [1, 4], [-1, 4]],
+                [[-1, 4], [0, 1], [1, 4], [1, 4], [1, 2], [1, 4]],
+                [[0, 1], [-1, 4], [1, 4], [-1, 4], [1, 4], [1, 2]],
+            ]
+        ]
+        or datos.get("rayleigh_determinantes")
+        != [
+            [
+                [3, 16],
+                [3, 16],
+                [3, 16],
+                [3, 16],
+                [1, 4],
+                [3, 16],
+                [3, 16],
+                [1, 4],
+                [3, 16],
+                [1, 4],
+                [3, 16],
+                [3, 16],
+                [3, 16],
+                [3, 16],
+                [3, 16],
+            ]
+        ]
+        or datos.get("rayleigh_foster_cierra") is not True
+        or datos.get("rayleigh_corte_cierra") is not True
+        or datos.get("rayleigh_menor_cierra") is not True
+        or datos.get("rayleigh_arbol_cierra") is not True
+        or datos.get("tetali_vertices") != [4]
+        or datos.get("tetali_aristas") != [6]
+        or datos.get("tetali_asimetrias") != [[[0, 1]] * 12]
+        or datos.get("tetali_identidades") != [[[0, 1]] * 12]
+        or datos.get("tetali_trazas") != [[3, 4]]
+        or datos.get("tetali_trazas_cuadradas") != [[3, 16]]
+        or datos.get("tetali_mitades") != [[3, 4]]
+        or datos.get("tetali_inferiores") != [[3, 16]]
+        or datos.get("tetali_superiores") != [[9, 16]]
+        or datos.get("tetali_degenerados") != [False]
+        or datos.get("tetali_igualdades") != [True]
+        or datos.get("tetali_regulares") != [True]
+        or datos.get("tetali_simetricas") != [True]
+        or datos.get("tetali_diagonales_constantes") != [True]
+        or datos.get("tetali_tetali_cierra") is not True
+        or datos.get("tetali_biarmonico_cierra") is not True
+        or datos.get("tetali_sandwich_cierra") is not True
+        or datos.get("tetali_estricto_cierra") is not True
+        or datos.get("tetali_igualdad_cierra") is not True
+        or datos.get("tetali_simetria_cierra") is not True
+        or datos.get("distancia_vertices") != [4]
+        or datos.get("distancia_aristas") != [6]
+        or datos.get("distancia_diametros") != [1]
+        or datos.get("distancia_capas") != [[1, 3]]
+        or datos.get("distancia_intersecciones_b") != [[3, 0]]
+        or datos.get("distancia_intersecciones_c") != [[0, 1]]
+        or datos.get("distancia_adyacencias_a") != [[0, 2]]
+        or datos.get("distancia_resistencias_capa") != [[[0, 1], [1, 2]]]
+        or datos.get("distancia_impactos_capa") != [[[0, 1], [3, 1]]]
+        or datos.get("distancia_deltas") != [[[1, 2]]]
+        or datos.get("distancia_recurrencias") != [[]]
+        or datos.get("distancia_objetivos") != [[]]
+        or datos.get("distancia_regulares") != [True]
+        or datos.get("distancia_uniformidades_resistencia")
+        != [[True, True]]
+        or datos.get("distancia_uniformidades_impacto") != [[True, True]]
+        or datos.get("distancia_regular_cierra") is not True
+        or datos.get("distancia_recurrencia_cierra") is not True
+        or datos.get("distancia_radial_cierra") is not True
+        or datos.get("distancia_estructura_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 41 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 41 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("rayleigh_arboles_generadores", "kemeny_hitting_platonicos"),
+        ("tetali_biarmonico", "rayleigh_arboles_generadores"),
+        ("distancia_regular_platonicos", "tetali_biarmonico"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 41 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -7902,7 +8129,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # normalizado y Kemeny platonico) pasan por el verificador.
         if _auto_test_anillo40(segundo) != 0:
             return 1
-        print("AUTOTEST | 39 comprobaciones | conforme")
+        # 40 · los casos sinteticos del anillo 41 (Rayleigh, Tetali y
+        # distancia regular) pasan por el verificador.
+        if _auto_test_anillo41(segundo) != 0:
+            return 1
+        print("AUTOTEST | 40 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

@@ -177,6 +177,9 @@ from protocol.composicion import (  # noqa: E402
     _kemeny_hitting_commute,
     _sturm_normalizado_cheeger,
     _kemeny_hitting_platonicos,
+    _rayleigh_arboles_generadores,
+    _tetali_biarmonico,
+    _distancia_regular_platonicos,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14452,6 +14455,9 @@ class TestRedAnillo31(_unittest.TestCase):
         kemeny_hitting_commute: bool = False,
         sturm_normalizado_cheeger: bool = False,
         kemeny_hitting_platonicos: bool = False,
+        rayleigh_arboles_generadores: bool = False,
+        tetali_biarmonico: bool = False,
+        distancia_regular_platonicos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14569,6 +14575,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 kemeny_hitting_commute=kemeny_hitting_commute,
                 sturm_normalizado_cheeger=sturm_normalizado_cheeger,
                 kemeny_hitting_platonicos=kemeny_hitting_platonicos,
+                rayleigh_arboles_generadores=rayleigh_arboles_generadores,
+                tetali_biarmonico=tetali_biarmonico,
+                distancia_regular_platonicos=distancia_regular_platonicos,
             ),
         )
 
@@ -19223,4 +19232,647 @@ class TestRedAnillo40(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-401j | anillos 5-39 intactos y anillo 40 exacto | "
             "8 digests\n"
+        )
+
+
+class TestRedAnillo41(_unittest.TestCase):
+    """Falsadores del anillo 41: Rayleigh, Tetali y distancia regular."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K2 = TestRedAnillo36._K2
+    _K3 = TestRedAnillo36._K3
+    _K4 = TestRedAnillo36._K4
+    _C4 = TestRedAnillo36._C4
+    _P4 = TestRedAnillo36._P4
+    _P3 = TestRedAnillo36._P3
+    _K13 = TestRedAnillo36._K13
+    _PAW = TestRedAnillo36._PAW
+    _TET = TestRedAnillo36._TET
+    _CUBE = TestRedAnillo36._CUBE
+    _OCT = TestRedAnillo36._OCT
+    _ICO = TestRedAnillo36._ICO
+    _DOD = TestRedAnillo36._DOD
+
+    _SOLIDOS = (
+        ("tetraedro", _TET, 4, 6, 16, _Fraction(1, 2)),
+        ("cubo", _CUBE, 8, 12, 384, _Fraction(7, 12)),
+        ("octaedro", _OCT, 6, 12, 384, _Fraction(5, 12)),
+        ("icosaedro", _ICO, 12, 30, 5184000, _Fraction(11, 30)),
+        ("dodecaedro", _DOD, 20, 30, 5184000, _Fraction(19, 30)),
+    )
+
+    _BIARMONICO = (
+        ("tetraedro", _TET, 4, _Fraction(3, 4), _Fraction(3, 16)),
+        ("cubo", _CUBE, 8, _Fraction(29, 12), _Fraction(139, 144)),
+        ("octaedro", _OCT, 6, _Fraction(13, 12), _Fraction(35, 144)),
+        ("icosaedro", _ICO, 12, _Fraction(7, 3), _Fraction(53, 90)),
+        ("dodecaedro", _DOD, 20, _Fraction(137, 15), _Fraction(3197, 450)),
+    )
+
+    _INTERSECCIONES = (
+        ("tetraedro", _TET, 4, 3, 1, (1, 3), (3, 0), (0, 1), (0, 2)),
+        ("cubo", _CUBE, 8, 3, 3, (1, 3, 3, 1), (3, 2, 1, 0), (0, 1, 2, 3), (0, 0, 0, 0)),
+        ("octaedro", _OCT, 6, 4, 2, (1, 4, 1), (4, 1, 0), (0, 1, 4), (0, 2, 0)),
+        ("icosaedro", _ICO, 12, 5, 3, (1, 5, 5, 1), (5, 2, 1, 0), (0, 1, 2, 5), (0, 2, 2, 0)),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            3,
+            5,
+            (1, 3, 6, 6, 3, 1),
+            (3, 2, 1, 1, 1, 0),
+            (0, 1, 1, 1, 2, 3),
+            (0, 0, 1, 1, 0, 0),
+        ),
+    )
+
+    _RADIAL = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            (0, _Fraction(1, 2)),
+            (_Fraction(1, 2),),
+            (),
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            (0, _Fraction(7, 12), _Fraction(3, 4), _Fraction(5, 6)),
+            (_Fraction(7, 12), _Fraction(1, 6), _Fraction(1, 12)),
+            (_Fraction(1, 4), _Fraction(1, 4)),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            (0, _Fraction(5, 12), _Fraction(1, 2)),
+            (_Fraction(5, 12), _Fraction(1, 12)),
+            (_Fraction(1, 3),),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            (0, _Fraction(11, 30), _Fraction(7, 15), _Fraction(1, 2)),
+            (_Fraction(11, 30), _Fraction(1, 10), _Fraction(1, 30)),
+            (_Fraction(1, 6), _Fraction(1, 6)),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            (
+                0,
+                _Fraction(19, 30),
+                _Fraction(9, 10),
+                _Fraction(16, 15),
+                _Fraction(17, 15),
+                _Fraction(7, 6),
+            ),
+            (
+                _Fraction(19, 30),
+                _Fraction(4, 15),
+                _Fraction(1, 6),
+                _Fraction(1, 15),
+                _Fraction(1, 30),
+            ),
+            (
+                _Fraction(1, 10),
+                _Fraction(1, 10),
+                _Fraction(1, 10),
+                _Fraction(1, 10),
+            ),
+        ),
+    )
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+            arboles_generadores_kirchhoff=True,
+            invariantes_vieta_espectrales=True,
+            dualidad_resistiva_planar=True,
+            impedancia_transferencia_kirchhoff=True,
+            momentos_newton_girard=True,
+            euler_resistivo_platonicos=True,
+            tellegen_ortogonal_ciclo_corte=True,
+            cota_kirchhoff_conectividad=True,
+            wiener_kirchhoff_platonicos=True,
+            shapley_resistivo_foster=True,
+            sandwich_sturm_conectividad=True,
+            flujo_thomson_platonicos=True,
+            kemeny_hitting_commute=True,
+            sturm_normalizado_cheeger=True,
+            kemeny_hitting_platonicos=True,
+            rayleigh_arboles_generadores=True,
+            tetali_biarmonico=True,
+            distancia_regular_platonicos=True,
+        )
+
+    def test_p411a_la_correlacion_de_rayleigh_suma_foster_en_k4_y_c4(
+        self,
+    ) -> None:
+        rayleigh = _rayleigh_arboles_generadores(self._K4, 4)
+        self.assertEqual(rayleigh.arboles, (16,))
+        self.assertEqual(rayleigh.contribuciones, ((8,) * 6,))
+        self.assertEqual(rayleigh.resistencias, ((_Fraction(1, 2),) * 6,))
+        self.assertEqual(rayleigh.trazas, (_Fraction(3),))
+        self.assertEqual(
+            rayleigh.cortes,
+            (
+                (
+                    (
+                        _Fraction(1, 2),
+                        _Fraction(1, 4),
+                        _Fraction(1, 4),
+                        _Fraction(-1, 4),
+                        _Fraction(-1, 4),
+                        _Fraction(0),
+                    ),
+                    (
+                        _Fraction(1, 4),
+                        _Fraction(1, 2),
+                        _Fraction(1, 4),
+                        _Fraction(1, 4),
+                        _Fraction(0),
+                        _Fraction(-1, 4),
+                    ),
+                    (
+                        _Fraction(1, 4),
+                        _Fraction(1, 4),
+                        _Fraction(1, 2),
+                        _Fraction(0),
+                        _Fraction(1, 4),
+                        _Fraction(1, 4),
+                    ),
+                    (
+                        _Fraction(-1, 4),
+                        _Fraction(1, 4),
+                        _Fraction(0),
+                        _Fraction(1, 2),
+                        _Fraction(1, 4),
+                        _Fraction(-1, 4),
+                    ),
+                    (
+                        _Fraction(-1, 4),
+                        _Fraction(0),
+                        _Fraction(1, 4),
+                        _Fraction(1, 4),
+                        _Fraction(1, 2),
+                        _Fraction(1, 4),
+                    ),
+                    (
+                        _Fraction(0),
+                        _Fraction(-1, 4),
+                        _Fraction(1, 4),
+                        _Fraction(-1, 4),
+                        _Fraction(1, 4),
+                        _Fraction(1, 2),
+                    ),
+                ),
+            ),
+        )
+        self.assertEqual(
+            rayleigh.determinantes,
+            (
+                (
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                    _Fraction(1, 4),
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                    _Fraction(1, 4),
+                    _Fraction(3, 16),
+                    _Fraction(1, 4),
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                    _Fraction(3, 16),
+                ),
+            ),
+        )
+        self.assertTrue(rayleigh.foster_cierra)
+        self.assertTrue(rayleigh.corte_cierra)
+        self.assertTrue(rayleigh.menor_cierra)
+        self.assertTrue(rayleigh.arbol_cierra)
+        ciclo = _rayleigh_arboles_generadores(self._C4, 4)
+        self.assertEqual(ciclo.arboles, (4,))
+        self.assertEqual(ciclo.resistencias, ((_Fraction(3, 4),) * 4,))
+        self.assertEqual(ciclo.trazas, (_Fraction(3),))
+        self.assertEqual(
+            ciclo.determinantes,
+            (
+                (
+                    _Fraction(1, 2),
+                    _Fraction(1, 2),
+                    _Fraction(1, 2),
+                    _Fraction(1, 2),
+                    _Fraction(1, 2),
+                    _Fraction(1, 2),
+                ),
+            ),
+        )
+        contador = 0
+        for izquierda in range(4):
+            for derecha in range(izquierda + 1, 4):
+                self.assertEqual(
+                    ciclo.determinantes[0][contador],
+                    ciclo.resistencias[0][izquierda]
+                    * ciclo.resistencias[0][derecha]
+                    - ciclo.cortes[0][izquierda][derecha] ** 2,
+                )
+                contador += 1
+        self.assertTrue(ciclo.foster_cierra)
+        self.assertTrue(ciclo.menor_cierra)
+        self.assertTrue(ciclo.arbol_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-411a | tau=16, p_e=1/2 y Foster 3 = n-1 en K4 | "
+            "Fraction\n"
+        )
+
+    def test_p411b_las_cinco_platonicas_cuentan_sus_arboles_y_foster(
+        self,
+    ) -> None:
+        for nombre, aristas, numero, cantidad, tau, probabilidad in (
+            self._SOLIDOS
+        ):
+            rayleigh = _rayleigh_arboles_generadores(aristas, numero)
+            self.assertEqual(rayleigh.arboles, (tau,), nombre)
+            self.assertEqual(
+                rayleigh.contribuciones,
+                ((probabilidad * tau,) * cantidad,),
+                nombre,
+            )
+            self.assertEqual(
+                rayleigh.resistencias,
+                ((probabilidad,) * cantidad,),
+                nombre,
+            )
+            self.assertEqual(
+                rayleigh.trazas, (_Fraction(numero - 1),), nombre
+            )
+            self.assertTrue(rayleigh.foster_cierra, nombre)
+            self.assertTrue(rayleigh.corte_cierra, nombre)
+            self.assertTrue(rayleigh.menor_cierra, nombre)
+            self.assertTrue(rayleigh.arbol_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-411b | tau y p_e = R_eff en las cinco platonicas | "
+            "int\n"
+        )
+
+    def test_p411c_tetali_es_antisimetrica_y_simetrica_solo_si_regular(
+        self,
+    ) -> None:
+        for aristas, numero, regular in (
+            (self._K4, 4, True),
+            (self._C4, 4, True),
+            (self._CUBE, 8, True),
+            (self._OCT, 6, True),
+            (self._P4, 4, False),
+            (self._P3, 3, False),
+            (self._PAW, 4, False),
+            (self._K13, 4, False),
+        ):
+            tetali = _tetali_biarmonico(aristas, numero)
+            self.assertEqual(tetali.asimetrias, tetali.identidades, aristas)
+            self.assertEqual(tetali.regulares, (regular,), aristas)
+            self.assertTrue(tetali.tetali_cierra, aristas)
+            self.assertEqual(
+                tetali.simetricas, (regular,), aristas
+            )
+            self.assertEqual(
+                tetali.diagonales_constantes, (regular,), aristas
+            )
+            self.assertTrue(tetali.simetria_cierra, aristas)
+            componentes = tetali.componentes[0]
+            pares = [
+                (origen, destino)
+                for origen in componentes
+                for destino in componentes
+                if origen != destino
+            ]
+            valores = dict(zip(pares, tetali.asimetrias[0]))
+            for (origen, destino), valor in zip(
+                pares, tetali.asimetrias[0]
+            ):
+                self.assertEqual(valor, -valores[(destino, origen)])
+        _sys.stderr.write(
+            "MEDICION | P-411c | H(u,v)-H(v,u) antisimetrica y simetria "
+            "solo regular | Fraction\n"
+        )
+
+    def test_p411d_el_sandwich_biarmonico_es_exacto_y_estricto(
+        self,
+    ) -> None:
+        for aristas, numero, traza, cuadrado, inferior, superior in (
+            (self._K4, 4, _Fraction(3, 4), _Fraction(3, 16), _Fraction(3, 16), _Fraction(9, 16)),
+            (self._C4, 4, _Fraction(5, 4), _Fraction(9, 16), _Fraction(25, 48), _Fraction(25, 16)),
+            (self._P4, 4, _Fraction(5, 2), _Fraction(13, 4), _Fraction(25, 12), _Fraction(25, 4)),
+            (self._P3, 3, _Fraction(4, 3), _Fraction(10, 9), _Fraction(8, 9), _Fraction(16, 9)),
+            (self._PAW, 4, _Fraction(19, 12), _Fraction(169, 144), _Fraction(361, 432), _Fraction(361, 144)),
+            (self._K13, 4, _Fraction(9, 4), _Fraction(33, 16), _Fraction(27, 16), _Fraction(81, 16)),
+        ):
+            tetali = _tetali_biarmonico(aristas, numero)
+            self.assertEqual(tetali.trazas, (traza,), aristas)
+            self.assertEqual(tetali.trazas_cuadradas, (cuadrado,), aristas)
+            self.assertEqual(tetali.inferiores, (inferior,), aristas)
+            self.assertEqual(tetali.superiores, (superior,), aristas)
+            self.assertEqual(
+                tetali.mitades, (numero * cuadrado,), aristas
+            )
+            self.assertEqual(tetali.degenerados, (False,), aristas)
+            self.assertEqual(
+                tetali.igualdades,
+                (cuadrado == inferior,),
+                aristas,
+            )
+            self.assertLessEqual(inferior, cuadrado, aristas)
+            self.assertLess(cuadrado, superior, aristas)
+            self.assertTrue(tetali.biarmonico_cierra, aristas)
+            self.assertTrue(tetali.sandwich_cierra, aristas)
+            self.assertTrue(tetali.estricto_cierra, aristas)
+            self.assertTrue(tetali.igualdad_cierra, aristas)
+        borde = _tetali_biarmonico(self._K2, 2)
+        self.assertEqual(borde.trazas, (_Fraction(1, 2),))
+        self.assertEqual(borde.trazas_cuadradas, (_Fraction(1, 4),))
+        self.assertEqual(borde.inferiores, (_Fraction(1, 4),))
+        self.assertEqual(borde.superiores, (_Fraction(1, 4),))
+        self.assertEqual(borde.degenerados, (True,))
+        self.assertEqual(borde.igualdades, (True,))
+        self.assertTrue(borde.sandwich_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-411d | 1/2 sum ||L+(e_u-e_v)||^2 = n tr(L+^2) y "
+            "sandwich | Fraction\n"
+        )
+
+    def test_p411e_el_sandwich_biarmonico_en_las_cinco_platonicas(
+        self,
+    ) -> None:
+        for nombre, aristas, numero, traza, cuadrado in self._BIARMONICO:
+            tetali = _tetali_biarmonico(aristas, numero)
+            self.assertEqual(tetali.trazas, (traza,), nombre)
+            self.assertEqual(tetali.trazas_cuadradas, (cuadrado,), nombre)
+            self.assertEqual(tetali.mitades, (numero * cuadrado,), nombre)
+            self.assertEqual(tetali.degenerados, (False,), nombre)
+            self.assertTrue(tetali.biarmonico_cierra, nombre)
+            self.assertTrue(tetali.sandwich_cierra, nombre)
+            self.assertTrue(tetali.estricto_cierra, nombre)
+            self.assertTrue(tetali.igualdad_cierra, nombre)
+            self.assertTrue(tetali.simetria_cierra, nombre)
+            self.assertEqual(
+                tetali.igualdades,
+                (aristas == self._TET,),
+                nombre,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-411e | traza y traza cuadrada de L+ en las cinco "
+            "platonicas | Fraction\n"
+        )
+
+    def test_p411f_las_platonicas_publican_sus_numeros_de_interseccion(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            grado,
+            diametro,
+            capas,
+            interseccion_b,
+            interseccion_c,
+            interseccion_a,
+        ) in self._INTERSECCIONES:
+            distancia = _distancia_regular_platonicos(aristas, numero)
+            self.assertEqual(distancia.vertices, (numero,), nombre)
+            self.assertEqual(distancia.diametros, (diametro,), nombre)
+            self.assertEqual(distancia.capas, (capas,), nombre)
+            self.assertEqual(
+                distancia.intersecciones_b, (interseccion_b,), nombre
+            )
+            self.assertEqual(
+                distancia.intersecciones_c, (interseccion_c,), nombre
+            )
+            self.assertEqual(
+                distancia.adyacencias_a, (interseccion_a,), nombre
+            )
+            self.assertEqual(distancia.regulares, (True,), nombre)
+            self.assertEqual(
+                distancia.uniformidades_resistencia,
+                ((True,) * (diametro + 1),),
+                nombre,
+            )
+            self.assertEqual(
+                distancia.uniformidades_impacto,
+                ((True,) * (diametro + 1),),
+                nombre,
+            )
+            for nivel in range(diametro + 1):
+                self.assertEqual(
+                    interseccion_c[nivel]
+                    + interseccion_a[nivel]
+                    + interseccion_b[nivel],
+                    grado,
+                    nombre,
+                )
+            self.assertTrue(distancia.regular_cierra, nombre)
+            self.assertTrue(distancia.recurrencia_cierra, nombre)
+            self.assertTrue(distancia.radial_cierra, nombre)
+            self.assertTrue(distancia.estructura_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-411f | numeros de interseccion exactos en las cinco "
+            "platonicas | int\n"
+        )
+
+    def test_p411g_la_recurrencia_radial_reproduce_las_resistencias(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            resistencias,
+            deltas,
+            recurrencias,
+        ) in self._RADIAL:
+            distancia = _distancia_regular_platonicos(aristas, numero)
+            self.assertEqual(
+                distancia.resistencias_capa, (resistencias,), nombre
+            )
+            self.assertEqual(distancia.deltas, (deltas,), nombre)
+            self.assertEqual(
+                distancia.recurrencias, (recurrencias,), nombre
+            )
+            self.assertEqual(
+                distancia.objetivos,
+                (
+                    (_Fraction(2, numero),) * len(recurrencias),
+                ),
+                nombre,
+            )
+            self.assertEqual(
+                distancia.deltas[0][0],
+                _Fraction(numero - 1, len(aristas)),
+                nombre,
+            )
+            self.assertTrue(distancia.recurrencia_cierra, nombre)
+            self.assertTrue(distancia.radial_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-411g | c_k Delta_{k-1} - b_k Delta_k = 2/n en las "
+            "cinco platonicas | Fraction\n"
+        )
+
+    def test_p411h_la_distancia_no_regular_se_publica_sin_refutar(
+        self,
+    ) -> None:
+        for aristas, numero, diametro in (
+            (self._P4, 4, 3),
+            (self._P3, 3, 2),
+            (self._PAW, 4, 2),
+        ):
+            distancia = _distancia_regular_platonicos(aristas, numero)
+            self.assertEqual(distancia.regulares, (False,), aristas)
+            self.assertFalse(distancia.regular_cierra, aristas)
+            self.assertEqual(distancia.diametros, (diametro,), aristas)
+            self.assertEqual(
+                len(distancia.recurrencias[0]), diametro - 1, aristas
+            )
+            self.assertEqual(
+                distancia.objetivos,
+                ((_Fraction(2, numero),) * (diametro - 1),),
+                aristas,
+            )
+            self.assertTrue(distancia.estructura_cierra, aristas)
+            self.assertNotEqual(
+                distancia.recurrencias, distancia.objetivos, aristas
+            )
+        ciclo = _distancia_regular_platonicos(self._C4, 4)
+        self.assertEqual(ciclo.regulares, (True,))
+        self.assertEqual(ciclo.recurrencias, ((_Fraction(1, 2),),))
+        self.assertEqual(ciclo.objetivos, ((_Fraction(1, 2),),))
+        self.assertTrue(ciclo.recurrencia_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-411h | P4, P3 y pata publican regular_cierra=False "
+            "sin refutar | Fraction\n"
+        )
+
+    def test_p411i_la_cascada_y_los_prefijos_del_anillo_son_estrictos(
+        self,
+    ) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, rayleigh_arboles_generadores=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                sturm_normalizado_cheeger=True,
+                kemeny_hitting_platonicos=True,
+                tetali_biarmonico=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                sturm_normalizado_cheeger=True,
+                kemeny_hitting_platonicos=True,
+                rayleigh_arboles_generadores=True,
+                distancia_regular_platonicos=True,
+            )
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "rayleigh_arboles_generadores",
+            "tetali_biarmonico",
+            "distancia_regular_platonicos",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for prefijo in ("rayleigh_", "tetali_", "distancia_"):
+            self.assertTrue(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-411i | cascada 41a -> 41b -> 41c estricta | "
+            "ContratoViolado\n"
+        )
+
+    def test_p411j_el_verificador_refuta_mutaciones_y_no_regresan_los_anillos(
+        self,
+    ) -> None:
+        red = self._completa()
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        objetivos = (
+            ("rayleigh_arboles", 0),
+            ("tetali_trazas", 0),
+            ("distancia_intersecciones_b", 0),
+        )
+        for clave, indice in objetivos:
+            alterado = _json.loads(_json.dumps(datos))
+            descomposicion = alterado["descomposiciones_mobius"][0]
+            descomposicion[clave][indice] = (
+                descomposicion[clave][indice] + 1
+                if isinstance(descomposicion[clave][indice], int)
+                else [descomposicion[clave][indice][0] + 1, descomposicion[clave][indice][1]]
+            )
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        self.assertEqual(
+            TestRedAnillo40._completa(self).digest(),
+            "c8ec77bf57327220d31411d8adeaf451b3e5c6776a46ef2f2e8aba91e9b50cd7",
+        )
+        self.assertEqual(
+            red.digest(),
+            "27b7de23d30ab925097925db124d0894fc070004a208446183b54a7515c74810",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(),
+            red.digest(),
+        )
+        plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-411j | mutaciones rehasheadas y anillos 5-40 "
+            "intactos | ContratoViolado\n"
         )

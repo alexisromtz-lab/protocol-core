@@ -2988,6 +2988,118 @@ digest (P-401i). Con las tres banderas encendidas la red de cuatro módulos
 firma `c8ec77bf…`.
 
 
+### Correlación de Rayleigh, asimetría de Tetali y distancia regular
+
+El anillo 41 apila tres lecturas nuevas sobre el 40, todas en `int` y
+`Fraction`, sin `float`, sin determinantes aproximados y sin red: la
+correlación negativa de Rayleigh sobre árboles de expansión, la asimetría de
+Tetali con su sandwich biarmónico y los números de intersección de las cinco
+platónicas con su recurrencia radial. La cascada opt-in es
+`kemeny_hitting_platonicos` → `rayleigh_arboles_generadores` (41a) →
+`tetali_biarmonico` (41b) → `distancia_regular_platonicos` (41c).
+
+**41a — la correlación de Rayleigh sobre árboles.** Sea `B` la matriz de
+incidencia `n × m` de una componente conexa `C` con `m` aristas unitarias y
+`L⁺` la pseudo-inversa de su laplaciano. La matriz de corte
+
+    P_cut = Bᵀ L⁺ B
+
+tiene diagonal `p_e = R_eff(e)`, la probabilidad de que la arista `e` esté en
+un árbol de expansión uniforme, porque `p_e = τ_e / τ(C)` con
+`τ_e = τ(C) − τ(C ∖ e)`. Sobre el reticulado de árboles la covarianza de los
+indicadores de arista es `p_e p_f − (P_cut)_{ef}²`, y la correlación de
+Rayleigh afirma que es no negativa para todo par de aristas,
+
+    0 ≤ p_e p_f − (P_cut)_{ef}² ≤ p_e p_f,
+
+con igualdad superior si y solo si `(P_cut)_{ef} = 0`. La diagonal suma la ley
+de Foster `Σ_e p_e = n_C − 1`. Los menores se contrastan contra el conteo
+determinantal por doble deleción
+`τ_{ef} = τ − τ_e − τ_f + τ(C ∖ {e, f})`. En la red de aristas paralelas las
+columnas se cuentan con multiplicidad.
+
+| sólido | `τ` | `p_e = R_eff` |
+|---|---|---|
+| tetraedro | `16` | `1/2` |
+| cubo | `384` | `7/12` |
+| octaedro | `384` | `5/12` |
+| icosaedro | `5184000` | `11/30` |
+| dodecaedro | `5184000` | `19/30` |
+
+**41b — la asimetría de Tetali y el sandwich biarmónico.** Para cada par
+ordenado `(u, v)` la identidad de Tetali expresa la asimetría del tiempo de
+impacto como una suma de resistencias ponderada por los grados,
+
+    H(u, v) − H(v, u) = Σ_w d_w (R_eff(v, w) − R_eff(u, w)).
+
+El término derecho es antisimétrico y se anula en todo grafo regular, de modo
+que allí `H` es simétrica; en general la simetría se publica como observación y
+solo se certifica la equivalencia, **en grafos regulares**, entre simetría de
+`H` y diagonal constante de `L⁺`. La métrica biarmónica `M2 = (L⁺)²` cierra
+
+    ½ Σ_{u,v} ‖L⁺(e_u − e_v)‖² = n_C · tr(L^{+2}),
+
+y la traza verifica el sandwich racional
+
+    (tr L⁺)² / (n_C − 1) ≤ tr(L^{+2}) < (tr L⁺)²
+
+para `n_C ≥ 3`. La cota inferior se alcanza si y solo si el grafo es completo
+con pesos uniformes; la superior es estricta en cuanto `L⁺` tiene rango mayor
+que uno. El caso `n_C < 3` es degenerado y no impone sandwich (en `K₂`, `L⁺`
+tiene rango uno y `tr(L^{+2}) = (tr L⁺)²`).
+
+| grafo | `tr L⁺` | `tr(L^{+2})` | igualdad inferior |
+|---|---|---|---|
+| `K₄` | `3/4` | `3/16` | sí |
+| `C₄` | `5/4` | `9/16` | no |
+| `Q₃` | `29/12` | `139/144` | no |
+| `K₂,₂,₂` | `13/12` | `35/144` | no |
+| ICO | `7/3` | `53/90` | no |
+| DOD | `137/15` | `3197/450` | no |
+
+**41c — números de intersección y recurrencia radial.** En un grafo conexo
+distancia-regular el número de vecinos de un vértice en las capas
+`L_{k−1}, L_k, L_{k+1}` de otro vértice a distancia `k` depende solo de `k`:
+son los números `c_k, a_k, b_k` con `c_k + a_k + b_k = d`, `b_0 = d`,
+`c_1 = 1` y `b_d = 0`. Con `R_k` la resistencia efectiva común entre vértices a
+distancia `k` y `Δ_k = R_{k+1} − R_k`, la recurrencia radial exacta es
+
+    c_k · Δ_{k−1} − b_k · Δ_k = 2 / n
+
+para `k = 1, …, d − 1`, junto con `Δ_0 = (n − 1)/m`. Las seis gráficas de
+intersección verdaderas son `K₄: {3; 3}`, `C₄: {2, 1; 1, 2}`,
+`Q₃: {3, 2, 1; 1, 2, 3}`, octaedro: `{4, 1; 1, 4}`,
+icosaedro: `{5, 2, 1; 1, 2, 5}` y dodecaedro: `{3, 2, 1, 1, 1; 1, 1, 1, 2, 3}`.
+El perfil de impacto `H_k` coincide con el publicado por el 40c.
+
+| sólido | `d` | `(b_k)` | `(c_k)` | `(a_k)` | `(Δ_k)` |
+|---|---|---|---|---|---|
+| tetraedro | 1 | `(3, 0)` | `(0, 1)` | `(0, 2)` | `(1/2)` |
+| cubo | 3 | `(3, 2, 1, 0)` | `(0, 1, 2, 3)` | `(0, 0, 0, 0)` | `(7/12, 1/6, 1/12)` |
+| octaedro | 2 | `(4, 1, 0)` | `(0, 1, 4)` | `(0, 2, 0)` | `(5/12, 1/12)` |
+| icosaedro | 3 | `(5, 2, 1, 0)` | `(0, 1, 2, 5)` | `(0, 2, 2, 0)` | `(11/30, 1/10, 1/30)` |
+| dodecaedro | 5 | `(3, 2, 1, 1, 1, 0)` | `(0, 1, 1, 1, 2, 3)` | `(0, 0, 1, 1, 0, 0)` | `(19/30, 4/15, 1/6, 1/15, 1/30)` |
+
+Fuera de la distancia regularidad —`P₄`, `P₃`, la pata— el anillo **no
+refuta**: publica `regular_cierra = False`, calcula igualmente recurrencias y
+objetivos y deja ver que `c_k Δ_{k−1} − b_k Δ_k ≠ 2/n`. Solo levanta
+`ContratoViolado` ante una falla estructural genuina (capas que no suman `n`,
+`b_0 ≠ d`, `c_1 ≠ 1`, `b_d ≠ 0`, `c_k + a_k + b_k ≠ d`) o, cuando todas las
+componentes son regulares, ante una recurrencia o una semilla radial que no
+cierran.
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 41 y los digests de los
+anillos 5 a 40 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38, `59cadba4…` del 39 y `c8ec77bf…` del
+40 intactas (P-411j). La cascada rechaza una bandera sin su lectura previa
+(P-411i) y el verificador autónomo recalcula la matriz de corte, la asimetría
+de Tetali y los números de intersección, refutando la mutación de un byte en
+cualquiera de ellos incluso después de rehashear el digest (P-411j). Con las
+tres banderas encendidas la red de cuatro módulos firma `27b7de23…`.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
