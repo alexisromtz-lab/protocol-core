@@ -2494,6 +2494,84 @@ anillos 5 a 34 son idénticos byte a byte (P-351i). La cascada rechaza una
 bandera sin su lectura previa (P-351g) y el verificador refuta la mutación de
 un byte incluso después de rehashear el digest (P-351j).
 
+### Árboles de Kirchhoff, identidades de Vieta y dualidad resistiva
+
+El anillo 36 cierra el arco espectral del 35 con tres piezas que solo usan
+enteros y `Fraction`: el conteo exacto de árboles de expansión por el
+teorema de Matrix-Tree, las identidades de Vieta leídas del polinomio
+reducido del laplaciano y la dualidad resistiva de los cinco sólidos
+platónicos. La cascada opt-in es
+`dualidad_platonicas` → `arboles_generadores_kirchhoff` (36a) →
+`invariantes_vieta_espectrales` (36b) → `dualidad_resistiva_planar` (36c).
+
+**36a — Matrix-Tree y descomposición por arista.** Para cada componente
+conexa `C` con `n_C` vértices y laplaciano `L_C`, el conteo de árboles de
+expansión es el cofactor
+
+    τ(C) = det(L_C^{(v)}),
+
+donde `L_C^{(v)}` es `L_C` sin la fila y la columna `v`; el determinante se
+evalúa con eliminación de Gauss sobre `Fraction` y se exige entero. Por la
+fórmula de Kirchhoff, la contribución de la arista `e` es
+
+    τ_e = τ(C) − τ(C ∖ e) = τ(C) · R_eff(e),
+
+que se certifica exacto y entero **y** coincide con `τ·R_eff(e)` del 25a.
+`τ(C ∖ e) = 0` si y solo si `e` es puente, y la ley global
+
+    Σ_{e∈C} τ_e = (n_C − 1) · τ(C)
+
+se comprueba por componente. En `K3` da `τ = 3` y `τ_e = 2` en cada arista;
+en `C4` da `4` y `3`; en `P4`, `P3`, `K_{1,3}` y `K2` da `τ = 1` con todas
+las aristas puente; en la pata `K4 ∖ e` da `τ = 3` y `τ_e = (2,2,2,3)`
+(P-361a, P-361b).
+
+**36b — identidades de Vieta espectrales.** Con el polinomio reducido
+`P̃_L(t) = det(tI − L)/t ∈ ℤ[t]` publicado en orden ascendente, de longitud
+`n` y con coeficiente principal `1`, Vieta sobre las raíces `λ_i = 0` y los
+`n` autovalores no nulos `λ_1 … λ_n` da
+
+    |P̃_L(0)| = |red[0]| = n · τ,
+    T₁ = −red[1]/red[0] = Σ_i 1/λ_i,
+    K_f = n · T₁ = e_{n−2}/τ,
+    T₂ = (red[1]² − 2·red[0]·red[2]) / red[0]² = Σ_i 1/λ_i².
+
+`T₁` y `K_f` se contrastan con la pseudoinversa (`K_f = n Σ_v L⁺_{vv}`) y `T₂`
+con `Σ_{u,v} (L⁺)_{uv}(L⁺)_{vu}`, ambos recalculados en aritmética racional.
+
+| sólido | `n` | `m` | `τ` | `τ_e` | `R_eff` | `T₁` | `K_f` | `T₂` |
+|---|---|---|---|---|---|---|---|---|
+| tetraedro | 4 | 6 | `16` | `8` | `1/2` | `3/4` | `3` | `3/16` |
+| cubo | 8 | 12 | `384` | `224` | `7/12` | `29/12` | `58/3` | `139/144` |
+| octaedro | 6 | 12 | `384` | `160` | `5/12` | `13/12` | `13/2` | `35/144` |
+| icosaedro | 12 | 30 | `5184000` | `1900800` | `11/30` | `7/3` | `28` | `53/90` |
+| dodecaedro | 20 | 30 | `5184000` | `3283200` | `19/30` | `137/15` | `548/3` | `3197/450` |
+
+El valor `3197/450` del dodecaedro sustituye a un `1823/300` que circulaba
+sin verificar; la recomputación exacta del segundo momento lo falsa
+(P-361d, P-361e, P-361f).
+
+**36c — dualidad resistiva planar.** Emparejadas las clases platónicas por
+su firma `(n, m, τ)`, la autodualidad del tetraedro y los pares cubo ↔
+octaedro e icosaedro ↔ dodecaedro satisfacen las tres leyes duales
+
+    τ(G) = τ(G*),   R_e + R_{e*} = 1,   τ_e + τ_{e*} = τ(G).
+
+Todas las comparaciones son enteras o racionales: `R_e + R_{e*} = 1` en
+`Fraction` y `τ_e + τ_{e*} = τ` en `int`, sin construir ninguna raíz
+irracional. La resistencia efectiva es uniforme por sólido (`1/2`, `7/12`,
+`5/12`, `11/30`, `19/30`), de modo que `R_e + R_{e*} = 1` se cumple arista a
+arista y `τ_e + τ_{e*} = τ` se cumple en cada par de aristas duales
+(P-361g, P-361h).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 36 y los digests de los
+anillos 5 a 35 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34 y `4082107…` del 35 intactas (P-361i). El
+verificador autónomo recalcula `τ`, `τ_e`, `R_eff`, el polinomio reducido y
+las tres leyes duales, y refuta la mutación de un byte incluso después de
+rehashear el digest (P-361j).
+
 
 ## 7. Lo que este objeto no hace — lista cerrada
 
@@ -2981,3 +3059,13 @@ un byte incluso después de rehashear el digest (P-351j).
 | cada campo del anillo 35 refuta su mutación, incluso rehasheada | P-351h |
 | sin banderas los anillos 5–34 no cambian byte a byte | P-351i |
 | el verificador refuta un byte movido y rehasheado con `ContratoViolado` | P-351j |
+| Matrix-Tree exacto `τ ∈ {1,3,4,16,384,5184000}` y puentes por `τ(C∖e) = 0` | P-361a |
+| `τ_e = τ·R_eff(e)` entero y `Σ_e τ_e = (n_C−1)τ` por componente | P-361b |
+| `τ` de las platónicas: `16, 384, 384, 5184000, 5184000` | P-361c |
+| `|P̃_L(0)| = n·τ` y `red` de longitud `n` con `red[-1] = 1` | P-361d |
+| `T₁ = −red[1]/red[0]` y `K_f = n·T₁` coinciden con la pseudoinversa | P-361e |
+| `T₂ = (red[1]² − 2·red[0]·red[2])/red[0]²` coincide con `Σ L⁺_{uv}L⁺_{vu}` | P-361f |
+| dualidad resistiva: `τ = τ*`, `R_e + R_{e*} = 1`, `τ_e + τ_{e*} = τ` | P-361g |
+| `R_eff` uniforme por sólido: `1/2, 7/12, 5/12, 11/30, 19/30` | P-361h |
+| sin banderas los anillos 5–35 no cambian byte a byte | P-361i |
+| el verificador refuta un byte movido y rehasheado con `ContratoViolado` | P-361j |

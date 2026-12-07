@@ -2298,6 +2298,15 @@ class FlujoTipado:
     #: Anillo 35c: publica la firma de dualidad planar y el sandwich de
     #: Cheeger-Buser. Exige `divergencia_foster_kirchhoff`.
     dualidad_platonicas: bool = False
+    #: Anillo 36a: publica el conteo exacto de arboles de expansion y la
+    #: descomposicion por arista. Exige `dualidad_platonicas`.
+    arboles_generadores_kirchhoff: bool = False
+    #: Anillo 36b: publica las identidades de Vieta espectrales. Exige
+    #: `arboles_generadores_kirchhoff`.
+    invariantes_vieta_espectrales: bool = False
+    #: Anillo 36c: publica la dualidad resistiva de las platonicas. Exige
+    #: `invariantes_vieta_espectrales`.
+    dualidad_resistiva_planar: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2690,6 +2699,21 @@ class FlujoTipado:
                 "dualidad_platonicas",
                 self.dualidad_platonicas,
                 self.divergencia_foster_kirchhoff,
+            ),
+            (
+                "arboles_generadores_kirchhoff",
+                self.arboles_generadores_kirchhoff,
+                self.dualidad_platonicas,
+            ),
+            (
+                "invariantes_vieta_espectrales",
+                self.invariantes_vieta_espectrales,
+                self.arboles_generadores_kirchhoff,
+            ),
+            (
+                "dualidad_resistiva_planar",
+                self.dualidad_resistiva_planar,
+                self.invariantes_vieta_espectrales,
             ),
         ):
             if not isinstance(valor, bool):
@@ -5001,6 +5025,140 @@ class DualidadPlatonicas:
 
 
 @dataclass(frozen=True)
+class ArbolesGeneradoresKirchhoff:
+    """Conteo exacto de arboles de expansion y descomposicion por arista (36a).
+
+    Para cada componente conexa `C` con `n` vertices y `m` aristas, el
+    teorema de Matrix-Tree da el numero de arboles de expansion
+
+        tau(C) = det(L_C^{(v)}),
+
+    el menor principal de orden `n - 1` del laplaciano combinatorio, calculado
+    con eliminacion de Gauss sobre `Fraction` (sin redondeo). Cada arista
+    publica su contribucion exacta
+
+        tau_e = tau(C) - tau(C \\ e) = tau(C) * R_eff(e),
+
+    que es entera porque la resistencia efectiva de una arista unitaria es
+    racional con denominador que divide a `tau(C)`. La arista `e` es puente si
+    y solo si `tau(C \\ e) = 0`, es decir `tau_e = tau(C)`. Sobre cada
+    componente la descomposicion cierra
+
+        sum_{e en C} tau_e = (n_C - 1) * tau(C),
+
+    la ley de Foster multiplicada por `tau(C)`. En el tetraedro `tau = 16` y
+    `tau_e = 8` por arista; en el cubo y el octaedro `tau = 384` con
+    `tau_e = 224` y `160`; en el icosaedro y el dodecaedro
+    `tau = 5 184 000` con `tau_e = 1 900 800` y `3 283 200`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    totales: Tuple[int, ...] = ()
+    aristas_ordenadas: Tuple[Tuple[int, int], ...] = ()
+    aristas_componente: Tuple[int, ...] = ()
+    decomposiciones: Tuple[int, ...] = ()
+    resistencias: Tuple[Fraction, ...] = ()
+    sumas: Tuple[int, ...] = ()
+    esperadas: Tuple[int, ...] = ()
+    puentes: Tuple[bool, ...] = ()
+    arboles_cierra: bool = True
+    descomposicion_cierra: bool = True
+    ley_cierra: bool = True
+    puente_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class InvariantesVietaEspectrales:
+    """Identidades de Vieta del polinomio reducido `P~_L(t)` (36b).
+
+    El polinomio caracteristico reducido `P~_L(t) = det(t I - L)/t` se publica
+    en `Z[t]` con coeficientes ascendentes y es monico de grado `n - 1`. Si
+    `e_k` son las funciones simetricas elementales de los autovalores no
+    nulos `lambda_i`, entonces
+
+        P~_L(t) = t^{n-1} - e_1 t^{n-2} + ... + (-1)^{n-1} e_{n-1},
+
+    y las identidades de Vieta en el extremo constante dan
+
+        |P~_L(0)| = e_{n-1} = n * tau(C),
+
+    porque el producto de los autovalores no nulos vale `n tau(C)`. La traza
+    inversa y su multiplicacion por `n`,
+
+        T1 = sum_i 1/lambda_i = -red[1] / red[0],
+        K_f = n * T1 = sum_v n * L^+_{vv},
+
+    coinciden con la constante de Kemeny del paseo simple. El segundo momento
+    inverso se obtiene de los tres coeficientes constantes
+
+        T2 = (red[1]^2 - 2 red[0] red[2]) / red[0]^2
+           = sum_i 1/lambda_i^2 = sum_{i,j} (L^+_{ij})^2,
+
+    y se contrasta con la traza de `(L^+)^2` recomputada desde la
+    pseudoinversa. En `K4`, `T1 = 3/4` y `T2 = 3/16`; en el cubo
+    `T1 = 29/12` y `T2 = 139/144`; en el octaedro `T1 = 13/12` y
+    `T2 = 35/144`; en el icosaedro `T1 = 7/3` y `T2 = 53/90`; en el
+    dodecaedro `T1 = 137/15` y `T2 = 3197/450`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    reducidos: Tuple[Tuple[int, ...], ...] = ()
+    totales: Tuple[int, ...] = ()
+    productos: Tuple[int, ...] = ()
+    productos_esperados: Tuple[int, ...] = ()
+    trazas_inversas: Tuple[Fraction, ...] = ()
+    kemenys: Tuple[Fraction, ...] = ()
+    kemenys_directos: Tuple[Fraction, ...] = ()
+    segundos_momentos: Tuple[Fraction, ...] = ()
+    segundos_directos: Tuple[Fraction, ...] = ()
+    producto_cierra: bool = True
+    traza_cierra: bool = True
+    kemeny_cierra: bool = True
+    momento_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class DualidadResistivaPlanar:
+    """Dualidad resistiva de los solidos de Plato y arboles duales (36c).
+
+    Los cinco grafos platonicos son arista-transitivos, de modo que su
+    resistencia efectiva es uniforme por arista. Sobre cada par dual
+    `(G, G*)` se certifican exactamente las tres leyes
+
+        tau(G) = tau(G*),
+        R_eff(e) + R_eff(e*) = 1,
+        tau_e + tau_{e*} = tau(G),
+
+    emparejando las aristas en orden canonico. El tetraedro es autodual
+    (`2 R = 1`, `2 tau_e = tau`); el cubo y el octaedro se intercambian
+    (`tau = 384`, `R = 7/12` y `5/12`); el icosaedro y el dodecaedro tambien
+    (`tau = 5 184 000`, `R = 11/30` y `19/30`). La parte combinatoria de la
+    dualidad la publica el anillo 35c con los conteos de Euler; este anillo
+    agrega las leyes numericas de `tau`, `R_eff` y `tau_e`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    clases: Tuple[str, ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    totales: Tuple[int, ...] = ()
+    aristas_ordenadas: Tuple[Tuple[int, int], ...] = ()
+    aristas_componente: Tuple[int, ...] = ()
+    resistencias: Tuple[Fraction, ...] = ()
+    decomposiciones: Tuple[int, ...] = ()
+    uniformes: Tuple[bool, ...] = ()
+    pares: Tuple[Tuple[int, int], ...] = ()
+    uniformidad_cierra: bool = True
+    descomposicion_cierra: bool = True
+    tau_dual_cierra: bool = True
+    resistencia_dual_cierra: bool = True
+    arista_dual_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -5174,6 +5332,15 @@ class DescomposicionMobius:
     #: Anillo 35c: firma de dualidad planar y sandwich de Cheeger-Buser.
     #: Exige `divergencia_foster_kirchhoff`.
     dualidad_platonicas: Optional[DualidadPlatonicas] = None
+    #: Anillo 36a: conteo exacto de arboles de expansion y descomposicion
+    #: por arista. Exige `dualidad_platonicas`.
+    arboles_generadores_kirchhoff: Optional[ArbolesGeneradoresKirchhoff] = None
+    #: Anillo 36b: identidades de Vieta del polinomio reducido. Exige
+    #: `arboles_generadores_kirchhoff`.
+    invariantes_vieta_espectrales: Optional[InvariantesVietaEspectrales] = None
+    #: Anillo 36c: dualidad resistiva de las platonicas. Exige
+    #: `invariantes_vieta_espectrales`.
+    dualidad_resistiva_planar: Optional[DualidadResistivaPlanar] = None
 
 
 def _granularidad_de_conversiones(
@@ -16433,6 +16600,422 @@ def _dualidad_platonicas(
     )
 
 
+def _laplaciano_de_componente(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> List[List[int]]:
+    """Laplaciano combinatorio de una componente en coordenadas locales."""
+
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    tamano = len(componente)
+    laplaciano = [[0] * tamano for _ in range(tamano)]
+    for primero, segundo in locales:
+        izquierda = posicion[primero]
+        derecha = posicion[segundo]
+        laplaciano[izquierda][izquierda] += 1
+        laplaciano[derecha][derecha] += 1
+        laplaciano[izquierda][derecha] -= 1
+        laplaciano[derecha][izquierda] -= 1
+    return laplaciano
+
+
+def _arboles_de_componente(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> int:
+    """`tau(C) = det(L_C^{(v)})` por Matrix-Tree; `1` en el vertice aislado."""
+
+    tamano = len(componente)
+    if tamano <= 1:
+        return 1
+    laplaciano = _laplaciano_de_componente(locales, componente)
+    menor = [fila[:-1] for fila in laplaciano[:-1]]
+    return _determinante_entero(menor)
+
+
+def _arboles_generadores_kirchhoff(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> ArbolesGeneradoresKirchhoff:
+    """Conteo exacto de arboles y descomposicion por arista (36a)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    totales: List[int] = []
+    aristas_publicadas: List[Tuple[int, int]] = []
+    aristas_componente: List[int] = []
+    decomposiciones: List[int] = []
+    resistencias: List[Fraction] = []
+    sumas: List[int] = []
+    esperadas: List[int] = []
+    puentes: List[bool] = []
+    arboles_cierra = True
+    descomposicion_cierra = True
+    ley_cierra = True
+    puente_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        total = _arboles_de_componente(locales, componente)
+        if total <= 0:
+            arboles_cierra = False
+        suma = 0
+        for primero, segundo in locales:
+            restantes = [
+                par
+                for par in locales
+                if par != (primero, segundo)
+            ]
+            sin_arista = _arboles_de_componente(restantes, componente)
+            contribucion = total - sin_arista
+            resistencia = _resistencia_efectiva(pseudo, primero, segundo)
+            if contribucion != total * resistencia:
+                descomposicion_cierra = False
+            es_puente = sin_arista == 0
+            if es_puente != (contribucion == total):
+                puente_cierra = False
+            suma += contribucion
+            aristas_publicadas.append((primero, segundo))
+            aristas_componente.append(indice)
+            decomposiciones.append(contribucion)
+            resistencias.append(resistencia)
+            puentes.append(es_puente)
+        esperada = (tamano - 1) * total
+        sumas.append(suma)
+        esperadas.append(esperada)
+        if suma != esperada:
+            ley_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        totales.append(total)
+    if not (
+        arboles_cierra
+        and descomposicion_cierra
+        and ley_cierra
+        and puente_cierra
+    ):
+        raise ContratoViolado(
+            "el conteo de arboles no cierra",
+            arboles=arboles_cierra,
+            descomposicion=descomposicion_cierra,
+            ley=ley_cierra,
+            puente=puente_cierra,
+        )
+    return ArbolesGeneradoresKirchhoff(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        totales=tuple(totales),
+        aristas_ordenadas=tuple(aristas_publicadas),
+        aristas_componente=tuple(aristas_componente),
+        decomposiciones=tuple(decomposiciones),
+        resistencias=tuple(resistencias),
+        sumas=tuple(sumas),
+        esperadas=tuple(esperadas),
+        puentes=tuple(puentes),
+        arboles_cierra=arboles_cierra,
+        descomposicion_cierra=descomposicion_cierra,
+        ley_cierra=ley_cierra,
+        puente_cierra=puente_cierra,
+    )
+
+
+def _invariantes_vieta_espectrales(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> InvariantesVietaEspectrales:
+    """Identidades de Vieta del polinomio reducido (36b)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    reducidos: List[Tuple[int, ...]] = []
+    totales: List[int] = []
+    productos: List[int] = []
+    productos_esperados: List[int] = []
+    trazas: List[Fraction] = []
+    kemenys: List[Fraction] = []
+    kemenys_directos: List[Fraction] = []
+    momentos: List[Fraction] = []
+    momentos_directos: List[Fraction] = []
+    producto_cierra = True
+    traza_cierra = True
+    kemeny_cierra = True
+    momento_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        total = _arboles_de_componente(locales, componente)
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        reducido = _reducido_del_laplaciano(laplaciano)
+        constante = reducido[0] if len(reducido) > 0 else 0
+        lineal = reducido[1] if len(reducido) > 1 else 0
+        cuadratico = reducido[2] if len(reducido) > 2 else 0
+        producto = abs(constante)
+        esperado = tamano * total
+        if producto != esperado:
+            producto_cierra = False
+        if constante == 0:
+            traza_cierra = False
+            traza_inversa = Fraction(0)
+            segundo = Fraction(0)
+        else:
+            traza_inversa = Fraction(-lineal, constante)
+            segundo = Fraction(
+                lineal * lineal - 2 * constante * cuadratico,
+                constante * constante,
+            )
+        kemeny = Fraction(tamano) * traza_inversa
+        kemeny_directo = Fraction(tamano) * sum(
+            (pseudo[vertice][vertice] for vertice in componente), Fraction(0)
+        )
+        if kemeny != kemeny_directo:
+            kemeny_cierra = False
+        segundo_directo = sum(
+            (
+                pseudo[primero][segundo_vertice]
+                * pseudo[segundo_vertice][primero]
+                for primero in componente
+                for segundo_vertice in componente
+            ),
+            Fraction(0),
+        )
+        if segundo != segundo_directo:
+            momento_cierra = False
+        vertices.append(tamano)
+        reducidos.append(tuple(int(valor) for valor in reducido))
+        totales.append(total)
+        productos.append(producto)
+        productos_esperados.append(esperado)
+        trazas.append(traza_inversa)
+        kemenys.append(kemeny)
+        kemenys_directos.append(kemeny_directo)
+        momentos.append(segundo)
+        momentos_directos.append(segundo_directo)
+    if not (
+        producto_cierra and traza_cierra and kemeny_cierra and momento_cierra
+    ):
+        raise ContratoViolado(
+            "las identidades de Vieta no cierran",
+            producto=producto_cierra,
+            traza=traza_cierra,
+            kemeny=kemeny_cierra,
+            momento=momento_cierra,
+        )
+    return InvariantesVietaEspectrales(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        reducidos=tuple(reducidos),
+        totales=tuple(totales),
+        productos=tuple(productos),
+        productos_esperados=tuple(productos_esperados),
+        trazas_inversas=tuple(trazas),
+        kemenys=tuple(kemenys),
+        kemenys_directos=tuple(kemenys_directos),
+        segundos_momentos=tuple(momentos),
+        segundos_directos=tuple(momentos_directos),
+        producto_cierra=producto_cierra,
+        traza_cierra=traza_cierra,
+        kemeny_cierra=kemeny_cierra,
+        momento_cierra=momento_cierra,
+    )
+
+
+_CLASES_PLATONICAS = {
+    (4, 6, 16): "tetraedro",
+    (8, 12, 384): "cubo",
+    (6, 12, 384): "octaedro",
+    (12, 30, 5184000): "icosaedro",
+    (20, 30, 5184000): "dodecaedro",
+}
+
+_DUAL_PLATONICO = {
+    "tetraedro": "tetraedro",
+    "cubo": "octaedro",
+    "octaedro": "cubo",
+    "icosaedro": "dodecaedro",
+    "dodecaedro": "icosaedro",
+}
+
+
+def _dualidad_resistiva_planar(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> DualidadResistivaPlanar:
+    """Dualidad resistiva de las platonicas y arboles duales (36c)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    clases: List[str] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    totales: List[int] = []
+    aristas_publicadas: List[Tuple[int, int]] = []
+    aristas_componente: List[int] = []
+    resistencias: List[Fraction] = []
+    decomposiciones: List[int] = []
+    uniformes: List[bool] = []
+    edges_por_componente: List[List[Tuple[int, int]]] = []
+    decomps_por_componente: List[List[int]] = []
+    resistencias_por_componente: List[List[Fraction]] = []
+    uniformidad_cierra = True
+    descomposicion_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        total = _arboles_de_componente(locales, componente)
+        clase = _CLASES_PLATONICAS.get((tamano, len(locales), total), "otro")
+        locales_edges: List[Tuple[int, int]] = []
+        locales_decomps: List[int] = []
+        locales_resistencias: List[Fraction] = []
+        for primero, segundo in locales:
+            restantes = [
+                par
+                for par in locales
+                if par != (primero, segundo)
+            ]
+            sin_arista = _arboles_de_componente(restantes, componente)
+            contribucion = total - sin_arista
+            resistencia = _resistencia_efectiva(pseudo, primero, segundo)
+            if contribucion != total * resistencia:
+                descomposicion_cierra = False
+            locales_edges.append((primero, segundo))
+            locales_decomps.append(contribucion)
+            locales_resistencias.append(resistencia)
+            aristas_publicadas.append((primero, segundo))
+            aristas_componente.append(indice)
+            decomposiciones.append(contribucion)
+            resistencias.append(resistencia)
+        uniforme = len(set(locales_resistencias)) <= 1
+        if clase != "otro" and not uniforme:
+            uniformidad_cierra = False
+        if sum(locales_decomps, 0) != (tamano - 1) * total:
+            descomposicion_cierra = False
+        clases.append(clase)
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        totales.append(total)
+        uniformes.append(uniforme)
+        edges_por_componente.append(locales_edges)
+        decomps_por_componente.append(locales_decomps)
+        resistencias_por_componente.append(locales_resistencias)
+    pares: List[Tuple[int, int]] = []
+    usados: set = set()
+    for indice, clase in enumerate(clases):
+        if indice in usados or clase == "otro":
+            continue
+        dual = _DUAL_PLATONICO[clase]
+        if dual == clase:
+            pares.append((indice, indice))
+            usados.add(indice)
+            continue
+        for otro in range(indice + 1, len(clases)):
+            if otro in usados:
+                continue
+            if clases[otro] == dual:
+                pares.append((indice, otro))
+                usados.add(indice)
+                usados.add(otro)
+                break
+    tau_dual_cierra = True
+    resistencia_dual_cierra = True
+    arista_dual_cierra = True
+    for izquierda, derecha in pares:
+        total_izquierda = totales[izquierda]
+        if total_izquierda != totales[derecha]:
+            tau_dual_cierra = False
+        if izquierda == derecha:
+            resistencias_izquierda = resistencias_por_componente[izquierda]
+            if any(
+                2 * valor != 1 for valor in resistencias_izquierda
+            ):
+                resistencia_dual_cierra = False
+            for contribucion in decomps_por_componente[izquierda]:
+                if 2 * contribucion != total_izquierda:
+                    arista_dual_cierra = False
+            continue
+        resistencias_izquierda = resistencias_por_componente[izquierda]
+        resistencias_derecha = resistencias_por_componente[derecha]
+        if len(resistencias_izquierda) != len(resistencias_derecha):
+            resistencia_dual_cierra = False
+        else:
+            for valor_izquierda, valor_derecha in zip(
+                resistencias_izquierda, resistencias_derecha
+            ):
+                if valor_izquierda + valor_derecha != 1:
+                    resistencia_dual_cierra = False
+        decomps_izquierda = decomps_por_componente[izquierda]
+        decomps_derecha = decomps_por_componente[derecha]
+        if len(decomps_izquierda) != len(decomps_derecha):
+            arista_dual_cierra = False
+        else:
+            for valor_izquierda, valor_derecha in zip(
+                decomps_izquierda, decomps_derecha
+            ):
+                if valor_izquierda + valor_derecha != total_izquierda:
+                    arista_dual_cierra = False
+    if not (
+        uniformidad_cierra
+        and descomposicion_cierra
+        and tau_dual_cierra
+        and resistencia_dual_cierra
+        and arista_dual_cierra
+    ):
+        raise ContratoViolado(
+            "la dualidad resistiva no cierra",
+            uniformidad=uniformidad_cierra,
+            descomposicion=descomposicion_cierra,
+            tau=tau_dual_cierra,
+            resistencia=resistencia_dual_cierra,
+            arista=arista_dual_cierra,
+        )
+    return DualidadResistivaPlanar(
+        componentes=componentes,
+        clases=tuple(clases),
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        totales=tuple(totales),
+        aristas_ordenadas=tuple(aristas_publicadas),
+        aristas_componente=tuple(aristas_componente),
+        resistencias=tuple(resistencias),
+        decomposiciones=tuple(decomposiciones),
+        uniformes=tuple(uniformes),
+        pares=tuple(pares),
+        uniformidad_cierra=uniformidad_cierra,
+        descomposicion_cierra=descomposicion_cierra,
+        tau_dual_cierra=tau_dual_cierra,
+        resistencia_dual_cierra=resistencia_dual_cierra,
+        arista_dual_cierra=arista_dual_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -16488,6 +17071,9 @@ def _descomposicion_mobius_de_corte(
     con_participacion_biarmonica: bool = False,
     con_divergencia_foster: bool = False,
     con_dualidad_platonicas: bool = False,
+    con_arboles_generadores: bool = False,
+    con_vieta: bool = False,
+    con_dualidad_resistiva: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -16622,6 +17208,9 @@ def _descomposicion_mobius_de_corte(
     participacion_biarmonica = None
     divergencia_foster = None
     dualidad_platonicas = None
+    arboles_generadores = None
+    vieta = None
+    dualidad_resistiva = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -16908,6 +17497,24 @@ def _descomposicion_mobius_de_corte(
                                                                         aristas_nervio, k
                                                                     )
                                                                 )
+                                                                if con_arboles_generadores:
+                                                                    arboles_generadores = (
+                                                                        _arboles_generadores_kirchhoff(
+                                                                            aristas_nervio, k
+                                                                        )
+                                                                    )
+                                                                    if con_vieta:
+                                                                        vieta = (
+                                                                            _invariantes_vieta_espectrales(
+                                                                                aristas_nervio, k
+                                                                            )
+                                                                        )
+                                                                        if con_dualidad_resistiva:
+                                                                            dualidad_resistiva = (
+                                                                                _dualidad_resistiva_planar(
+                                                                                    aristas_nervio, k
+                                                                                )
+                                                                            )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -16987,6 +17594,9 @@ def _descomposicion_mobius_de_corte(
         participacion_biarmonica=participacion_biarmonica,
         divergencia_foster_kirchhoff=divergencia_foster,
         dualidad_platonicas=dualidad_platonicas,
+        arboles_generadores_kirchhoff=arboles_generadores,
+        invariantes_vieta_espectrales=vieta,
+        dualidad_resistiva_planar=dualidad_resistiva,
     )
 
 
@@ -18052,6 +18662,9 @@ def _descomposicion_mobius_dict(
     participacion_biarmonica: bool = False,
     divergencia_foster_kirchhoff: bool = False,
     dualidad_platonicas: bool = False,
+    arboles_generadores_kirchhoff: bool = False,
+    invariantes_vieta_espectrales: bool = False,
+    dualidad_resistiva_planar: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -19385,6 +19998,112 @@ def _descomposicion_mobius_dict(
         cuerpo["dualidad_reducido_cierra"] = dualidad.reducido_cierra
         cuerpo["dualidad_psd_cierra"] = dualidad.psd_cierra
         cuerpo["dualidad_sandwich_cierra"] = dualidad.sandwich_cierra
+    arboles = descomposicion.arboles_generadores_kirchhoff
+    if arboles_generadores_kirchhoff and arboles is not None:
+        cuerpo["arboles_componentes"] = [
+            list(componente) for componente in arboles.componentes
+        ]
+        cuerpo["arboles_vertices"] = list(arboles.vertices)
+        cuerpo["arboles_aristas"] = list(arboles.aristas)
+        cuerpo["arboles_totales"] = list(arboles.totales)
+        cuerpo["arboles_aristas_ordenadas"] = [
+            list(par) for par in arboles.aristas_ordenadas
+        ]
+        cuerpo["arboles_aristas_componente"] = list(
+            arboles.aristas_componente
+        )
+        cuerpo["arboles_decomposiciones"] = list(arboles.decomposiciones)
+        cuerpo["arboles_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in arboles.resistencias
+        ]
+        cuerpo["arboles_sumas"] = list(arboles.sumas)
+        cuerpo["arboles_esperadas"] = list(arboles.esperadas)
+        cuerpo["arboles_puentes"] = list(arboles.puentes)
+        cuerpo["arboles_cierra"] = arboles.arboles_cierra
+        cuerpo["arboles_decomposicion_cierra"] = (
+            arboles.descomposicion_cierra
+        )
+        cuerpo["arboles_ley_cierra"] = arboles.ley_cierra
+        cuerpo["arboles_puente_cierra"] = arboles.puente_cierra
+    vieta = descomposicion.invariantes_vieta_espectrales
+    if invariantes_vieta_espectrales and vieta is not None:
+        cuerpo["vieta_componentes"] = [
+            list(componente) for componente in vieta.componentes
+        ]
+        cuerpo["vieta_vertices"] = list(vieta.vertices)
+        cuerpo["vieta_reducidos"] = [
+            list(reducido) for reducido in vieta.reducidos
+        ]
+        cuerpo["vieta_totales"] = list(vieta.totales)
+        cuerpo["vieta_productos"] = list(vieta.productos)
+        cuerpo["vieta_productos_esperados"] = list(
+            vieta.productos_esperados
+        )
+        cuerpo["vieta_trazas_inversas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in vieta.trazas_inversas
+        ]
+        cuerpo["vieta_kemenys"] = [
+            [valor.numerator, valor.denominator] for valor in vieta.kemenys
+        ]
+        cuerpo["vieta_kemenys_directos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in vieta.kemenys_directos
+        ]
+        cuerpo["vieta_segundos_momentos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in vieta.segundos_momentos
+        ]
+        cuerpo["vieta_segundos_directos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in vieta.segundos_directos
+        ]
+        cuerpo["vieta_producto_cierra"] = vieta.producto_cierra
+        cuerpo["vieta_traza_cierra"] = vieta.traza_cierra
+        cuerpo["vieta_kemeny_cierra"] = vieta.kemeny_cierra
+        cuerpo["vieta_momento_cierra"] = vieta.momento_cierra
+    resistiva = descomposicion.dualidad_resistiva_planar
+    if dualidad_resistiva_planar and resistiva is not None:
+        cuerpo["dualidad_resistiva_componentes"] = [
+            list(componente) for componente in resistiva.componentes
+        ]
+        cuerpo["dualidad_resistiva_clases"] = list(resistiva.clases)
+        cuerpo["dualidad_resistiva_vertices"] = list(resistiva.vertices)
+        cuerpo["dualidad_resistiva_aristas"] = list(resistiva.aristas)
+        cuerpo["dualidad_resistiva_totales"] = list(resistiva.totales)
+        cuerpo["dualidad_resistiva_aristas_ordenadas"] = [
+            list(par) for par in resistiva.aristas_ordenadas
+        ]
+        cuerpo["dualidad_resistiva_aristas_componente"] = list(
+            resistiva.aristas_componente
+        )
+        cuerpo["dualidad_resistiva_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in resistiva.resistencias
+        ]
+        cuerpo["dualidad_resistiva_decomposiciones"] = list(
+            resistiva.decomposiciones
+        )
+        cuerpo["dualidad_resistiva_uniformes"] = list(resistiva.uniformes)
+        cuerpo["dualidad_resistiva_pares"] = [
+            list(par) for par in resistiva.pares
+        ]
+        cuerpo["dualidad_resistiva_uniformidad_cierra"] = (
+            resistiva.uniformidad_cierra
+        )
+        cuerpo["dualidad_resistiva_decomposicion_cierra"] = (
+            resistiva.descomposicion_cierra
+        )
+        cuerpo["dualidad_resistiva_tau_dual_cierra"] = (
+            resistiva.tau_dual_cierra
+        )
+        cuerpo["dualidad_resistiva_resistencia_dual_cierra"] = (
+            resistiva.resistencia_dual_cierra
+        )
+        cuerpo["dualidad_resistiva_arista_dual_cierra"] = (
+            resistiva.arista_dual_cierra
+        )
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -20408,6 +21127,15 @@ def _analisis_cortes(
                         ),
                         con_dualidad_platonicas=(
                             flujo_tipado.dualidad_platonicas
+                        ),
+                        con_arboles_generadores=(
+                            flujo_tipado.arboles_generadores_kirchhoff
+                        ),
+                        con_vieta=(
+                            flujo_tipado.invariantes_vieta_espectrales
+                        ),
+                        con_dualidad_resistiva=(
+                            flujo_tipado.dualidad_resistiva_planar
                         ),
                     )
                     if descomposicion is not None:
@@ -22062,6 +22790,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["divergencia_foster_kirchhoff"] = True
             if self.flujo_tipado.dualidad_platonicas:
                 cuerpo["flujo_tipado"]["dualidad_platonicas"] = True
+            if self.flujo_tipado.arboles_generadores_kirchhoff:
+                cuerpo["flujo_tipado"]["arboles_generadores_kirchhoff"] = True
+            if self.flujo_tipado.invariantes_vieta_espectrales:
+                cuerpo["flujo_tipado"]["invariantes_vieta_espectrales"] = True
+            if self.flujo_tipado.dualidad_resistiva_planar:
+                cuerpo["flujo_tipado"]["dualidad_resistiva_planar"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -22383,6 +23117,15 @@ class ReciboRed:
                         ),
                         dualidad_platonicas=(
                             self.flujo_tipado.dualidad_platonicas
+                        ),
+                        arboles_generadores_kirchhoff=(
+                            self.flujo_tipado.arboles_generadores_kirchhoff
+                        ),
+                        invariantes_vieta_espectrales=(
+                            self.flujo_tipado.invariantes_vieta_espectrales
+                        ),
+                        dualidad_resistiva_planar=(
+                            self.flujo_tipado.dualidad_resistiva_planar
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -23112,6 +23855,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la dualidad de platonicas del caudal no es un booleano"
             )
+        crudo_arboles_generadores_kirchhoff = crudo_tipado.get(
+            "arboles_generadores_kirchhoff", False
+        )
+        if not isinstance(crudo_arboles_generadores_kirchhoff, bool):
+            raise ContratoViolado(
+                "los arboles de Kirchhoff del caudal no son un booleano"
+            )
+        crudo_invariantes_vieta_espectrales = crudo_tipado.get(
+            "invariantes_vieta_espectrales", False
+        )
+        if not isinstance(crudo_invariantes_vieta_espectrales, bool):
+            raise ContratoViolado(
+                "las identidades de Vieta del caudal no son un booleano"
+            )
+        crudo_dualidad_resistiva_planar = crudo_tipado.get(
+            "dualidad_resistiva_planar", False
+        )
+        if not isinstance(crudo_dualidad_resistiva_planar, bool):
+            raise ContratoViolado(
+                "la dualidad resistiva del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -23231,6 +23995,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_participacion_biarmonica,
             crudo_divergencia_foster_kirchhoff,
             crudo_dualidad_platonicas,
+            crudo_arboles_generadores_kirchhoff,
+            crudo_invariantes_vieta_espectrales,
+            crudo_dualidad_resistiva_planar,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

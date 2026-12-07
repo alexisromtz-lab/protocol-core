@@ -3924,6 +3924,9 @@ def _red_de_prueba(
     participacion_biarmonica: bool = False,
     divergencia_foster_kirchhoff: bool = False,
     dualidad_platonicas: bool = False,
+    arboles_generadores_kirchhoff: bool = False,
+    invariantes_vieta_espectrales: bool = False,
+    dualidad_resistiva_planar: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4017,6 +4020,9 @@ def _red_de_prueba(
             participacion_biarmonica,
             divergencia_foster_kirchhoff,
             dualidad_platonicas,
+            arboles_generadores_kirchhoff,
+            invariantes_vieta_espectrales,
+            dualidad_resistiva_planar,
         ),
     )
 
@@ -6840,6 +6846,163 @@ def _auto_test_anillo35(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo36(directorio: str) -> int:
+    """Ejercita Kirchhoff, Vieta y la dualidad resistiva (36).
+
+    Sobre el mismo `K4` sintetico el anillo 36 publica `tau = 16`, `tau_e = 8`
+    por arista y `sum tau_e = 3 tau = 48`; el polinomio reducido tiene
+    `|P~_L(0)| = 4 tau = 64`, traza inversa `3/4`, Kemeny `3` y segundo
+    momento `3/16`; la dualidad resistiva reconoce el tetraedro con `R = 1/2`
+    y la ley autodual `tau_e + tau_e = tau`. La cascada rechaza una bandera
+    sin su dependencia y la red revalida por la puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("arboles_vertices") != [4]
+        or datos.get("arboles_aristas") != [6]
+        or datos.get("arboles_totales") != [16]
+        or datos.get("arboles_decomposiciones") != [8] * 6
+        or datos.get("arboles_resistencias") != [[1, 2]] * 6
+        or datos.get("arboles_sumas") != [48]
+        or datos.get("arboles_esperadas") != [48]
+        or datos.get("arboles_puentes") != [False] * 6
+        or datos.get("arboles_cierra") is not True
+        or datos.get("arboles_decomposicion_cierra") is not True
+        or datos.get("arboles_ley_cierra") is not True
+        or datos.get("arboles_puente_cierra") is not True
+        or datos.get("vieta_vertices") != [4]
+        or datos.get("vieta_totales") != [16]
+        or datos.get("vieta_productos") != [64]
+        or datos.get("vieta_productos_esperados") != [64]
+        or datos.get("vieta_trazas_inversas") != [[3, 4]]
+        or datos.get("vieta_kemenys") != [[3, 1]]
+        or datos.get("vieta_kemenys_directos") != [[3, 1]]
+        or datos.get("vieta_segundos_momentos") != [[3, 16]]
+        or datos.get("vieta_segundos_directos") != [[3, 16]]
+        or datos.get("vieta_producto_cierra") is not True
+        or datos.get("vieta_traza_cierra") is not True
+        or datos.get("vieta_kemeny_cierra") is not True
+        or datos.get("vieta_momento_cierra") is not True
+        or datos.get("dualidad_resistiva_clases") != ["tetraedro"]
+        or datos.get("dualidad_resistiva_totales") != [16]
+        or datos.get("dualidad_resistiva_resistencias") != [[1, 2]] * 6
+        or datos.get("dualidad_resistiva_decomposiciones") != [8] * 6
+        or datos.get("dualidad_resistiva_uniformes") != [True]
+        or datos.get("dualidad_resistiva_pares") != [[0, 0]]
+        or datos.get("dualidad_resistiva_uniformidad_cierra") is not True
+        or datos.get("dualidad_resistiva_decomposicion_cierra") is not True
+        or datos.get("dualidad_resistiva_tau_dual_cierra") is not True
+        or datos.get("dualidad_resistiva_resistencia_dual_cierra") is not True
+        or datos.get("dualidad_resistiva_arista_dual_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 36 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 36 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("arboles_generadores_kirchhoff", "dualidad_platonicas"),
+        ("invariantes_vieta_espectrales", "arboles_generadores_kirchhoff"),
+        ("dualidad_resistiva_planar", "invariantes_vieta_espectrales"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 36 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -7004,7 +7167,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # el verificador.
         if _auto_test_anillo35(segundo) != 0:
             return 1
-        print("AUTOTEST | 34 comprobaciones | conforme")
+        # 35 · los casos sinteticos del anillo 36 (arboles de Kirchhoff,
+        # identidades de Vieta y dualidad resistiva) pasan por el verificador.
+        if _auto_test_anillo36(segundo) != 0:
+            return 1
+        print("AUTOTEST | 35 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

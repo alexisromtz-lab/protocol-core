@@ -162,6 +162,9 @@ from protocol.composicion import (  # noqa: E402
     _participacion_biarmonica,
     _divergencia_foster_kirchhoff,
     _dualidad_platonicas,
+    _arboles_generadores_kirchhoff,
+    _invariantes_vieta_espectrales,
+    _dualidad_resistiva_planar,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14422,6 +14425,9 @@ class TestRedAnillo31(_unittest.TestCase):
         participacion_biarmonica: bool = False,
         divergencia_foster_kirchhoff: bool = False,
         dualidad_platonicas: bool = False,
+        arboles_generadores_kirchhoff: bool = False,
+        invariantes_vieta_espectrales: bool = False,
+        dualidad_resistiva_planar: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14520,6 +14526,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 participacion_biarmonica=participacion_biarmonica,
                 divergencia_foster_kirchhoff=divergencia_foster_kirchhoff,
                 dualidad_platonicas=dualidad_platonicas,
+                arboles_generadores_kirchhoff=arboles_generadores_kirchhoff,
+                invariantes_vieta_espectrales=invariantes_vieta_espectrales,
+                dualidad_resistiva_planar=dualidad_resistiva_planar,
             ),
         )
 
@@ -16945,5 +16954,330 @@ class TestRedAnillo35(_unittest.TestCase):
         self.assertEqual(desde_dict_red(datos).digest(), red.digest())
         _sys.stderr.write(
             "MEDICION | P-351j | mutacion de un byte rehasheada | "
+            "ContratoViolado\n"
+        )
+
+
+class TestRedAnillo36(_unittest.TestCase):
+    """Falsadores del anillo 36: Kirchhoff, Vieta y dualidad resistiva."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K3 = ((0, 1), (1, 2), (2, 0))
+    _K4 = TestRedAnillo35._K4
+    _C4 = TestRedAnillo35._C4
+    _P4 = TestRedAnillo35._P4
+    _P3 = TestRedAnillo35._P3
+    _K13 = TestRedAnillo35._K13
+    _PAW = TestRedAnillo35._PAW
+    _K2 = TestRedAnillo35._K2
+    _TET = TestRedAnillo35._TET
+    _CUBE = TestRedAnillo35._CUBE
+    _OCT = TestRedAnillo35._OCT
+    _ICO = TestRedAnillo35._ICO
+    _DOD = TestRedAnillo35._DOD
+
+    _PLATONICAS = (
+        ("tetraedro", _TET, 4, 16, 8, _Fraction(1, 2)),
+        ("cubo", _CUBE, 8, 384, 224, _Fraction(7, 12)),
+        ("octaedro", _OCT, 6, 384, 160, _Fraction(5, 12)),
+        ("icosaedro", _ICO, 12, 5184000, 1900800, _Fraction(11, 30)),
+        ("dodecaedro", _DOD, 20, 5184000, 3283200, _Fraction(19, 30)),
+    )
+
+    _VIETA = (
+        ("tetraedro", _TET, 4, _Fraction(3, 4), 3, _Fraction(3, 16)),
+        ("cubo", _CUBE, 8, _Fraction(29, 12), _Fraction(58, 3), _Fraction(139, 144)),
+        ("octaedro", _OCT, 6, _Fraction(13, 12), _Fraction(13, 2), _Fraction(35, 144)),
+        ("icosaedro", _ICO, 12, _Fraction(7, 3), 28, _Fraction(53, 90)),
+        ("dodecaedro", _DOD, 20, _Fraction(137, 15), _Fraction(548, 3), _Fraction(3197, 450)),
+    )
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+            arboles_generadores_kirchhoff=True,
+            invariantes_vieta_espectrales=True,
+            dualidad_resistiva_planar=True,
+        )
+
+    def _concatenadas(self):
+        aristas: list = []
+        desplazamiento = 0
+        for _clase, grafo, numero, *_resto in self._PLATONICAS:
+            aristas.extend(
+                (primero + desplazamiento, segundo + desplazamiento)
+                for primero, segundo in grafo
+            )
+            desplazamiento += numero
+        return tuple(aristas), desplazamiento
+
+    def test_p361a_matrix_tree_cuenta_los_arboles_y_marca_puentes(
+        self,
+    ) -> None:
+        casos = (
+            (self._K3, 3, 3, (2, 2, 2), (False, False, False)),
+            (self._C4, 4, 4, (3, 3, 3, 3), (False,) * 4),
+            (self._P4, 4, 1, (1, 1, 1), (True, True, True)),
+            (self._P3, 3, 1, (1, 1), (True, True)),
+            (self._K13, 4, 1, (1, 1, 1), (True, True, True)),
+            (self._PAW, 4, 3, (2, 2, 2, 3), (False, False, False, True)),
+            (self._K2, 2, 1, (1,), (True,)),
+        )
+        for aristas, numero, total, contribuciones, puentes in casos:
+            conteo = _arboles_generadores_kirchhoff(aristas, numero)
+            self.assertEqual(
+                conteo.totales, (total,), (aristas, numero)
+            )
+            self.assertEqual(
+                conteo.decomposiciones, contribuciones, (aristas, numero)
+            )
+            self.assertEqual(conteo.puentes, puentes, (aristas, numero))
+            self.assertTrue(conteo.arboles_cierra)
+            self.assertTrue(conteo.descomposicion_cierra)
+            self.assertTrue(conteo.ley_cierra)
+            self.assertTrue(conteo.puente_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-361a | Matrix-Tree exacto en 7 grafos y puentes | "
+            "int\n"
+        )
+
+    def test_p361b_la_descomposicion_por_arista_cierra(self) -> None:
+        casos = (
+            (self._K3, 3),
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._PAW, 4),
+            (self._TET, 4),
+            (self._CUBE, 8),
+            (self._OCT, 6),
+            (self._ICO, 12),
+            (self._DOD, 20),
+        )
+        for aristas, numero in casos:
+            conteo = _arboles_generadores_kirchhoff(aristas, numero)
+            self.assertTrue(conteo.descomposicion_cierra)
+            self.assertTrue(conteo.ley_cierra)
+            for indice, (primero, segundo) in enumerate(
+                conteo.aristas_ordenadas
+            ):
+                total = conteo.totales[conteo.aristas_componente[indice]]
+                contribucion = conteo.decomposiciones[indice]
+                self.assertIsInstance(contribucion, int)
+                self.assertEqual(
+                    contribucion,
+                    total * conteo.resistencias[indice],
+                )
+                self.assertEqual(
+                    conteo.sumas[conteo.aristas_componente[indice]],
+                    conteo.esperadas[conteo.aristas_componente[indice]],
+                )
+        _sys.stderr.write(
+            "MEDICION | P-361b | tau_e = tau * R_eff y suma (n-1)tau | "
+            "int\n"
+        )
+
+    def test_p361c_el_numero_de_arboles_de_las_platonicas(self) -> None:
+        for clase, grafo, numero, total, _contribucion, _resistencia in (
+            self._PLATONICAS
+        ):
+            conteo = _arboles_generadores_kirchhoff(grafo, numero)
+            self.assertEqual(
+                conteo.totales, (total,), clase
+            )
+            self.assertEqual(
+                conteo.sumas, ((numero - 1) * total,), clase
+            )
+        _sys.stderr.write(
+            "MEDICION | P-361c | tau(TET,CUBO,OCT,ICO,DOD) = "
+            "16,384,384,5184000,5184000 | int\n"
+        )
+
+    def test_p361d_el_producto_de_autovalores_es_n_tau(self) -> None:
+        for clase, grafo, numero, total, _contribucion, _resistencia in (
+            self._PLATONICAS
+        ):
+            vieta = _invariantes_vieta_espectrales(grafo, numero)
+            self.assertEqual(vieta.productos, (numero * total,), clase)
+            self.assertEqual(vieta.totales, (total,), clase)
+            self.assertTrue(vieta.producto_cierra)
+            reducido = vieta.reducidos[0]
+            self.assertEqual(len(reducido), numero)
+            self.assertEqual(reducido[-1], 1)
+            self.assertEqual(
+                reducido[0], ((-1) ** (numero - 1)) * numero * total
+            )
+        _sys.stderr.write(
+            "MEDICION | P-361d | |P~_L(0)| = red[0] = n*tau | int\n"
+        )
+
+    def test_p361e_la_traza_inversa_y_la_constante_de_kemeny(self) -> None:
+        for clase, grafo, numero, traza, kemeny, _segundo in self._VIETA:
+            vieta = _invariantes_vieta_espectrales(grafo, numero)
+            self.assertEqual(vieta.trazas_inversas, (traza,), clase)
+            self.assertEqual(vieta.kemenys, (kemeny,), clase)
+            self.assertEqual(vieta.kemenys, vieta.kemenys_directos, clase)
+            self.assertEqual(
+                vieta.kemenys[0], _Fraction(numero) * traza, clase
+            )
+            reducido = vieta.reducidos[0]
+            self.assertEqual(
+                traza, _Fraction(-reducido[1], reducido[0]), clase
+            )
+            self.assertTrue(vieta.traza_cierra)
+            self.assertTrue(vieta.kemeny_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-361e | T1 y K_f de las cinco platonicas | "
+            "Fraction\n"
+        )
+
+    def test_p361f_el_segundo_momento_inverso_cierra(self) -> None:
+        for clase, grafo, numero, _traza, _kemeny, segundo in self._VIETA:
+            vieta = _invariantes_vieta_espectrales(grafo, numero)
+            self.assertEqual(
+                vieta.segundos_momentos, (segundo,), clase
+            )
+            self.assertEqual(
+                vieta.segundos_momentos, vieta.segundos_directos, clase
+            )
+            reducido = vieta.reducidos[0]
+            calculado = _Fraction(
+                reducido[1] * reducido[1]
+                - 2 * reducido[0] * reducido[2],
+                reducido[0] * reducido[0],
+            )
+            self.assertEqual(calculado, segundo, clase)
+            self.assertTrue(vieta.momento_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-361f | T2 = sum 1/lambda^2 | Fraction\n"
+        )
+
+    def test_p361g_la_dualidad_resistiva_intercambia_las_leyes(
+        self,
+    ) -> None:
+        aristas, numero = self._concatenadas()
+        dualidad = _dualidad_resistiva_planar(aristas, numero)
+        self.assertEqual(
+            dualidad.clases,
+            ("tetraedro", "cubo", "octaedro", "icosaedro", "dodecaedro"),
+        )
+        self.assertEqual(dualidad.pares, ((0, 0), (1, 2), (3, 4)))
+        self.assertTrue(dualidad.uniformidad_cierra)
+        self.assertTrue(dualidad.descomposicion_cierra)
+        self.assertTrue(dualidad.tau_dual_cierra)
+        self.assertTrue(dualidad.resistencia_dual_cierra)
+        self.assertTrue(dualidad.arista_dual_cierra)
+        self.assertEqual(
+            dualidad.totales, (16, 384, 384, 5184000, 5184000)
+        )
+        _sys.stderr.write(
+            "MEDICION | P-361g | tau=tau*, R+R*=1, tau_e+tau_e*=tau | int\n"
+        )
+
+    def test_p361h_la_resistencia_uniforme_de_cada_solido(self) -> None:
+        for clase, grafo, numero, total, contribucion, resistencia in (
+            self._PLATONICAS
+        ):
+            conteo = _arboles_generadores_kirchhoff(grafo, numero)
+            self.assertEqual(
+                set(conteo.resistencias), {resistencia}, clase
+            )
+            self.assertEqual(
+                set(conteo.decomposiciones), {contribucion}, clase
+            )
+            self.assertEqual(contribucion, total * resistencia, clase)
+        _sys.stderr.write(
+            "MEDICION | P-361h | R uniforme y tau_e por solido | Fraction\n"
+        )
+
+    def test_p361i_la_no_regresion_de_los_anillos_34_y_35(self) -> None:
+        base_34 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+        )
+        self.assertEqual(
+            self._red(4).digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        self.assertEqual(
+            self._red(4, **base_34).digest(),
+            "44e8ca6c4075788d5538ce2e5a4ce60745cab6bb46f1a7b60a46ba332152b89a",
+        )
+        anillo_35 = self._red(
+            4,
+            **base_34,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+        )
+        self.assertEqual(
+            anillo_35.digest(),
+            "4082107052100eb66adbae1bdf1b4422471e3004123cdc0d68b62466ee6a1dea",
+        )
+        self.assertEqual(
+            self._completa().digest(),
+            "05e2c231c62b61daf006f7b02bb05b0f0757df4df92dfd8e1858b57b0ba79790",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-361i | anillos 5-35 intactos byte a byte | "
+            "4 digests\n"
+        )
+
+    def test_p361j_el_verificador_refuta_una_mutacion_de_un_byte(
+        self,
+    ) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        alterado = _json.loads(_json.dumps(datos))
+        valores = alterado["descomposiciones_mobius"][0][
+            "arboles_decomposiciones"
+        ]
+        self.assertEqual(valores[0], 8)
+        valores[0] = 9
+        with self.assertRaises(ValueError):
+            self._plantilla().verificar_red(
+                alterado, self._procedencia(red)
+            )
+        alterado["digest_red"] = _hashlib.sha256(
+            _json.dumps(
+                alterado,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-361j | mutacion de un byte rehasheada | "
             "ContratoViolado\n"
         )
