@@ -2688,6 +2688,91 @@ incluso después de rehashear el digest (P-371i, P-371j). Con las tres banderas
 encendidas la red de cuatro módulos firma `65f46cc7…`.
 
 
+### Tellegen, cota de Kirchhoff y Wiener sobre los platónicos
+
+El anillo 38 descompone el espacio de aristas en su parte de ciclo y su parte
+de corte, acota `λ₂` sin construir raíces y mide distancias por BFS. Las tres
+piezas siguen en `int` y `Fraction`. La cascada opt-in es
+`euler_resistivo_platonicos` → `tellegen_ortogonal_ciclo_corte` (38a) →
+`cota_kirchhoff_conectividad` (38b) → `wiener_kirchhoff_platonicos` (38c).
+
+**38a — la descomposición de Tellegen `P_cyc = I − P_cut`.** Con
+`P_cut = W^{1/2} Z_edge W^{1/2}` del 37a, el proyector de ciclos es su
+complemento. El certificado publica la diagonal y exige cuatro leyes exactas:
+
+- **idempotencia:** `P_cyc² = P_cyc`, porque `I − P` es proyector si `P` lo es;
+- **anulación:** `P_cut · P_cyc = P_cyc · P_cut = 0`, la ortogonalidad de los
+  dos subespacios;
+- **traza:** `tr P_cyc = m_C − n_C + 1 = β₁`, el número de ciclos
+  fundamentales, entero y no aproximado;
+- **diagonal:** `(P_cyc)_ee = 1 − R_eff(e) = τ(C ∖ e)/τ(C)`, la fracción de
+  árboles que sobreviven a la deleción de la arista.
+
+Para todo vector canónico `v` de la base de aristas, el certificado comprueba
+además la partición de Tellegen `v = P_cut v + P_cyc v` y el producto interno
+`⟨P_cut v, P_cyc v⟩ = 0`, con residuo nulo en todas las aristas. En `TET` la
+diagonal vale `1/2` en las seis aristas y `tr P_cyc = 3`; en la concatenación
+`TET + CUBE + OCT + ICO + DOD` las trazas son `(3, 5, 7, 19, 11)`, que son
+exactamente los `β₁` de cada sólido (P-381a, P-381b).
+
+**38b — la cota de Kirchhoff y la dispersión espectral.** Con
+`T₁ = tr(L⁺) = Σ_i 1/λ_i` del 37, la desigualdad de Kirchhoff acota el primer
+autovalor no nulo:
+
+    λ₂ ≤ (n − 1)/T₁ = n(n − 1)/K_f.
+
+La cota es racional, pero `λ₂` puede ser irracional (el dodecaedro tiene
+`λ₂ = 3 − √5`). Por eso el certificado no compara raíces: cuenta las raíces
+estrictas del polinomio reducido `P̃_L` por debajo de la cota con la
+**secuencia de Sturm** sobre aritmética exacta. El helper evalúa, deriva y
+divide polinomios en `Fraction`, construye `(p₀, p₁, −r₂, …)` y cuenta los
+cambios de signo; el número de raíces en `(0, cota)` es la diferencia de
+variaciones. Si hay al menos una raíz estricta por debajo, la cota es estricta;
+si no, se comprueba `P̃_L(cota) = 0`, que da la igualdad. Encima, la isotropía
+del 37b se reescribe como dispersión
+
+    κ_spec = tr(L)·T₁ / (n − 1)² ≥ 1,
+
+con `κ_spec = 1` si y solo si `K_n`. En el tetraedro la cota `4` se alcanza con
+igualdad (es `K₄`); el cubo da `84/29`, el octaedro `60/13`, el icosaedro
+`33/7` y el dodecaedro `285/137`, todos estrictos. La dispersión vale `1` en
+`TET`, `58/49` en `CUBE`, `26/25` en `OCT`, `140/121` en `ICO` y `548/361` en
+`DOD` (P-381c, P-381d).
+
+**38c — el índice de Wiener y la cota de resistencia.** Para cada componente
+el certificado calcula la matriz de distancias por **BFS entero** y publica el
+índice de Wiener `W(G) = ½ Σ_{u,v} d(u,v)`, el diámetro y el índice de Kemeny
+`K_f = n·T₁`. La cota de Klein-Randić `K_f ≤ W` se comprueba par a par en
+`Fraction`: para cada par `(u,v)` se exige `R_eff(u,v) ≤ d(u,v)`, con igualdad
+si y solo si el camino es único (los dos extremos están en la misma componente
+de puentes). Los puentes se hallan con el algoritmo de Tarjan (DFS con bajo),
+y la igualdad global `K_f = W` se exige si y solo si la componente es un
+árbol. En los cinco sólidos `K_f < W` es estricto:
+
+| sólido | `W(G)` | `K_f` | `W − K_f` |
+|---|---|---|---|
+| tetraedro | `6` | `3` | `3` |
+| cubo | `48` | `58/3` | `86/3` |
+| octaedro | `18` | `13/2` | `23/2` |
+| icosaedro | `108` | `28` | `80` |
+| dodecaedro | `500` | `548/3` | `952/3` |
+
+En `K₂`, `P₃`, `P₄` y `K₁,₃` (árboles) la igualdad `K_f = W` se cumple y la
+holgura es cero; en los platónicos hay `0` pares con camino único y `0` pares
+con `R_eff = d` (P-381e, P-381f, P-381g).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 38 y los digests de los
+anillos 5 a 37 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36 y
+`65f46cc7…` del 37 intactas (P-381j). La cascada rechaza una bandera sin su
+lectura previa (P-381h) y el verificador autónomo recalcula `P_cyc`, la cota
+por Sturm y `W(G)`, refutando la mutación de un byte en la diagonal, en la
+cota o en el índice de Wiener incluso después de rehashear el digest
+(P-381i). Con las tres banderas encendidas la red de cuatro módulos firma un
+digest propio del 38.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada

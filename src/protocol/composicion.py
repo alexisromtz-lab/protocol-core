@@ -2316,6 +2316,15 @@ class FlujoTipado:
     #: Anillo 37c: publica Euler resistivo y el espectro de las platonicas.
     #: Exige `momentos_newton_girard`.
     euler_resistivo_platonicos: bool = False
+    #: Anillo 38a: publica la descomposicion ortogonal ciclo-corte de
+    #: Tellegen. Exige `euler_resistivo_platonicos`.
+    tellegen_ortogonal_ciclo_corte: bool = False
+    #: Anillo 38b: publica la cota racional de `lambda_2` y `kappa_spec`.
+    #: Exige `tellegen_ortogonal_ciclo_corte`.
+    cota_kirchhoff_conectividad: bool = False
+    #: Anillo 38c: publica distancias de BFS, Wiener y `K_f <= W`. Exige
+    #: `cota_kirchhoff_conectividad`.
+    wiener_kirchhoff_platonicos: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2738,6 +2747,21 @@ class FlujoTipado:
                 "euler_resistivo_platonicos",
                 self.euler_resistivo_platonicos,
                 self.momentos_newton_girard,
+            ),
+            (
+                "tellegen_ortogonal_ciclo_corte",
+                self.tellegen_ortogonal_ciclo_corte,
+                self.euler_resistivo_platonicos,
+            ),
+            (
+                "cota_kirchhoff_conectividad",
+                self.cota_kirchhoff_conectividad,
+                self.tellegen_ortogonal_ciclo_corte,
+            ),
+            (
+                "wiener_kirchhoff_platonicos",
+                self.wiener_kirchhoff_platonicos,
+                self.cota_kirchhoff_conectividad,
             ),
         ):
             if not isinstance(valor, bool):
@@ -5317,6 +5341,124 @@ class EulerResistivoPlatonicos:
 
 
 @dataclass(frozen=True)
+class TellegenOrtogonalCicloCorte:
+    """Descomposicion ortogonal de Tellegen en ciclo y corte (38a).
+
+    Sobre cada componente conexa el anillo 37 certifica el proyector de
+    corte `P_cut = W^{1/2} Z_edge W^{1/2}` (aqui `W = I`). Su complemento
+
+        P_cyc = I_m - P_cut
+
+    es de nuevo un proyector ortogonal, `P_cyc^2 = P_cyc`, y corta el espacio
+    de flujos de arista en la suma directa del espacio de corte y el espacio
+    de ciclos:
+
+        P_cut P_cyc = P_cyc P_cut = 0,
+        tr(P_cyc) = m - (n - 1) = beta_1(C).
+
+    La identidad de Tellegen se certifica sobre cada vector canonico `e_k`:
+    `e_k = P_cut e_k + P_cyc e_k` y `<P_cut e_k, P_cyc e_k> = 0`. La diagonal
+    `(P_cyc)_{ee} = 1 - w_e R_eff(e)` coincide con la fraccion exacta de
+    arboles que sobreviven a la delecion de la arista,
+
+        (P_cyc)_{ee} = tau(C \\ e) / tau(C),
+
+    porque `R_eff(e) = 1 - tau(C \\ e)/tau(C)` es la ley de contraccion-
+    delecion del anillo 36 escrita como probabilidad.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    trazas_ciclo: Tuple[int, ...] = ()
+    diagonales: Tuple[Fraction, ...] = ()
+    totales: Tuple[int, ...] = ()
+    deleciones: Tuple[int, ...] = ()
+    residuos_tellegen: Tuple[int, ...] = ()
+    ortogonalidades: Tuple[bool, ...] = ()
+    idempotencia_cierra: bool = True
+    anulacion_cierra: bool = True
+    traza_cierra: bool = True
+    diagonal_cierra: bool = True
+    tellegen_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class CotaKirchhoffConectividad:
+    """Cota racional de Kirchhoff sobre `lambda_2` y dispersion (38b).
+
+    Con `T_1(C) = sum_i 1/lambda_i` la constante de Kirchhoff y
+    `K_f = n T_1` el indice de Kirchhoff, la desigualdad
+
+        lambda_2 <= n (n - 1) / K_f = (n - 1) / T_1
+
+    es exacta y racional: no hace falta construir la raiz cuadrada de los
+    solidos de Plato. La comparacion se decide por la secuencia de Sturm del
+    polinomio reducido `P~_L`, que cuenta cuantos autovalores no nulos caen
+    estrictamente por debajo de la cota. La igualdad caracteriza a los grafos
+    completos, porque exige que todos los autovalores no nulos coincidan. La
+    dispersion espectral
+
+        kappa_spec = tr(L) T_1 / (n - 1)^2 >= 1
+
+    mide la misma isotropia en forma adimensional y vale `1` exactamente en
+    `K_n`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    trazas: Tuple[int, ...] = ()
+    trazas_inversas: Tuple[Fraction, ...] = ()
+    cotas_lambda: Tuple[Fraction, ...] = ()
+    raices_antes: Tuple[int, ...] = ()
+    estrictas: Tuple[bool, ...] = ()
+    igualdades: Tuple[bool, ...] = ()
+    completos: Tuple[bool, ...] = ()
+    kappas: Tuple[Fraction, ...] = ()
+    cota_cierra: bool = True
+    dispersion_cierra: bool = True
+    igualdad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class WienerKirchhoffPlatonicos:
+    """Distancias de BFS, indice de Wiener y cota `K_f <= W` (38c).
+
+    Sobre cada componente conexa se calcula la matriz entera de distancias
+    por busqueda en anchura y el indice de Wiener
+
+        W(C) = (1/2) sum_{u,v} d(u, v).
+
+    Para cada par se certifica la cota de Rayleigh
+
+        R_eff(u, v) <= d(u, v),
+
+    con igualdad si y solo si el camino es unico, es decir, si todos sus
+    tramos son puentes. Sumando sobre los pares se obtiene `K_f <= W`, con
+    igualdad exactamente en los arboles. En los cinco solidos de Plato el
+    indice es estrictamente menor: `3 < 6`, `58/3 < 48`, `13/2 < 18`,
+    `28 < 150` y `548/3 < 500`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    diametros: Tuple[int, ...] = ()
+    distancias: Tuple[int, ...] = ()
+    kemenys: Tuple[Fraction, ...] = ()
+    holguras: Tuple[Fraction, ...] = ()
+    igualdades: Tuple[bool, ...] = ()
+    arboles: Tuple[bool, ...] = ()
+    pares_iguales: Tuple[int, ...] = ()
+    pares_unicos: Tuple[int, ...] = ()
+    cota_pares_cierra: bool = True
+    igualdad_pares_cierra: bool = True
+    cota_wiener_cierra: bool = True
+    holgura_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -5510,6 +5652,21 @@ class DescomposicionMobius:
     #: Anillo 37c: Euler resistivo y espectro de Kirchhoff de las
     #: platonicas. Exige `momentos_newton_girard`.
     euler_resistivo_platonicos: Optional[EulerResistivoPlatonicos] = None
+    #: Anillo 38a: `P_cyc = I - P_cut`, Tellegen sobre vectores canonicos y
+    #: diagonal `tau(C \\ e)/tau(C)`. Exige `euler_resistivo_platonicos`.
+    tellegen_ortogonal_ciclo_corte: Optional[
+        TellegenOrtogonalCicloCorte
+    ] = None
+    #: Anillo 38b: cota racional `lambda_2 <= (n - 1)/T_1` por Sturm y
+    #: dispersion `kappa_spec`. Exige `tellegen_ortogonal_ciclo_corte`.
+    cota_kirchhoff_conectividad: Optional[
+        CotaKirchhoffConectividad
+    ] = None
+    #: Anillo 38c: distancias de BFS, indice de Wiener y `K_f <= W`. Exige
+    #: `cota_kirchhoff_conectividad`.
+    wiener_kirchhoff_platonicos: Optional[
+        WienerKirchhoffPlatonicos
+    ] = None
 
 
 def _granularidad_de_conversiones(
@@ -17294,6 +17451,196 @@ def _ciclos_fundamentales_de_componente(
     return tuple(ciclos)
 
 
+def _evaluar_polinomio(
+    coeficientes: Sequence[Fraction], punto: Fraction
+) -> Fraction:
+    """Evalua un polinomio racional en coeficientes ascendentes (38b)."""
+
+    valor = Fraction(0)
+    for coeficiente in reversed(coeficientes):
+        valor = valor * punto + coeficiente
+    return valor
+
+
+def _derivar_polinomio(
+    coeficientes: Sequence[Fraction],
+) -> List[Fraction]:
+    """Derivada formal de un polinomio en coeficientes ascendentes (38b)."""
+
+    return [
+        Fraction(indice) * coeficientes[indice]
+        for indice in range(1, len(coeficientes))
+    ]
+
+
+def _resto_polinomio(
+    dividendo: Sequence[Fraction], divisor: Sequence[Fraction]
+) -> List[Fraction]:
+    """Resto exacto de la division de polinomios racionales (38b)."""
+
+    resto = [Fraction(valor) for valor in dividendo]
+    while resto and resto[-1] == 0:
+        resto.pop()
+    normalizado = [Fraction(valor) for valor in divisor]
+    while normalizado and normalizado[-1] == 0:
+        normalizado.pop()
+    if not normalizado:
+        raise ContratoViolado("la division polinomica exige divisor no nulo")
+    grado = len(normalizado) - 1
+    while resto and len(resto) - 1 >= grado:
+        factor = resto[-1] / normalizado[-1]
+        desplazamiento = len(resto) - 1 - grado
+        if factor != 0:
+            for indice in range(len(normalizado)):
+                resto[indice + desplazamiento] -= (
+                    factor * normalizado[indice]
+                )
+        while resto and resto[-1] == 0:
+            resto.pop()
+    return resto if resto else [Fraction(0)]
+
+
+def _secuencia_sturm(
+    coeficientes: Sequence[int],
+) -> List[List[Fraction]]:
+    """Secuencia de Sturm del polinomio reducido (38b)."""
+
+    principal = [Fraction(valor) for valor in coeficientes]
+    while len(principal) > 1 and principal[-1] == 0:
+        principal.pop()
+    if len(principal) <= 1:
+        return [principal]
+    secuencia = [principal, _derivar_polinomio(principal)]
+    while len(secuencia[-1]) > 1:
+        resto = _resto_polinomio(secuencia[-2], secuencia[-1])
+        if resto == [Fraction(0)]:
+            break
+        secuencia.append([-valor for valor in resto])
+    return secuencia
+
+
+def _variaciones_de_signo(
+    secuencia: Sequence[Sequence[Fraction]], punto: Fraction
+) -> int:
+    """Cambios de signo de la secuencia de Sturm en `punto` (38b)."""
+
+    signos: List[int] = []
+    for polinomio in secuencia:
+        valor = _evaluar_polinomio(polinomio, punto)
+        if valor > 0:
+            signos.append(1)
+        elif valor < 0:
+            signos.append(-1)
+    return sum(
+        1
+        for indice in range(1, len(signos))
+        if signos[indice] != signos[indice - 1]
+    )
+
+
+def _raices_estrictas_antes(
+    coeficientes: Sequence[int], cota: Fraction
+) -> int:
+    """Autovalores reducidos estrictamente menores que `cota` (38b).
+
+    La secuencia de Sturm cuenta las raices distintas en `(0, cota]`; se
+    descuenta la raiz en `cota` cuando existe para obtener el conteo
+    estricto. El polinomio reducido de una componente conexa tiene todas sus
+    raices positivas, de modo que el extremo `0` nunca es raiz.
+    """
+
+    if cota <= 0:
+        return 0
+    secuencia = _secuencia_sturm(coeficientes)
+    if len(secuencia) == 1:
+        return 0
+    antes = _variaciones_de_signo(
+        secuencia, Fraction(0)
+    ) - _variaciones_de_signo(secuencia, cota)
+    if _evaluar_polinomio(secuencia[0], cota) == 0 and antes > 0:
+        antes -= 1
+    return antes
+
+
+def _distancias_de_componente(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> List[List[int]]:
+    """Matriz entera de distancias por busqueda en anchura (38c)."""
+
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    adyacencia: List[List[int]] = [[] for _ in range(tamano)]
+    for primero, segundo in locales:
+        izquierda = posicion[primero]
+        derecha = posicion[segundo]
+        if derecha not in adyacencia[izquierda]:
+            adyacencia[izquierda].append(derecha)
+        if izquierda not in adyacencia[derecha]:
+            adyacencia[derecha].append(izquierda)
+    distancias: List[List[int]] = []
+    for origen in range(tamano):
+        distancia = [-1] * tamano
+        distancia[origen] = 0
+        cola = [origen]
+        while cola:
+            actual = cola.pop(0)
+            for vecino in adyacencia[actual]:
+                if distancia[vecino] == -1:
+                    distancia[vecino] = distancia[actual] + 1
+                    cola.append(vecino)
+        distancias.append(distancia)
+    return distancias
+
+
+def _puentes_de_componente(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Tuple[bool, ...]:
+    """Marca las aristas puente de una componente por Tarjan (38c)."""
+
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    adyacencia: List[List[Tuple[int, int]]] = [[] for _ in range(tamano)]
+    for indice, (primero, segundo) in enumerate(locales):
+        izquierda = posicion[primero]
+        derecha = posicion[segundo]
+        adyacencia[izquierda].append((derecha, indice))
+        adyacencia[derecha].append((izquierda, indice))
+    descubierto = [-1] * tamano
+    bajo = [0] * tamano
+    puentes = [False] * len(locales)
+    tiempo = 0
+    for raiz in range(tamano):
+        if descubierto[raiz] != -1:
+            continue
+        descubierto[raiz] = tiempo
+        bajo[raiz] = tiempo
+        tiempo += 1
+        pila = [(raiz, -1, 0)]
+        while pila:
+            nodo, arista_padre, siguiente = pila[-1]
+            if siguiente < len(adyacencia[nodo]):
+                vecino, arista = adyacencia[nodo][siguiente]
+                pila[-1] = (nodo, arista_padre, siguiente + 1)
+                if arista == arista_padre:
+                    continue
+                if descubierto[vecino] == -1:
+                    descubierto[vecino] = tiempo
+                    bajo[vecino] = tiempo
+                    tiempo += 1
+                    pila.append((vecino, arista, 0))
+                elif descubierto[vecino] < bajo[nodo]:
+                    bajo[nodo] = descubierto[vecino]
+            else:
+                pila.pop()
+                if pila:
+                    padre = pila[-1][0]
+                    if bajo[nodo] < bajo[padre]:
+                        bajo[padre] = bajo[nodo]
+                    if bajo[nodo] > descubierto[padre]:
+                        puentes[arista_padre] = True
+    return tuple(puentes)
+
+
 def _impedancia_transferencia_kirchhoff(
     aristas: Sequence[Tuple[int, int]], num_vertices: int
 ) -> ImpedanciaTransferenciaKirchhoff:
@@ -17725,6 +18072,383 @@ def _euler_resistivo_platonicos(
     )
 
 
+def _tellegen_ortogonal_ciclo_corte(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> TellegenOrtogonalCicloCorte:
+    """Descomposicion ortogonal `P_cyc = I - P_cut` y Tellegen (38a)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    trazas_ciclo: List[int] = []
+    diagonales: List[Fraction] = []
+    totales: List[int] = []
+    deleciones: List[int] = []
+    residuos_tellegen: List[int] = []
+    ortogonalidades: List[bool] = []
+    idempotencia_cierra = True
+    anulacion_cierra = True
+    traza_cierra = True
+    diagonal_cierra = True
+    tellegen_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        cantidad = len(locales)
+        total = _arboles_de_componente(locales, componente)
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        incidencia = [[0] * cantidad for _ in range(tamano)]
+        for paso, (primero, segundo) in enumerate(locales):
+            incidencia[posicion[primero]][paso] = -1
+            incidencia[posicion[segundo]][paso] = 1
+        pseudo_local = [
+            [pseudo[componente[i]][componente[j]] for j in range(tamano)]
+            for i in range(tamano)
+        ]
+        intermedio = _producto_racional(pseudo_local, incidencia)
+        transpuesta = [
+            [incidencia[i][j] for i in range(tamano)]
+            for j in range(cantidad)
+        ]
+        corte = _producto_racional(transpuesta, intermedio)
+        ciclo = [
+            [
+                (1 if i == j else 0) - corte[i][j]
+                for j in range(cantidad)
+            ]
+            for i in range(cantidad)
+        ]
+        cuadrado = _producto_racional(ciclo, ciclo)
+        if cuadrado != ciclo:
+            idempotencia_cierra = False
+        izquierda = _producto_racional(corte, ciclo)
+        derecha = _producto_racional(ciclo, corte)
+        for matriz in (izquierda, derecha):
+            for fila in matriz:
+                for valor in fila:
+                    if valor != 0:
+                        anulacion_cierra = False
+        traza = sum(
+            (ciclo[paso][paso] for paso in range(cantidad)), Fraction(0)
+        )
+        if traza != cantidad - tamano + 1:
+            traza_cierra = False
+        residuo = 0
+        for columna in range(cantidad):
+            for fila in range(cantidad):
+                esperado = 1 if fila == columna else 0
+                if corte[fila][columna] + ciclo[fila][columna] != esperado:
+                    residuo += 1
+            producto = sum(
+                (
+                    corte[fila][columna] * ciclo[fila][columna]
+                    for fila in range(cantidad)
+                ),
+                Fraction(0),
+            )
+            if producto != 0:
+                residuo += 1
+        if residuo != 0:
+            tellegen_cierra = False
+        for paso, (primero, segundo) in enumerate(locales):
+            restantes = [
+                locales[otro]
+                for otro in range(cantidad)
+                if otro != paso
+            ]
+            delecion = _arboles_de_componente(restantes, componente)
+            esperada = Fraction(delecion, total)
+            if ciclo[paso][paso] != esperada:
+                diagonal_cierra = False
+            if ciclo[paso][paso] != 1 - _resistencia_efectiva(
+                pseudo, primero, segundo
+            ):
+                diagonal_cierra = False
+            diagonales.append(ciclo[paso][paso])
+            deleciones.append(delecion)
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        totales.append(total)
+        trazas_ciclo.append(int(traza))
+        residuos_tellegen.append(residuo)
+        ortogonalidades.append(residuo == 0)
+    if not (
+        idempotencia_cierra
+        and anulacion_cierra
+        and traza_cierra
+        and diagonal_cierra
+        and tellegen_cierra
+    ):
+        raise ContratoViolado(
+            "la descomposicion de Tellegen no cierra",
+            idempotencia=idempotencia_cierra,
+            anulacion=anulacion_cierra,
+            traza=traza_cierra,
+            diagonal=diagonal_cierra,
+            tellegen=tellegen_cierra,
+        )
+    return TellegenOrtogonalCicloCorte(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        trazas_ciclo=tuple(trazas_ciclo),
+        diagonales=tuple(diagonales),
+        totales=tuple(totales),
+        deleciones=tuple(deleciones),
+        residuos_tellegen=tuple(residuos_tellegen),
+        ortogonalidades=tuple(ortogonalidades),
+        idempotencia_cierra=idempotencia_cierra,
+        anulacion_cierra=anulacion_cierra,
+        traza_cierra=traza_cierra,
+        diagonal_cierra=diagonal_cierra,
+        tellegen_cierra=tellegen_cierra,
+    )
+
+
+def _cota_kirchhoff_conectividad(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> CotaKirchhoffConectividad:
+    """Cota racional de `lambda_2` por Sturm y `kappa_spec` (38b)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    trazas: List[int] = []
+    trazas_inversas: List[Fraction] = []
+    cotas_lambda: List[Fraction] = []
+    raices_antes: List[int] = []
+    estrictas: List[bool] = []
+    igualdades: List[bool] = []
+    completos: List[bool] = []
+    kappas: List[Fraction] = []
+    cota_cierra = True
+    dispersion_cierra = True
+    igualdad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        traza_laplaciano = sum(
+            laplaciano[i][i] for i in range(tamano)
+        )
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        completo = len(locales) == tamano * (tamano - 1) // 2
+        if tamano == 1:
+            cota = Fraction(0)
+            antes = 0
+            estricta = False
+            igualdad = True
+            kappa = Fraction(1)
+        else:
+            cota = Fraction(tamano - 1) / traza
+            reducido = _reducido_del_laplaciano(laplaciano)
+            antes = _raices_estrictas_antes(reducido, cota)
+            estricta = antes >= 1
+            igualdad = (
+                not estricta
+                and _evaluar_polinomio(
+                    [Fraction(valor) for valor in reducido], cota
+                )
+                == 0
+            )
+            kappa = (
+                Fraction(traza_laplaciano)
+                * traza
+                / Fraction((tamano - 1) * (tamano - 1))
+            )
+        if not (estricta or igualdad):
+            cota_cierra = False
+        if kappa < 1:
+            dispersion_cierra = False
+        if (kappa == 1) != completo:
+            igualdad_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        trazas.append(traza_laplaciano)
+        trazas_inversas.append(traza)
+        cotas_lambda.append(cota)
+        raices_antes.append(antes)
+        estrictas.append(estricta)
+        igualdades.append(igualdad)
+        completos.append(completo)
+        kappas.append(kappa)
+    if not (cota_cierra and dispersion_cierra and igualdad_cierra):
+        raise ContratoViolado(
+            "la cota de Kirchhoff no cierra",
+            cota=cota_cierra,
+            dispersion=dispersion_cierra,
+            igualdad=igualdad_cierra,
+        )
+    return CotaKirchhoffConectividad(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        trazas=tuple(trazas),
+        trazas_inversas=tuple(trazas_inversas),
+        cotas_lambda=tuple(cotas_lambda),
+        raices_antes=tuple(raices_antes),
+        estrictas=tuple(estrictas),
+        igualdades=tuple(igualdades),
+        completos=tuple(completos),
+        kappas=tuple(kappas),
+        cota_cierra=cota_cierra,
+        dispersion_cierra=dispersion_cierra,
+        igualdad_cierra=igualdad_cierra,
+    )
+
+
+def _wiener_kirchhoff_platonicos(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> WienerKirchhoffPlatonicos:
+    """Distancias de BFS, indice de Wiener y cota `K_f <= W` (38c)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    diametros: List[int] = []
+    distancias: List[int] = []
+    kemenys: List[Fraction] = []
+    holguras: List[Fraction] = []
+    igualdades: List[bool] = []
+    arboles: List[bool] = []
+    pares_iguales: List[int] = []
+    pares_unicos: List[int] = []
+    cota_pares_cierra = True
+    igualdad_pares_cierra = True
+    cota_wiener_cierra = True
+    holgura_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        matriz = _distancias_de_componente(locales, componente)
+        puentes = _puentes_de_componente(locales, componente)
+        padre = list(range(tamano))
+
+        def raiz_de(nodo: int) -> int:
+            while padre[nodo] != nodo:
+                padre[nodo] = padre[padre[nodo]]
+                nodo = padre[nodo]
+            return nodo
+
+        for paso, (primero, segundo) in enumerate(locales):
+            if not puentes[paso]:
+                continue
+            izquierda = raiz_de(posicion[primero])
+            derecha = raiz_de(posicion[segundo])
+            if izquierda != derecha:
+                padre[derecha] = izquierda
+        diametro = max(max(fila) for fila in matriz)
+        suma = sum(
+            matriz[i][j]
+            for i in range(tamano)
+            for j in range(i + 1, tamano)
+        )
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        kemeny = Fraction(tamano) * traza
+        holgura = Fraction(suma) - kemeny
+        arbol = len(locales) == tamano - 1
+        igualdad = kemeny == Fraction(suma)
+        iguales = 0
+        unicos = 0
+        for i in range(tamano):
+            for j in range(i + 1, tamano):
+                valor = _resistencia_efectiva(
+                    pseudo, componente[i], componente[j]
+                )
+                if valor > matriz[i][j]:
+                    cota_pares_cierra = False
+                if valor == matriz[i][j]:
+                    iguales += 1
+                if raiz_de(i) == raiz_de(j):
+                    unicos += 1
+        if iguales != unicos:
+            igualdad_pares_cierra = False
+        if holgura < 0:
+            cota_wiener_cierra = False
+        if (holgura == 0) != arbol:
+            holgura_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        diametros.append(diametro)
+        distancias.append(suma)
+        kemenys.append(kemeny)
+        holguras.append(holgura)
+        igualdades.append(igualdad)
+        arboles.append(arbol)
+        pares_iguales.append(iguales)
+        pares_unicos.append(unicos)
+    if not (
+        cota_pares_cierra
+        and igualdad_pares_cierra
+        and cota_wiener_cierra
+        and holgura_cierra
+    ):
+        raise ContratoViolado(
+            "el indice de Wiener no cierra",
+            pares=cota_pares_cierra,
+            igualdad_pares=igualdad_pares_cierra,
+            cota_wiener=cota_wiener_cierra,
+            holgura=holgura_cierra,
+        )
+    return WienerKirchhoffPlatonicos(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        diametros=tuple(diametros),
+        distancias=tuple(distancias),
+        kemenys=tuple(kemenys),
+        holguras=tuple(holguras),
+        igualdades=tuple(igualdades),
+        arboles=tuple(arboles),
+        pares_iguales=tuple(pares_iguales),
+        pares_unicos=tuple(pares_unicos),
+        cota_pares_cierra=cota_pares_cierra,
+        igualdad_pares_cierra=igualdad_pares_cierra,
+        cota_wiener_cierra=cota_wiener_cierra,
+        holgura_cierra=holgura_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -17786,6 +18510,9 @@ def _descomposicion_mobius_de_corte(
     con_impedancia_transferencia: bool = False,
     con_momentos_newton: bool = False,
     con_euler_resistivo: bool = False,
+    con_tellegen_ciclo: bool = False,
+    con_cota_kirchhoff: bool = False,
+    con_wiener_kirchhoff: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -17926,6 +18653,9 @@ def _descomposicion_mobius_de_corte(
     impedancia_transferencia = None
     momentos_newton = None
     euler_resistivo = None
+    tellegen_ciclo = None
+    cota_kirchhoff = None
+    wiener_kirchhoff = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -18248,6 +18978,24 @@ def _descomposicion_mobius_de_corte(
                                                                                                 aristas_nervio, k
                                                                                             )
                                                                                         )
+                                                                                        if con_tellegen_ciclo:
+                                                                                            tellegen_ciclo = (
+                                                                                                _tellegen_ortogonal_ciclo_corte(
+                                                                                                    aristas_nervio, k
+                                                                                                )
+                                                                                            )
+                                                                                            if con_cota_kirchhoff:
+                                                                                                cota_kirchhoff = (
+                                                                                                    _cota_kirchhoff_conectividad(
+                                                                                                        aristas_nervio, k
+                                                                                                    )
+                                                                                                )
+                                                                                                if con_wiener_kirchhoff:
+                                                                                                    wiener_kirchhoff = (
+                                                                                                        _wiener_kirchhoff_platonicos(
+                                                                                                            aristas_nervio, k
+                                                                                                        )
+                                                                                                    )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -18333,6 +19081,9 @@ def _descomposicion_mobius_de_corte(
         impedancia_transferencia_kirchhoff=impedancia_transferencia,
         momentos_newton_girard=momentos_newton,
         euler_resistivo_platonicos=euler_resistivo,
+        tellegen_ortogonal_ciclo_corte=tellegen_ciclo,
+        cota_kirchhoff_conectividad=cota_kirchhoff,
+        wiener_kirchhoff_platonicos=wiener_kirchhoff,
     )
 
 
@@ -19404,6 +20155,9 @@ def _descomposicion_mobius_dict(
     impedancia_transferencia_kirchhoff: bool = False,
     momentos_newton_girard: bool = False,
     euler_resistivo_platonicos: bool = False,
+    tellegen_ortogonal_ciclo_corte: bool = False,
+    cota_kirchhoff_conectividad: bool = False,
+    wiener_kirchhoff_platonicos: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -20972,6 +21726,76 @@ def _descomposicion_mobius_dict(
             euler.platonicas_cierra
         )
         cuerpo["euler_resistivo_kemeny_cierra"] = euler.kemeny_cierra
+    tellegen = descomposicion.tellegen_ortogonal_ciclo_corte
+    if tellegen_ortogonal_ciclo_corte and tellegen is not None:
+        cuerpo["tellegen_componentes"] = [
+            list(componente) for componente in tellegen.componentes
+        ]
+        cuerpo["tellegen_vertices"] = list(tellegen.vertices)
+        cuerpo["tellegen_aristas"] = list(tellegen.aristas)
+        cuerpo["tellegen_trazas_ciclo"] = list(tellegen.trazas_ciclo)
+        cuerpo["tellegen_diagonales"] = [
+            [valor.numerator, valor.denominator]
+            for valor in tellegen.diagonales
+        ]
+        cuerpo["tellegen_totales"] = list(tellegen.totales)
+        cuerpo["tellegen_deleciones"] = list(tellegen.deleciones)
+        cuerpo["tellegen_residuos"] = list(tellegen.residuos_tellegen)
+        cuerpo["tellegen_ortogonalidades"] = list(tellegen.ortogonalidades)
+        cuerpo["tellegen_idempotencia_cierra"] = tellegen.idempotencia_cierra
+        cuerpo["tellegen_anulacion_cierra"] = tellegen.anulacion_cierra
+        cuerpo["tellegen_traza_cierra"] = tellegen.traza_cierra
+        cuerpo["tellegen_diagonal_cierra"] = tellegen.diagonal_cierra
+        cuerpo["tellegen_tellegen_cierra"] = tellegen.tellegen_cierra
+    cota = descomposicion.cota_kirchhoff_conectividad
+    if cota_kirchhoff_conectividad and cota is not None:
+        cuerpo["cota_kirchhoff_componentes"] = [
+            list(componente) for componente in cota.componentes
+        ]
+        cuerpo["cota_kirchhoff_vertices"] = list(cota.vertices)
+        cuerpo["cota_kirchhoff_aristas"] = list(cota.aristas)
+        cuerpo["cota_kirchhoff_trazas"] = list(cota.trazas)
+        cuerpo["cota_kirchhoff_trazas_inversas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in cota.trazas_inversas
+        ]
+        cuerpo["cota_kirchhoff_cotas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in cota.cotas_lambda
+        ]
+        cuerpo["cota_kirchhoff_raices_antes"] = list(cota.raices_antes)
+        cuerpo["cota_kirchhoff_estrictas"] = list(cota.estrictas)
+        cuerpo["cota_kirchhoff_igualdades"] = list(cota.igualdades)
+        cuerpo["cota_kirchhoff_completos"] = list(cota.completos)
+        cuerpo["cota_kirchhoff_kappas"] = [
+            [valor.numerator, valor.denominator] for valor in cota.kappas
+        ]
+        cuerpo["cota_kirchhoff_cota_cierra"] = cota.cota_cierra
+        cuerpo["cota_kirchhoff_dispersion_cierra"] = cota.dispersion_cierra
+        cuerpo["cota_kirchhoff_igualdad_cierra"] = cota.igualdad_cierra
+    wiener = descomposicion.wiener_kirchhoff_platonicos
+    if wiener_kirchhoff_platonicos and wiener is not None:
+        cuerpo["wiener_componentes"] = [
+            list(componente) for componente in wiener.componentes
+        ]
+        cuerpo["wiener_vertices"] = list(wiener.vertices)
+        cuerpo["wiener_aristas"] = list(wiener.aristas)
+        cuerpo["wiener_diametros"] = list(wiener.diametros)
+        cuerpo["wiener_distancias"] = list(wiener.distancias)
+        cuerpo["wiener_kemenys"] = [
+            [valor.numerator, valor.denominator] for valor in wiener.kemenys
+        ]
+        cuerpo["wiener_holguras"] = [
+            [valor.numerator, valor.denominator] for valor in wiener.holguras
+        ]
+        cuerpo["wiener_igualdades"] = list(wiener.igualdades)
+        cuerpo["wiener_arboles"] = list(wiener.arboles)
+        cuerpo["wiener_pares_iguales"] = list(wiener.pares_iguales)
+        cuerpo["wiener_pares_unicos"] = list(wiener.pares_unicos)
+        cuerpo["wiener_cota_pares_cierra"] = wiener.cota_pares_cierra
+        cuerpo["wiener_igualdad_pares_cierra"] = wiener.igualdad_pares_cierra
+        cuerpo["wiener_cota_wiener_cierra"] = wiener.cota_wiener_cierra
+        cuerpo["wiener_holgura_cierra"] = wiener.holgura_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -22013,6 +22837,15 @@ def _analisis_cortes(
                         ),
                         con_euler_resistivo=(
                             flujo_tipado.euler_resistivo_platonicos
+                        ),
+                        con_tellegen_ciclo=(
+                            flujo_tipado.tellegen_ortogonal_ciclo_corte
+                        ),
+                        con_cota_kirchhoff=(
+                            flujo_tipado.cota_kirchhoff_conectividad
+                        ),
+                        con_wiener_kirchhoff=(
+                            flujo_tipado.wiener_kirchhoff_platonicos
                         ),
                     )
                     if descomposicion is not None:
@@ -23681,6 +24514,14 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["momentos_newton_girard"] = True
             if self.flujo_tipado.euler_resistivo_platonicos:
                 cuerpo["flujo_tipado"]["euler_resistivo_platonicos"] = True
+            if self.flujo_tipado.tellegen_ortogonal_ciclo_corte:
+                cuerpo["flujo_tipado"][
+                    "tellegen_ortogonal_ciclo_corte"
+                ] = True
+            if self.flujo_tipado.cota_kirchhoff_conectividad:
+                cuerpo["flujo_tipado"]["cota_kirchhoff_conectividad"] = True
+            if self.flujo_tipado.wiener_kirchhoff_platonicos:
+                cuerpo["flujo_tipado"]["wiener_kirchhoff_platonicos"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -24020,6 +24861,15 @@ class ReciboRed:
                         ),
                         euler_resistivo_platonicos=(
                             self.flujo_tipado.euler_resistivo_platonicos
+                        ),
+                        tellegen_ortogonal_ciclo_corte=(
+                            self.flujo_tipado.tellegen_ortogonal_ciclo_corte
+                        ),
+                        cota_kirchhoff_conectividad=(
+                            self.flujo_tipado.cota_kirchhoff_conectividad
+                        ),
+                        wiener_kirchhoff_platonicos=(
+                            self.flujo_tipado.wiener_kirchhoff_platonicos
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -24791,6 +25641,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "el Euler resistivo del caudal no es un booleano"
             )
+        crudo_tellegen_ortogonal_ciclo_corte = crudo_tipado.get(
+            "tellegen_ortogonal_ciclo_corte", False
+        )
+        if not isinstance(crudo_tellegen_ortogonal_ciclo_corte, bool):
+            raise ContratoViolado(
+                "la descomposicion de Tellegen del caudal no es un booleano"
+            )
+        crudo_cota_kirchhoff_conectividad = crudo_tipado.get(
+            "cota_kirchhoff_conectividad", False
+        )
+        if not isinstance(crudo_cota_kirchhoff_conectividad, bool):
+            raise ContratoViolado(
+                "la cota de Kirchhoff del caudal no es un booleano"
+            )
+        crudo_wiener_kirchhoff_platonicos = crudo_tipado.get(
+            "wiener_kirchhoff_platonicos", False
+        )
+        if not isinstance(crudo_wiener_kirchhoff_platonicos, bool):
+            raise ContratoViolado(
+                "el indice de Wiener del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -24916,6 +25787,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_impedancia_transferencia_kirchhoff,
             crudo_momentos_newton_girard,
             crudo_euler_resistivo_platonicos,
+            crudo_tellegen_ortogonal_ciclo_corte,
+            crudo_cota_kirchhoff_conectividad,
+            crudo_wiener_kirchhoff_platonicos,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

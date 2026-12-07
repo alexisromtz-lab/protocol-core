@@ -168,6 +168,9 @@ from protocol.composicion import (  # noqa: E402
     _impedancia_transferencia_kirchhoff,
     _momentos_newton_girard,
     _euler_resistivo_platonicos,
+    _tellegen_ortogonal_ciclo_corte,
+    _cota_kirchhoff_conectividad,
+    _wiener_kirchhoff_platonicos,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14434,6 +14437,9 @@ class TestRedAnillo31(_unittest.TestCase):
         impedancia_transferencia_kirchhoff: bool = False,
         momentos_newton_girard: bool = False,
         euler_resistivo_platonicos: bool = False,
+        tellegen_ortogonal_ciclo_corte: bool = False,
+        cota_kirchhoff_conectividad: bool = False,
+        wiener_kirchhoff_platonicos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14540,6 +14546,11 @@ class TestRedAnillo31(_unittest.TestCase):
                 ),
                 momentos_newton_girard=momentos_newton_girard,
                 euler_resistivo_platonicos=euler_resistivo_platonicos,
+                tellegen_ortogonal_ciclo_corte=(
+                    tellegen_ortogonal_ciclo_corte
+                ),
+                cota_kirchhoff_conectividad=cota_kirchhoff_conectividad,
+                wiener_kirchhoff_platonicos=wiener_kirchhoff_platonicos,
             ),
         )
 
@@ -17657,4 +17668,414 @@ class TestRedAnillo37(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-371j | verificador autocontenido acepta 37 | "
             "RC 0\n"
+        )
+
+
+class TestRedAnillo38(_unittest.TestCase):
+    """Falsadores del anillo 38: Tellegen, cota de Kirchhoff y Wiener."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K3 = TestRedAnillo36._K3
+    _K4 = TestRedAnillo36._K4
+    _C4 = TestRedAnillo36._C4
+    _P4 = TestRedAnillo36._P4
+    _P3 = TestRedAnillo36._P3
+    _K13 = TestRedAnillo36._K13
+    _PAW = TestRedAnillo36._PAW
+    _K2 = TestRedAnillo36._K2
+    _TET = TestRedAnillo36._TET
+    _CUBE = TestRedAnillo36._CUBE
+    _OCT = TestRedAnillo36._OCT
+    _ICO = TestRedAnillo36._ICO
+    _DOD = TestRedAnillo36._DOD
+
+    _SOLIDOS = (
+        ("tetraedro", _TET, 4, 3, _Fraction(1, 2), _Fraction(1, 2)),
+        ("cubo", _CUBE, 8, 5, _Fraction(5, 12), _Fraction(7, 12)),
+        ("octaedro", _OCT, 6, 7, _Fraction(7, 12), _Fraction(5, 12)),
+        ("icosaedro", _ICO, 12, 19, _Fraction(19, 30), _Fraction(11, 30)),
+        ("dodecaedro", _DOD, 20, 11, _Fraction(11, 30), _Fraction(19, 30)),
+    )
+
+    _COTAS = (
+        ("tetraedro", _TET, 4, _Fraction(4), _Fraction(1), True),
+        ("cubo", _CUBE, 8, _Fraction(84, 29), _Fraction(58, 49), False),
+        ("octaedro", _OCT, 6, _Fraction(60, 13), _Fraction(26, 25), False),
+        ("icosaedro", _ICO, 12, _Fraction(33, 7), _Fraction(140, 121), False),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            _Fraction(285, 137),
+            _Fraction(548, 361),
+            False,
+        ),
+    )
+
+    _WIENER = (
+        ("tetraedro", _TET, 4, 6, _Fraction(3), _Fraction(3)),
+        ("cubo", _CUBE, 8, 48, _Fraction(58, 3), _Fraction(86, 3)),
+        ("octaedro", _OCT, 6, 18, _Fraction(13, 2), _Fraction(23, 2)),
+        ("icosaedro", _ICO, 12, 108, _Fraction(28), _Fraction(80)),
+        ("dodecaedro", _DOD, 20, 500, _Fraction(548, 3), _Fraction(952, 3)),
+    )
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+            arboles_generadores_kirchhoff=True,
+            invariantes_vieta_espectrales=True,
+            dualidad_resistiva_planar=True,
+            impedancia_transferencia_kirchhoff=True,
+            momentos_newton_girard=True,
+            euler_resistivo_platonicos=True,
+            tellegen_ortogonal_ciclo_corte=True,
+            cota_kirchhoff_conectividad=True,
+            wiener_kirchhoff_platonicos=True,
+        )
+
+    def _concatenadas(self):
+        aristas: list = []
+        desplazamiento = 0
+        for _clase, grafo, numero, *_resto in self._SOLIDOS:
+            aristas.extend(
+                (primero + desplazamiento, segundo + desplazamiento)
+                for primero, segundo in grafo
+            )
+            desplazamiento += numero
+        return tuple(aristas), desplazamiento
+
+    def test_p381a_tellegen_parte_el_espacio_en_ciclos_y_corte(self) -> None:
+        aristas, numero = self._concatenadas()
+        tellegen = _tellegen_ortogonal_ciclo_corte(aristas, numero)
+        self.assertEqual(
+            tellegen.trazas_ciclo,
+            tuple(ciclos for _c, _g, _n, ciclos, _d, _r in self._SOLIDOS),
+        )
+        self.assertEqual(tellegen.residuos_tellegen, (0,) * 5)
+        self.assertEqual(tellegen.ortogonalidades, (True,) * 5)
+        self.assertTrue(tellegen.idempotencia_cierra)
+        self.assertTrue(tellegen.anulacion_cierra)
+        self.assertTrue(tellegen.traza_cierra)
+        self.assertTrue(tellegen.tellegen_cierra)
+        for indice, (_c, _g, tamano, _ciclos, _d, _r) in enumerate(
+            self._SOLIDOS
+        ):
+            self.assertEqual(tellegen.vertices[indice], tamano)
+        tetra = _tellegen_ortogonal_ciclo_corte(self._TET, 4)
+        self.assertEqual(tetra.diagonales, (_Fraction(1, 2),) * 6)
+        self.assertEqual(tetra.totales, (16,))
+        _sys.stderr.write(
+            "MEDICION | P-381a | P_cyc^2 = P_cyc, P_cut P_cyc = 0, "
+            "tr P_cyc = beta_1 | int\n"
+        )
+
+    def test_p381b_la_diagonal_es_la_fraccion_de_arboles(self) -> None:
+        for clase, grafo, numero, _ciclos, diagonal, resistencia in (
+            self._SOLIDOS
+        ):
+            tellegen = _tellegen_ortogonal_ciclo_corte(grafo, numero)
+            self.assertEqual(
+                tellegen.diagonales, (diagonal,) * len(grafo), clase
+            )
+            self.assertTrue(tellegen.diagonal_cierra, clase)
+            for indice, arista in enumerate(grafo):
+                self.assertEqual(
+                    tellegen.diagonales[indice] + resistencia,
+                    _Fraction(1),
+                    (clase, arista),
+                )
+                self.assertEqual(
+                    tellegen.diagonales[indice],
+                    _Fraction(
+                        tellegen.deleciones[indice], tellegen.totales[0]
+                    ),
+                    (clase, arista),
+                )
+        _sys.stderr.write(
+            "MEDICION | P-381b | (P_cyc)_ee = tau(C\\\\e)/tau(C) = "
+            "1 - R_eff(e) | Fraction\n"
+        )
+
+    def test_p381c_la_cota_de_kirchhoff_es_racional_y_estricta(self) -> None:
+        for clase, grafo, numero, cota, _kappa, completo in self._COTAS:
+            conectividad = _cota_kirchhoff_conectividad(grafo, numero)
+            self.assertEqual(conectividad.cotas_lambda, (cota,), clase)
+            self.assertTrue(conectividad.cota_cierra, clase)
+            if completo:
+                self.assertEqual(conectividad.igualdades, (True,), clase)
+                self.assertEqual(conectividad.raices_antes, (0,), clase)
+                self.assertEqual(conectividad.estrictas, (False,), clase)
+            else:
+                self.assertEqual(conectividad.igualdades, (False,), clase)
+                self.assertGreaterEqual(conectividad.raices_antes[0], 1)
+                self.assertEqual(conectividad.estrictas, (True,), clase)
+        k4 = _cota_kirchhoff_conectividad(self._K4, 4)
+        self.assertEqual(k4.cotas_lambda, (_Fraction(4),))
+        _sys.stderr.write(
+            "MEDICION | P-381c | lambda_2 <= (n-1)/T1 por Sturm, "
+            "igualdad iff K_n | Fraction\n"
+        )
+
+    def test_p381d_la_dispersion_espectral_baja_a_uno_solo_en_k_n(
+        self,
+    ) -> None:
+        casos = (
+            (self._K2, 2, True),
+            (self._K3, 3, True),
+            (self._K4, 4, True),
+            (self._C4, 4, False),
+            (self._P4, 4, False),
+            (self._PAW, 4, False),
+            (self._TET, 4, True),
+            (self._CUBE, 8, False),
+            (self._OCT, 6, False),
+            (self._ICO, 12, False),
+            (self._DOD, 20, False),
+        )
+        for aristas, numero, completo in casos:
+            conectividad = _cota_kirchhoff_conectividad(aristas, numero)
+            self.assertTrue(conectividad.dispersion_cierra, aristas)
+            self.assertEqual(conectividad.completos, (completo,), aristas)
+            self.assertEqual(
+                conectividad.kappas[0] == 1, completo, aristas
+            )
+            self.assertGreaterEqual(conectividad.kappas[0], _Fraction(1))
+        for clase, grafo, numero, _cota, kappa, _completo in self._COTAS:
+            conectividad = _cota_kirchhoff_conectividad(grafo, numero)
+            self.assertEqual(conectividad.kappas, (kappa,), clase)
+            self.assertEqual(
+                conectividad.trazas[0] * conectividad.trazas_inversas[0]
+                >= _Fraction((numero - 1) * (numero - 1)),
+                True,
+                clase,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-381d | kappa_spec = tr(L) T1/(n-1)^2 >= 1, "
+            "igualdad iff K_n | Fraction\n"
+        )
+
+    def test_p381e_el_indice_de_wiener_exacto_de_los_solidos(self) -> None:
+        aristas, numero = self._concatenadas()
+        wiener = _wiener_kirchhoff_platonicos(aristas, numero)
+        self.assertEqual(
+            wiener.distancias,
+            tuple(suma for _c, _g, _n, suma, _k, _h in self._WIENER),
+        )
+        self.assertEqual(
+            wiener.kemenys,
+            tuple(kemeny for _c, _g, _n, _s, kemeny, _h in self._WIENER),
+        )
+        self.assertEqual(
+            wiener.holguras,
+            tuple(holgura for _c, _g, _n, _s, _k, holgura in self._WIENER),
+        )
+        self.assertEqual(
+            wiener.diametros, (1, 3, 2, 3, 5)
+        )
+        self.assertTrue(wiener.cota_wiener_cierra)
+        self.assertTrue(wiener.cota_pares_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-381e | W(G) = (1/2) sum d(u,v) por BFS | int\n"
+        )
+
+    def test_p381f_wiener_acota_kirchhoff_con_igualdad_en_arboles(
+        self,
+    ) -> None:
+        arboles = (
+            (self._K2, 2),
+            (self._P3, 3),
+            (self._P4, 4),
+            (self._K13, 4),
+        )
+        for aristas, numero in arboles:
+            wiener = _wiener_kirchhoff_platonicos(aristas, numero)
+            self.assertTrue(wiener.arboles, aristas)
+            self.assertEqual(wiener.holguras, (_Fraction(0),), aristas)
+            self.assertEqual(wiener.igualdades, (True,), aristas)
+            self.assertTrue(wiener.holgura_cierra, aristas)
+        for clase, grafo, numero, suma, kemeny, holgura in self._WIENER:
+            wiener = _wiener_kirchhoff_platonicos(grafo, numero)
+            self.assertEqual(wiener.distancias, (suma,), clase)
+            self.assertEqual(wiener.kemenys, (kemeny,), clase)
+            self.assertLess(kemeny, _Fraction(suma), clase)
+            self.assertEqual(wiener.holguras, (holgura,), clase)
+            self.assertEqual(wiener.arboles, (False,), clase)
+            self.assertEqual(wiener.igualdades, (False,), clase)
+        _sys.stderr.write(
+            "MEDICION | P-381f | K_f <= W, igualdad iff arbol | Fraction\n"
+        )
+
+    def test_p381g_la_resistencia_iguala_la_distancia_solo_en_puentes(
+        self,
+    ) -> None:
+        for clase, grafo, numero, _ciclos, _d, _r in self._SOLIDOS:
+            wiener = _wiener_kirchhoff_platonicos(grafo, numero)
+            self.assertEqual(wiener.pares_unicos, (0,), clase)
+            self.assertEqual(wiener.pares_iguales, (0,), clase)
+            self.assertTrue(wiener.igualdad_pares_cierra, clase)
+        for aristas, numero in (
+            (self._K2, 2),
+            (self._P3, 3),
+            (self._P4, 4),
+            (self._K13, 4),
+        ):
+            wiener = _wiener_kirchhoff_platonicos(aristas, numero)
+            self.assertEqual(
+                wiener.pares_unicos, (numero * (numero - 1) // 2,), aristas
+            )
+            self.assertEqual(
+                wiener.pares_iguales, wiener.pares_unicos, aristas
+            )
+            self.assertTrue(wiener.igualdad_pares_cierra, aristas)
+        _sys.stderr.write(
+            "MEDICION | P-381g | R_eff(u,v) <= d(u,v), igualdad iff "
+            "camino unico | int\n"
+        )
+
+    def test_p381h_la_cascada_de_indicadores_es_estricta(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, tellegen_ortogonal_ciclo_corte=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, cota_kirchhoff_conectividad=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, wiener_kirchhoff_platonicos=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, euler_resistivo_platonicos=True,
+                      cota_kirchhoff_conectividad=True)
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "tellegen_ortogonal_ciclo_corte",
+            "cota_kirchhoff_conectividad",
+            "wiener_kirchhoff_platonicos",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for prefijo in ("tellegen_", "cota_kirchhoff_", "wiener_"):
+            self.assertTrue(
+                any(
+                    clave.startswith(prefijo)
+                    for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-381h | cascada 38a -> 38b -> 38c estricta | "
+            "ContratoViolado\n"
+        )
+
+    def test_p381i_el_verificador_refuta_mutaciones_de_un_byte(
+        self,
+    ) -> None:
+        red = self._completa()
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        objetivos = (
+            ("tellegen_diagonales", 0, 0),
+            ("cota_kirchhoff_cotas", 0, 0),
+            ("wiener_distancias", 0, None),
+        )
+        for clave, indice, posicion in objetivos:
+            alterado = _json.loads(_json.dumps(datos))
+            descomposicion = alterado["descomposiciones_mobius"][0]
+            if posicion is None:
+                descomposicion[clave][indice] += 2
+            else:
+                descomposicion[clave][indice][posicion] += 1
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-381i | mutacion de P_cyc, cota y W rehasheada | "
+            "ContratoViolado\n"
+        )
+
+    def test_p381j_la_no_regresion_de_los_anillos_5_a_37(self) -> None:
+        base_34 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+        )
+        self.assertEqual(
+            self._red(4).digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        self.assertEqual(
+            self._red(4, **base_34).digest(),
+            "44e8ca6c4075788d5538ce2e5a4ce60745cab6bb46f1a7b60a46ba332152b89a",
+        )
+        anillo_35 = self._red(
+            4,
+            **base_34,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+        )
+        self.assertEqual(
+            anillo_35.digest(),
+            "4082107052100eb66adbae1bdf1b4422471e3004123cdc0d68b62466ee6a1dea",
+        )
+        self.assertEqual(
+            TestRedAnillo36._completa(self).digest(),
+            "05e2c231c62b61daf006f7b02bb05b0f0757df4df92dfd8e1858b57b0ba79790",
+        )
+        self.assertEqual(
+            TestRedAnillo37._completa(self).digest(),
+            "65f46cc715946e440452371c2161ec40656125553699c592b51c448a85b0b215",
+        )
+        completa = self._completa()
+        self.assertEqual(
+            desde_dict_red(a_dict_red(completa)).digest(),
+            completa.digest(),
+        )
+        plantilla = self._plantilla()
+        plantilla.verificar_red(a_dict_red(completa), self._procedencia(completa))
+        _sys.stderr.write(
+            "MEDICION | P-381j | anillos 5-37 intactos byte a byte | "
+            "5 digests\n"
         )

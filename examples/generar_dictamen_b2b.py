@@ -3930,6 +3930,9 @@ def _red_de_prueba(
     impedancia_transferencia_kirchhoff: bool = False,
     momentos_newton_girard: bool = False,
     euler_resistivo_platonicos: bool = False,
+    tellegen_ortogonal_ciclo_corte: bool = False,
+    cota_kirchhoff_conectividad: bool = False,
+    wiener_kirchhoff_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4029,6 +4032,9 @@ def _red_de_prueba(
             impedancia_transferencia_kirchhoff,
             momentos_newton_girard,
             euler_resistivo_platonicos,
+            tellegen_ortogonal_ciclo_corte,
+            cota_kirchhoff_conectividad,
+            wiener_kirchhoff_platonicos,
         ),
     )
 
@@ -7183,6 +7189,173 @@ def _auto_test_anillo37(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo38(directorio: str) -> int:
+    """Ejercita Tellegen, la cota de Kirchhoff y Wiener (38).
+
+    Sobre el mismo `K4` sintetico el anillo 38 publica `P_cyc = I - P_cut`
+    con diagonal `1/2`, idempotencia, anulacion y traza `3 = beta_1`; la
+    cota de Kirchhoff da `lambda_2 <= (n-1)/T1 = 4` con igualdad porque el
+    grafo es completo y `kappa_spec = 1`; el indice de Wiener da `W = 6` y
+    `K_f = 3` con `K_f < W` estricto. La cascada rechaza una bandera sin su
+    dependencia y la red revalida por la puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+        tellegen_ortogonal_ciclo_corte=True,
+        cota_kirchhoff_conectividad=True,
+        wiener_kirchhoff_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("tellegen_vertices") != [4]
+        or datos.get("tellegen_aristas") != [6]
+        or datos.get("tellegen_trazas_ciclo") != [3]
+        or datos.get("tellegen_diagonales") != [[1, 2]] * 6
+        or datos.get("tellegen_totales") != [16]
+        or datos.get("tellegen_deleciones") != [8] * 6
+        or datos.get("tellegen_residuos") != [0]
+        or datos.get("tellegen_ortogonalidades") != [True]
+        or datos.get("tellegen_idempotencia_cierra") is not True
+        or datos.get("tellegen_anulacion_cierra") is not True
+        or datos.get("tellegen_traza_cierra") is not True
+        or datos.get("tellegen_diagonal_cierra") is not True
+        or datos.get("tellegen_tellegen_cierra") is not True
+        or datos.get("cota_kirchhoff_vertices") != [4]
+        or datos.get("cota_kirchhoff_aristas") != [6]
+        or datos.get("cota_kirchhoff_trazas") != [12]
+        or datos.get("cota_kirchhoff_trazas_inversas") != [[3, 4]]
+        or datos.get("cota_kirchhoff_cotas") != [[4, 1]]
+        or datos.get("cota_kirchhoff_raices_antes") != [0]
+        or datos.get("cota_kirchhoff_estrictas") != [False]
+        or datos.get("cota_kirchhoff_igualdades") != [True]
+        or datos.get("cota_kirchhoff_completos") != [True]
+        or datos.get("cota_kirchhoff_kappas") != [[1, 1]]
+        or datos.get("cota_kirchhoff_cota_cierra") is not True
+        or datos.get("cota_kirchhoff_dispersion_cierra") is not True
+        or datos.get("cota_kirchhoff_igualdad_cierra") is not True
+        or datos.get("wiener_vertices") != [4]
+        or datos.get("wiener_aristas") != [6]
+        or datos.get("wiener_diametros") != [1]
+        or datos.get("wiener_distancias") != [6]
+        or datos.get("wiener_kemenys") != [[3, 1]]
+        or datos.get("wiener_holguras") != [[3, 1]]
+        or datos.get("wiener_igualdades") != [False]
+        or datos.get("wiener_arboles") != [False]
+        or datos.get("wiener_pares_iguales") != [0]
+        or datos.get("wiener_pares_unicos") != [0]
+        or datos.get("wiener_cota_pares_cierra") is not True
+        or datos.get("wiener_igualdad_pares_cierra") is not True
+        or datos.get("wiener_cota_wiener_cierra") is not True
+        or datos.get("wiener_holgura_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 38 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 38 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("tellegen_ortogonal_ciclo_corte", "euler_resistivo_platonicos"),
+        ("cota_kirchhoff_conectividad", "tellegen_ortogonal_ciclo_corte"),
+        ("wiener_kirchhoff_platonicos", "cota_kirchhoff_conectividad"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 38 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -7355,7 +7528,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # Newton-Girard y Euler resistivo) pasan por el verificador.
         if _auto_test_anillo37(segundo) != 0:
             return 1
-        print("AUTOTEST | 36 comprobaciones | conforme")
+        # 37 · los casos sinteticos del anillo 38 (Tellegen, cota de Kirchhoff
+        # y Wiener) pasan por el verificador.
+        if _auto_test_anillo38(segundo) != 0:
+            return 1
+        print("AUTOTEST | 37 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

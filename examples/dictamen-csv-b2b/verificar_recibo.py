@@ -12445,6 +12445,546 @@ def _euler_resistivo_dict(
     }
 
 
+def _evaluar_polinomio_dict(
+    coeficientes: Sequence[Fraction], punto: Fraction
+) -> Fraction:
+    valor = Fraction(0)
+    for coeficiente in reversed(coeficientes):
+        valor = valor * punto + coeficiente
+    return valor
+
+
+def _derivar_polinomio_dict(
+    coeficientes: Sequence[Fraction],
+) -> List[Fraction]:
+    return [
+        Fraction(indice) * coeficientes[indice]
+        for indice in range(1, len(coeficientes))
+    ]
+
+
+def _resto_polinomio_dict(
+    dividendo: Sequence[Fraction], divisor: Sequence[Fraction]
+) -> List[Fraction]:
+    resto = [Fraction(valor) for valor in dividendo]
+    while resto and resto[-1] == 0:
+        resto.pop()
+    normalizado = [Fraction(valor) for valor in divisor]
+    while normalizado and normalizado[-1] == 0:
+        normalizado.pop()
+    if not normalizado:
+        raise ValueError("la division polinomica exige divisor no nulo")
+    grado = len(normalizado) - 1
+    while resto and len(resto) - 1 >= grado:
+        factor = resto[-1] / normalizado[-1]
+        desplazamiento = len(resto) - 1 - grado
+        if factor != 0:
+            for indice in range(len(normalizado)):
+                resto[indice + desplazamiento] -= (
+                    factor * normalizado[indice]
+                )
+        while resto and resto[-1] == 0:
+            resto.pop()
+    return resto if resto else [Fraction(0)]
+
+
+def _secuencia_sturm_dict(
+    coeficientes: Sequence[int],
+) -> List[List[Fraction]]:
+    principal = [Fraction(valor) for valor in coeficientes]
+    while len(principal) > 1 and principal[-1] == 0:
+        principal.pop()
+    if len(principal) <= 1:
+        return [principal]
+    secuencia = [principal, _derivar_polinomio_dict(principal)]
+    while len(secuencia[-1]) > 1:
+        resto = _resto_polinomio_dict(secuencia[-2], secuencia[-1])
+        if resto == [Fraction(0)]:
+            break
+        secuencia.append([-valor for valor in resto])
+    return secuencia
+
+
+def _variaciones_de_signo_dict(
+    secuencia: Sequence[Sequence[Fraction]], punto: Fraction
+) -> int:
+    signos: List[int] = []
+    for polinomio in secuencia:
+        valor = _evaluar_polinomio_dict(polinomio, punto)
+        if valor > 0:
+            signos.append(1)
+        elif valor < 0:
+            signos.append(-1)
+    return sum(
+        1
+        for indice in range(1, len(signos))
+        if signos[indice] != signos[indice - 1]
+    )
+
+
+def _raices_estrictas_dict(
+    coeficientes: Sequence[int], cota: Fraction
+) -> int:
+    if cota <= 0:
+        return 0
+    secuencia = _secuencia_sturm_dict(coeficientes)
+    if len(secuencia) == 1:
+        return 0
+    antes = _variaciones_de_signo_dict(
+        secuencia, Fraction(0)
+    ) - _variaciones_de_signo_dict(secuencia, cota)
+    if _evaluar_polinomio_dict(secuencia[0], cota) == 0 and antes > 0:
+        antes -= 1
+    return antes
+
+
+def _distancias_de_componente_dict(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> List[List[int]]:
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    adyacencia: List[List[int]] = [[] for _ in range(tamano)]
+    for primero, segundo in locales:
+        izquierda = posicion[primero]
+        derecha = posicion[segundo]
+        if derecha not in adyacencia[izquierda]:
+            adyacencia[izquierda].append(derecha)
+        if izquierda not in adyacencia[derecha]:
+            adyacencia[derecha].append(izquierda)
+    distancias: List[List[int]] = []
+    for origen in range(tamano):
+        distancia = [-1] * tamano
+        distancia[origen] = 0
+        pendientes = [origen]
+        siguiente = 0
+        while siguiente < len(pendientes):
+            actual = pendientes[siguiente]
+            siguiente += 1
+            for vecino in adyacencia[actual]:
+                if distancia[vecino] == -1:
+                    distancia[vecino] = distancia[actual] + 1
+                    pendientes.append(vecino)
+        distancias.append(distancia)
+    return distancias
+
+
+def _puentes_de_componente_dict(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Tuple[bool, ...]:
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    adyacencia: List[List[Tuple[int, int]]] = [[] for _ in range(tamano)]
+    for indice, (primero, segundo) in enumerate(locales):
+        izquierda = posicion[primero]
+        derecha = posicion[segundo]
+        adyacencia[izquierda].append((derecha, indice))
+        adyacencia[derecha].append((izquierda, indice))
+    descubierto = [-1] * tamano
+    bajo = [0] * tamano
+    puentes = [False] * len(locales)
+    tiempo = 0
+    for raiz in range(tamano):
+        if descubierto[raiz] != -1:
+            continue
+        descubierto[raiz] = tiempo
+        bajo[raiz] = tiempo
+        tiempo += 1
+        pila = [(raiz, -1, 0)]
+        while pila:
+            nodo, arista_padre, siguiente = pila[-1]
+            if siguiente < len(adyacencia[nodo]):
+                vecino, arista = adyacencia[nodo][siguiente]
+                pila[-1] = (nodo, arista_padre, siguiente + 1)
+                if arista == arista_padre:
+                    continue
+                if descubierto[vecino] == -1:
+                    descubierto[vecino] = tiempo
+                    bajo[vecino] = tiempo
+                    tiempo += 1
+                    pila.append((vecino, arista, 0))
+                elif descubierto[vecino] < bajo[nodo]:
+                    bajo[nodo] = descubierto[vecino]
+            else:
+                pila.pop()
+                if pila:
+                    padre = pila[-1][0]
+                    if bajo[nodo] < bajo[padre]:
+                        bajo[padre] = bajo[nodo]
+                    if bajo[nodo] > descubierto[padre]:
+                        puentes[arista_padre] = True
+    return tuple(puentes)
+
+
+def _tellegen_ortogonal_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    trazas_ciclo: List[int] = []
+    diagonales: List[Fraction] = []
+    totales: List[int] = []
+    deleciones: List[int] = []
+    residuos: List[int] = []
+    ortogonalidades: List[bool] = []
+    idempotencia_cierra = True
+    anulacion_cierra = True
+    traza_cierra = True
+    diagonal_cierra = True
+    tellegen_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        cantidad = len(locales)
+        total = _arboles_de_componente_dict(locales, componente)
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        incidencia = [[0] * cantidad for _ in range(tamano)]
+        for paso, (primero, segundo) in enumerate(locales):
+            incidencia[posicion[primero]][paso] = -1
+            incidencia[posicion[segundo]][paso] = 1
+        pseudo_local = [
+            [pseudo[componente[i]][componente[j]] for j in range(tamano)]
+            for i in range(tamano)
+        ]
+        intermedio = _producto_racional_dict(pseudo_local, incidencia)
+        transpuesta = [
+            [incidencia[i][j] for i in range(tamano)]
+            for j in range(cantidad)
+        ]
+        corte = _producto_racional_dict(transpuesta, intermedio)
+        ciclo = [
+            [
+                (1 if i == j else 0) - corte[i][j]
+                for j in range(cantidad)
+            ]
+            for i in range(cantidad)
+        ]
+        cuadrado = _producto_racional_dict(ciclo, ciclo)
+        if cuadrado != ciclo:
+            idempotencia_cierra = False
+        for matriz in (
+            _producto_racional_dict(corte, ciclo),
+            _producto_racional_dict(ciclo, corte),
+        ):
+            for fila in matriz:
+                for valor in fila:
+                    if valor != 0:
+                        anulacion_cierra = False
+        traza = sum(
+            (ciclo[paso][paso] for paso in range(cantidad)), Fraction(0)
+        )
+        if traza != cantidad - tamano + 1:
+            traza_cierra = False
+        residuo = 0
+        for columna in range(cantidad):
+            for fila in range(cantidad):
+                esperado = 1 if fila == columna else 0
+                if corte[fila][columna] + ciclo[fila][columna] != esperado:
+                    residuo += 1
+            producto = sum(
+                (
+                    corte[fila][columna] * ciclo[fila][columna]
+                    for fila in range(cantidad)
+                ),
+                Fraction(0),
+            )
+            if producto != 0:
+                residuo += 1
+        if residuo != 0:
+            tellegen_cierra = False
+        for paso, (primero, segundo) in enumerate(locales):
+            restantes = [
+                locales[otro]
+                for otro in range(cantidad)
+                if otro != paso
+            ]
+            delecion = _arboles_de_componente_dict(restantes, componente)
+            if ciclo[paso][paso] != Fraction(delecion, total):
+                diagonal_cierra = False
+            if ciclo[paso][paso] != 1 - _resistencia_efectiva(
+                pseudo, primero, segundo
+            ):
+                diagonal_cierra = False
+            diagonales.append(ciclo[paso][paso])
+            deleciones.append(delecion)
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        totales.append(total)
+        trazas_ciclo.append(int(traza))
+        residuos.append(residuo)
+        ortogonalidades.append(residuo == 0)
+    if not (
+        idempotencia_cierra
+        and anulacion_cierra
+        and traza_cierra
+        and diagonal_cierra
+        and tellegen_cierra
+    ):
+        raise ValueError("la descomposicion de Tellegen no cierra")
+    return {
+        "tellegen_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "tellegen_vertices": vertices,
+        "tellegen_aristas": cardinalidades,
+        "tellegen_trazas_ciclo": trazas_ciclo,
+        "tellegen_diagonales": [
+            [valor.numerator, valor.denominator] for valor in diagonales
+        ],
+        "tellegen_totales": totales,
+        "tellegen_deleciones": deleciones,
+        "tellegen_residuos": residuos,
+        "tellegen_ortogonalidades": ortogonalidades,
+        "tellegen_idempotencia_cierra": idempotencia_cierra,
+        "tellegen_anulacion_cierra": anulacion_cierra,
+        "tellegen_traza_cierra": traza_cierra,
+        "tellegen_diagonal_cierra": diagonal_cierra,
+        "tellegen_tellegen_cierra": tellegen_cierra,
+    }
+
+
+def _cota_kirchhoff_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    trazas: List[int] = []
+    trazas_inversas: List[Fraction] = []
+    cotas: List[Fraction] = []
+    raices_antes: List[int] = []
+    estrictas: List[bool] = []
+    igualdades: List[bool] = []
+    completos: List[bool] = []
+    kappas: List[Fraction] = []
+    cota_cierra = True
+    dispersion_cierra = True
+    igualdad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        traza = sum(laplaciano[i][i] for i in range(tamano))
+        inversa = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        completo = len(locales) == tamano * (tamano - 1) // 2
+        if tamano == 1:
+            cota = Fraction(0)
+            antes = 0
+            estricta = False
+            igualdad = True
+            kappa = Fraction(1)
+        else:
+            cota = Fraction(tamano - 1) / inversa
+            reducido = _reducido_del_laplaciano_dict(laplaciano)
+            antes = _raices_estrictas_dict(reducido, cota)
+            estricta = antes >= 1
+            igualdad = (
+                not estricta
+                and _evaluar_polinomio_dict(
+                    [Fraction(valor) for valor in reducido], cota
+                )
+                == 0
+            )
+            kappa = (
+                Fraction(traza)
+                * inversa
+                / Fraction((tamano - 1) * (tamano - 1))
+            )
+        if not (estricta or igualdad):
+            cota_cierra = False
+        if kappa < 1:
+            dispersion_cierra = False
+        if (kappa == 1) != completo:
+            igualdad_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        trazas.append(traza)
+        trazas_inversas.append(inversa)
+        cotas.append(cota)
+        raices_antes.append(antes)
+        estrictas.append(estricta)
+        igualdades.append(igualdad)
+        completos.append(completo)
+        kappas.append(kappa)
+    if not (cota_cierra and dispersion_cierra and igualdad_cierra):
+        raise ValueError("la cota de Kirchhoff no cierra")
+    return {
+        "cota_kirchhoff_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "cota_kirchhoff_vertices": vertices,
+        "cota_kirchhoff_aristas": cardinalidades,
+        "cota_kirchhoff_trazas": trazas,
+        "cota_kirchhoff_trazas_inversas": [
+            [valor.numerator, valor.denominator]
+            for valor in trazas_inversas
+        ],
+        "cota_kirchhoff_cotas": [
+            [valor.numerator, valor.denominator] for valor in cotas
+        ],
+        "cota_kirchhoff_raices_antes": raices_antes,
+        "cota_kirchhoff_estrictas": estrictas,
+        "cota_kirchhoff_igualdades": igualdades,
+        "cota_kirchhoff_completos": completos,
+        "cota_kirchhoff_kappas": [
+            [valor.numerator, valor.denominator] for valor in kappas
+        ],
+        "cota_kirchhoff_cota_cierra": cota_cierra,
+        "cota_kirchhoff_dispersion_cierra": dispersion_cierra,
+        "cota_kirchhoff_igualdad_cierra": igualdad_cierra,
+    }
+
+
+def _wiener_kirchhoff_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    diametros: List[int] = []
+    distancias: List[int] = []
+    kemenys: List[Fraction] = []
+    holguras: List[Fraction] = []
+    igualdades: List[bool] = []
+    arboles: List[bool] = []
+    pares_iguales: List[int] = []
+    pares_unicos: List[int] = []
+    cota_pares_cierra = True
+    igualdad_pares_cierra = True
+    cota_wiener_cierra = True
+    holgura_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        matriz = _distancias_de_componente_dict(locales, componente)
+        puentes = _puentes_de_componente_dict(locales, componente)
+        padre = list(range(tamano))
+
+        def raiz_de(nodo: int) -> int:
+            while padre[nodo] != nodo:
+                padre[nodo] = padre[padre[nodo]]
+                nodo = padre[nodo]
+            return nodo
+
+        for paso, (primero, segundo) in enumerate(locales):
+            if not puentes[paso]:
+                continue
+            izquierda = raiz_de(posicion[primero])
+            derecha = raiz_de(posicion[segundo])
+            if izquierda != derecha:
+                padre[derecha] = izquierda
+        diametro = max(max(fila) for fila in matriz)
+        suma = sum(
+            matriz[i][j]
+            for i in range(tamano)
+            for j in range(i + 1, tamano)
+        )
+        inversa = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        kemeny = Fraction(tamano) * inversa
+        holgura = Fraction(suma) - kemeny
+        arbol = len(locales) == tamano - 1
+        igualdad = kemeny == Fraction(suma)
+        iguales = 0
+        unicos = 0
+        for i in range(tamano):
+            for j in range(i + 1, tamano):
+                valor = _resistencia_efectiva(
+                    pseudo, componente[i], componente[j]
+                )
+                if valor > matriz[i][j]:
+                    cota_pares_cierra = False
+                if valor == matriz[i][j]:
+                    iguales += 1
+                if raiz_de(i) == raiz_de(j):
+                    unicos += 1
+        if iguales != unicos:
+            igualdad_pares_cierra = False
+        if holgura < 0:
+            cota_wiener_cierra = False
+        if (holgura == 0) != arbol:
+            holgura_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        diametros.append(diametro)
+        distancias.append(suma)
+        kemenys.append(kemeny)
+        holguras.append(holgura)
+        igualdades.append(igualdad)
+        arboles.append(arbol)
+        pares_iguales.append(iguales)
+        pares_unicos.append(unicos)
+    if not (
+        cota_pares_cierra
+        and igualdad_pares_cierra
+        and cota_wiener_cierra
+        and holgura_cierra
+    ):
+        raise ValueError("el indice de Wiener no cierra")
+    return {
+        "wiener_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "wiener_vertices": vertices,
+        "wiener_aristas": cardinalidades,
+        "wiener_diametros": diametros,
+        "wiener_distancias": distancias,
+        "wiener_kemenys": [
+            [valor.numerator, valor.denominator] for valor in kemenys
+        ],
+        "wiener_holguras": [
+            [valor.numerator, valor.denominator] for valor in holguras
+        ],
+        "wiener_igualdades": igualdades,
+        "wiener_arboles": arboles,
+        "wiener_pares_iguales": pares_iguales,
+        "wiener_pares_unicos": pares_unicos,
+        "wiener_cota_pares_cierra": cota_pares_cierra,
+        "wiener_igualdad_pares_cierra": igualdad_pares_cierra,
+        "wiener_cota_wiener_cierra": cota_wiener_cierra,
+        "wiener_holgura_cierra": holgura_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -12541,6 +13081,9 @@ def _descomposicion_mobius_de_corte(
     con_impedancia_transferencia: bool = False,
     con_momentos_newton: bool = False,
     con_euler_resistivo: bool = False,
+    con_tellegen_ciclo: bool = False,
+    con_cota_kirchhoff: bool = False,
+    con_wiener_kirchhoff: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -12668,6 +13211,9 @@ def _descomposicion_mobius_de_corte(
     transferencia = None
     newton = None
     euler = None
+    tellegen = None
+    cota = None
+    wiener = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -12994,6 +13540,24 @@ def _descomposicion_mobius_de_corte(
                                                                                                 aristas_nervio, k
                                                                                             )
                                                                                         )
+                                                                                        if con_tellegen_ciclo:
+                                                                                            tellegen = (
+                                                                                                _tellegen_ortogonal_dict(
+                                                                                                    aristas_nervio, k
+                                                                                                )
+                                                                                            )
+                                                                                            if con_cota_kirchhoff:
+                                                                                                cota = (
+                                                                                                    _cota_kirchhoff_dict(
+                                                                                                        aristas_nervio, k
+                                                                                                    )
+                                                                                                )
+                                                                                                if con_wiener_kirchhoff:
+                                                                                                    wiener = (
+                                                                                                        _wiener_kirchhoff_dict(
+                                                                                                            aristas_nervio, k
+                                                                                                        )
+                                                                                                    )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -13659,6 +14223,15 @@ def _descomposicion_mobius_de_corte(
     if euler is not None:
         for clave, valor in euler.items():
             cuerpo[clave] = valor
+    if tellegen is not None:
+        for clave, valor in tellegen.items():
+            cuerpo[clave] = valor
+    if cota is not None:
+        for clave, valor in cota.items():
+            cuerpo[clave] = valor
+    if wiener is not None:
+        for clave, valor in wiener.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -13758,6 +14331,9 @@ def _analisis_cortes_red(
     impedancia_transferencia_kirchhoff: bool = False,
     momentos_newton_girard: bool = False,
     euler_resistivo_platonicos: bool = False,
+    tellegen_ortogonal_ciclo_corte: bool = False,
+    cota_kirchhoff_conectividad: bool = False,
+    wiener_kirchhoff_platonicos: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -14595,6 +15171,15 @@ def _analisis_cortes_red(
                         ),
                         con_euler_resistivo=(
                             euler_resistivo_platonicos
+                        ),
+                        con_tellegen_ciclo=(
+                            tellegen_ortogonal_ciclo_corte
+                        ),
+                        con_cota_kirchhoff=(
+                            cota_kirchhoff_conectividad
+                        ),
+                        con_wiener_kirchhoff=(
+                            wiener_kirchhoff_platonicos
                         ),
                     )
                     if descomposicion is not None:
@@ -15467,6 +16052,9 @@ def verificar_red(
             "impedancia_transferencia_kirchhoff",
             "momentos_newton_girard",
             "euler_resistivo_platonicos",
+            "tellegen_ortogonal_ciclo_corte",
+            "cota_kirchhoff_conectividad",
+            "wiener_kirchhoff_platonicos",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -16553,6 +17141,48 @@ def verificar_red(
             raise ValueError(
                 "el Euler resistivo exige los momentos de Newton-Girard"
             )
+        tellegen_ortogonal_ciclo_corte_red = flujo_tipado.get(
+            "tellegen_ortogonal_ciclo_corte", False
+        )
+        if not isinstance(tellegen_ortogonal_ciclo_corte_red, bool):
+            raise ValueError(
+                "la descomposicion de Tellegen no es un booleano"
+            )
+        if (
+            tellegen_ortogonal_ciclo_corte_red
+            and not euler_resistivo_platonicos_red
+        ):
+            raise ValueError(
+                "la descomposicion de Tellegen exige el Euler resistivo"
+            )
+        cota_kirchhoff_conectividad_red = flujo_tipado.get(
+            "cota_kirchhoff_conectividad", False
+        )
+        if not isinstance(cota_kirchhoff_conectividad_red, bool):
+            raise ValueError(
+                "la cota de Kirchhoff no es un booleano"
+            )
+        if (
+            cota_kirchhoff_conectividad_red
+            and not tellegen_ortogonal_ciclo_corte_red
+        ):
+            raise ValueError(
+                "la cota de Kirchhoff exige la descomposicion de Tellegen"
+            )
+        wiener_kirchhoff_platonicos_red = flujo_tipado.get(
+            "wiener_kirchhoff_platonicos", False
+        )
+        if not isinstance(wiener_kirchhoff_platonicos_red, bool):
+            raise ValueError(
+                "el indice de Wiener no es un booleano"
+            )
+        if (
+            wiener_kirchhoff_platonicos_red
+            and not cota_kirchhoff_conectividad_red
+        ):
+            raise ValueError(
+                "el indice de Wiener exige la cota de Kirchhoff"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -16810,6 +17440,9 @@ def verificar_red(
             impedancia_transferencia_kirchhoff_red,
             momentos_newton_girard_red,
             euler_resistivo_platonicos_red,
+            tellegen_ortogonal_ciclo_corte_red,
+            cota_kirchhoff_conectividad_red,
+            wiener_kirchhoff_platonicos_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
