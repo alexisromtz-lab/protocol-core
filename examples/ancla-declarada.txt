@@ -183,3 +183,13 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=fbc2767
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07, cuarto acto: el anillo 42 anade los cofactores de Matrix-Tree con
+# los menores de orden n-2 y la suma de bosques de dos componentes, la extension
+# armonica del potencial unitario con el principio de Dirichlet y la dualidad
+# planar del perfil forestal radial en las cinco platonicas; la pagina del censo
+# cambia de digest (8bfa60c9… -> 88a7c43e…). Se reancla en el commit que publica
+# la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=dce3057
+ruta=examples/predicado-censo.json
