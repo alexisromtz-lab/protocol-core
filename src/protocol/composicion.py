@@ -2280,6 +2280,15 @@ class FlujoTipado:
     #: Anillo 33c: publica la sensibilidad cerrada de Kirchhoff y el detector
     #: de Braess. Exige `tiempos_impacto_kemeny`.
     sensibilidad_kirchhoff_braess: bool = False
+    #: Anillo 34a: publica la atribucion de energia por arista y `eta_e`.
+    #: Exige `sensibilidad_kirchhoff_braess`.
+    atribucion_energia_kirchhoff: bool = False
+    #: Anillo 34b: publica la impedancia multi-terminal `R_eff(A, B)`.
+    #: Exige `atribucion_energia_kirchhoff`.
+    impedancia_multiterminal: bool = False
+    #: Anillo 34c: publica la constante de Cheeger y el sandwich de corte.
+    #: Exige `impedancia_multiterminal`.
+    cheeger_resistivo_corte: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2642,6 +2651,21 @@ class FlujoTipado:
                 "sensibilidad_kirchhoff_braess",
                 self.sensibilidad_kirchhoff_braess,
                 self.tiempos_impacto_kemeny,
+            ),
+            (
+                "atribucion_energia_kirchhoff",
+                self.atribucion_energia_kirchhoff,
+                self.sensibilidad_kirchhoff_braess,
+            ),
+            (
+                "impedancia_multiterminal",
+                self.impedancia_multiterminal,
+                self.atribucion_energia_kirchhoff,
+            ),
+            (
+                "cheeger_resistivo_corte",
+                self.cheeger_resistivo_corte,
+                self.impedancia_multiterminal,
             ),
         ):
             if not isinstance(valor, bool):
@@ -4715,6 +4739,116 @@ class SensibilidadKirchhoffBraess:
 
 
 @dataclass(frozen=True)
+class AtribucionEnergiaKirchhoff:
+    """Atribucion de energia de Kirchhoff por arista (34a).
+
+    Con `w_e = 1` y `i_e^{s,t}` la corriente unitaria que atraviesa la arista
+    `e = (u, v)` al inyectar `+1` en `s` y extraer `-1` en `t`, la energia
+    total de cada arista se reparte exactamente como
+
+        E_e = sum_{s < t} (i_e^{s,t})^2 = n_C w_e^2 d_biharm^2(e),
+
+    y su suma sobre la componente `C` de `n_C` vertices vale el indice de
+    Kirchhoff
+
+        sum_{e en C} E_e = n_C sum_e d_biharm^2(e) = K_f(C) = n_C T_1(C).
+
+    La atribucion relativa `eta_e = w_e d_biharm^2(e) / T_1(C)` es una
+    particion exacta de la unidad sobre cada componente, `sum_e eta_e = 1`.
+    En `K4` todas las aristas dan `eta = 1/6`; en `K3` `1/3`; en `C4` `1/4`;
+    en `P4` `(3/10, 2/5, 3/10)`; en `K_{1,3}` `(1/3, 1/3, 1/3)` y en la pata
+    (centro `2`, aristas `(2,0), (2,1), (2,3), (0,1)`)
+    `(8/57, 11/57, 11/57, 9/19)`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    aristas: Tuple[Tuple[int, int], ...] = ()
+    energias: Tuple[Fraction, ...] = ()
+    corrientes: Tuple[Fraction, ...] = ()
+    atribuciones: Tuple[Fraction, ...] = ()
+    sumas: Tuple[Fraction, ...] = ()
+    kirchhoff: Tuple[Fraction, ...] = ()
+    objetivos: Tuple[Fraction, ...] = ()
+    trazas: Tuple[Fraction, ...] = ()
+    corriente_cierra: bool = True
+    energia_cierra: bool = True
+    atribucion_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class ImpedanciaMultiterminal:
+    """Impedancia multi-terminal `R_eff(A, B)` (34b).
+
+    Para cada pareja ordenada de conjuntos de terminales disjuntos y no
+    vacios `(A, B)` de una componente se resuelve el sistema KKT exacto
+
+        [-1/2 R_S  -1_A  -1_B] [q]   [ 0]
+        [ 1_A^T      0     0 ] [a] = [ 1]
+        [ 1_B^T      0     0 ] [b]   [-1]
+
+    sobre `S = A union B`, con `R_S` la matriz de resistencias nodales
+    restringida a `S` (diagonal `0`). La solucion publica
+    `R_eff(A, B) = a - b` y la conductancia `C_eff = 1 / R_eff`. Para
+    terminales unitarios recupera la resistencia ordinaria,
+    `R_eff({u}, {v}) = R_uv`. La monotonia de Rayleigh se verifica en todas
+    las parejas comparables: si `A` contiene a `A'` y `B` contiene a `B'`,
+    entonces `R_eff(A, B) <= R_eff(A', B')`. En `K4`
+    `R_eff({0}, {1}) = 1/2` y `R_eff({0,1}, {2,3}) = 1/4`; en `C4`
+    `R_eff({0}, {2}) = 1` y `R_eff({0,1}, {2,3}) = 1/2`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    terminales: Tuple[Tuple[Tuple[int, ...], Tuple[int, ...]], ...] = ()
+    resistencias: Tuple[Fraction, ...] = ()
+    conductancias: Tuple[Fraction, ...] = ()
+    pares: Tuple[Tuple[int, int], ...] = ()
+    directos: Tuple[Fraction, ...] = ()
+    comparaciones: int = 0
+    singleton_cierra: bool = True
+    conductancia_cierra: bool = True
+    rayleigh_cierra: bool = True
+    impedancia_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class CheegerResistivoCorte:
+    """Constante de Cheeger y sandwich resistivo de corte (34c).
+
+    Para cada componente conexa `C` y cada corte `S subset C` con
+    `1 <= |S| <= |C|/2` se publica la frontera `|dS|`, la resistencia
+    `R_eff(S, C \\ S)` resuelta por KKT (igual a `1/|dS|`, porque en el
+    corte equipotencial todas las aristas de frontera caen con la misma
+    caida `1/|dS|`), y el sandwich
+
+        1/|dS| <= R_eff(S, C \\ S) <= (1/(|S||C\\S|)) sum_{u en S, v en C\\S} R_uv.
+
+    La constante de Cheeger resistiva es
+
+        h(C) = min_{S} |dS| / |S|,  1 <= |S| <= |C|/2.
+
+    En `K4` `h = 2`; en `K3` `2`; en `C4` `1`; en `P4` `1/2`; en `K_{1,3}`
+    `1`; en la pata `1`; en `P3` `1` y en `K2` `1`. La igualdad inferior
+    `R_eff = 1/|dS|` se contrasta con la condicion de equipotencia: todas
+    las aristas internas caen con diferencia nula y todas las de frontera
+    con la misma caida.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    valores: Tuple[Fraction, ...] = ()
+    conjuntos: Tuple[Tuple[int, ...], ...] = ()
+    componentes_de_corte: Tuple[int, ...] = ()
+    fronteras: Tuple[int, ...] = ()
+    resistencias: Tuple[Fraction, ...] = ()
+    inferiores: Tuple[Fraction, ...] = ()
+    superiores: Tuple[Fraction, ...] = ()
+    sandwich: Tuple[bool, ...] = ()
+    equipotenciales: Tuple[bool, ...] = ()
+    cheeger_cierra: bool = True
+    sandwich_cierra: bool = True
+    equipotencia_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -4870,6 +5004,15 @@ class DescomposicionMobius:
     #: Anillo 33c: sensibilidad cerrada de Kirchhoff y detector de Braess.
     #: Exige `tiempos_impacto_kemeny`.
     sensibilidad_kirchhoff_braess: Optional[SensibilidadKirchhoffBraess] = None
+    #: Anillo 34a: atribucion de energia de Kirchhoff por arista y `eta_e`.
+    #: Exige `sensibilidad_kirchhoff_braess`.
+    atribucion_energia_kirchhoff: Optional[AtribucionEnergiaKirchhoff] = None
+    #: Anillo 34b: impedancia multi-terminal `R_eff(A, B)` y conductancia.
+    #: Exige `atribucion_energia_kirchhoff`.
+    impedancia_multiterminal: Optional[ImpedanciaMultiterminal] = None
+    #: Anillo 34c: constante de Cheeger y sandwich resistivo de corte.
+    #: Exige `impedancia_multiterminal`.
+    cheeger_resistivo_corte: Optional[CheegerResistivoCorte] = None
 
 
 def _granularidad_de_conversiones(
@@ -15247,6 +15390,421 @@ def _sensibilidad_kirchhoff_braess(
     )
 
 
+def _corriente_unitaria(
+    pseudo: Sequence[Sequence[Fraction]],
+    primero: int,
+    segundo: int,
+    origen: int,
+    destino: int,
+) -> Fraction:
+    """Corriente en la arista `(primero, segundo)` al inyectar en `origen` (34a)."""
+
+    return (
+        pseudo[primero][origen]
+        - pseudo[primero][destino]
+        - pseudo[segundo][origen]
+        + pseudo[segundo][destino]
+    )
+
+
+def _atribucion_energia_kirchhoff(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> AtribucionEnergiaKirchhoff:
+    """Atribucion de energia por arista y particion `eta_e` (34a).
+
+    Publica `E_e = sum_{s<t} (i_e^{s,t})^2 = n_C d_biharm^2(e)`, la suma
+    `sum_e E_e = K_f(C) = n_C T_1(C)` y la particion `eta_e = E_e / K_f(C)`,
+    que vale `1` sobre cada componente.
+    """
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    cuadrado = _cuadrado_de_la_pseudo(pseudo)
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    trazas = tuple(
+        sum((pseudo[vertice][vertice] for vertice in componente), Fraction(0))
+        for componente in componentes
+    )
+    biarmonicas: List[Fraction] = []
+    energias: List[Fraction] = []
+    corrientes: List[Fraction] = []
+    corriente_cierra = True
+    energia_cierra = True
+    for primero, segundo in aristas_orden:
+        componente = componentes[componente_de[primero]]
+        distancia = _distancia_biarmonica_cuadrada(
+            cuadrado, primero, segundo
+        )
+        energia = Fraction(len(componente)) * distancia
+        corriente = Fraction(0)
+        for inicio, final in itertools.combinations(componente, 2):
+            intensidad = _corriente_unitaria(
+                pseudo, primero, segundo, inicio, final
+            )
+            corriente += intensidad * intensidad
+        if corriente != energia:
+            corriente_cierra = False
+        if distancia < 0:
+            energia_cierra = False
+        biarmonicas.append(distancia)
+        energias.append(energia)
+        corrientes.append(corriente)
+    kirchhoff = [Fraction(0)] * len(componentes)
+    objetivos = [Fraction(0)] * len(componentes)
+    sumas = [Fraction(0)] * len(componentes)
+    atribuciones: List[Fraction] = []
+    for indice, (primero, _segundo) in enumerate(aristas_orden):
+        componente = componente_de[primero]
+        kirchhoff[componente] += energias[indice]
+        traza = trazas[componente]
+        if traza > 0:
+            atribucion = biarmonicas[indice] / traza
+        else:
+            atribucion = Fraction(0)
+        atribuciones.append(atribucion)
+        sumas[componente] += atribucion
+    for indice, componente in enumerate(componentes):
+        suma_biarmonica = sum(
+            (
+                biarmonicas[posicion]
+                for posicion, (primero, _segundo) in enumerate(aristas_orden)
+                if componente_de[primero] == indice
+            ),
+            Fraction(0),
+        )
+        objetivos[indice] = Fraction(len(componente)) * trazas[indice]
+        if suma_biarmonica != trazas[indice]:
+            energia_cierra = False
+        if kirchhoff[indice] != objetivos[indice]:
+            energia_cierra = False
+        objetivo = sum(
+            1
+            for posicion, (primero, _segundo) in enumerate(aristas_orden)
+            if componente_de[primero] == indice
+        )
+        if objetivo and sumas[indice] != 1:
+            energia_cierra = False
+        if not objetivo and sumas[indice] != 0:
+            energia_cierra = False
+    atribucion_cierra = corriente_cierra and energia_cierra
+    if not atribucion_cierra:
+        raise ContratoViolado(
+            "la atribucion de energia de Kirchhoff no cierra",
+            corriente=corriente_cierra,
+            energia=energia_cierra,
+        )
+    return AtribucionEnergiaKirchhoff(
+        componentes=componentes,
+        aristas=aristas_orden,
+        energias=tuple(energias),
+        corrientes=tuple(corrientes),
+        atribuciones=tuple(atribuciones),
+        sumas=tuple(sumas),
+        kirchhoff=tuple(kirchhoff),
+        objetivos=tuple(objetivos),
+        trazas=trazas,
+        corriente_cierra=corriente_cierra,
+        energia_cierra=energia_cierra,
+        atribucion_cierra=atribucion_cierra,
+    )
+
+
+def _kkt_de_terminales(
+    pseudo: Sequence[Sequence[Fraction]],
+    primera: Sequence[int],
+    segunda: Sequence[int],
+) -> Tuple[Fraction, Tuple[int, ...], Tuple[Fraction, ...]]:
+    """Resuelve el KKT multi-terminal `[-1/2 R_S; -1_A; -1_B]` (34b).
+
+    Devuelve `(R_eff(A, B), S, q)` con `S = A union B` en orden canonico. El
+    sistema es cuadrado y no singular para terminales disjuntos no vacios.
+    """
+
+    conjunto = tuple(sorted(set(primera) | set(segunda)))
+    izquierda = set(primera)
+    derecha = set(segunda)
+    tamano = len(conjunto)
+    dimension = tamano + 2
+    matriz = [[Fraction(0)] * dimension for _ in range(dimension)]
+    for fila, primero in enumerate(conjunto):
+        for columna, segundo in enumerate(conjunto):
+            if fila != columna:
+                matriz[fila][columna] = (
+                    -_resistencia_efectiva(pseudo, primero, segundo) / 2
+                )
+        if primero in izquierda:
+            matriz[fila][tamano] = Fraction(-1)
+        if primero in derecha:
+            matriz[fila][tamano + 1] = Fraction(-1)
+    for fila, primero in enumerate(conjunto):
+        matriz[tamano][fila] = (
+            Fraction(1) if primero in izquierda else Fraction(0)
+        )
+        matriz[tamano + 1][fila] = (
+            Fraction(1) if primero in derecha else Fraction(0)
+        )
+    terminos = [Fraction(0)] * tamano + [Fraction(1), Fraction(-1)]
+    solucion = _resolver_exacto(matriz, terminos)
+    if solucion is None:
+        raise ContratoViolado(
+            "el sistema KKT multi-terminal es singular",
+            primero=tuple(primera),
+            segundo=tuple(segunda),
+        )
+    cargas = solucion[:tamano]
+    izquierda_carga = sum(
+        (
+            cargas[fila]
+            for fila, primero in enumerate(conjunto)
+            if primero in izquierda
+        ),
+        Fraction(0),
+    )
+    derecha_carga = sum(
+        (
+            cargas[fila]
+            for fila, primero in enumerate(conjunto)
+            if primero in derecha
+        ),
+        Fraction(0),
+    )
+    if izquierda_carga != 1 or derecha_carga != -1:
+        raise ContratoViolado(
+            "la solucion KKT multi-terminal no satisface las cargas",
+            izquierda=izquierda_carga,
+            derecha=derecha_carga,
+        )
+    return solucion[tamano] - solucion[tamano + 1], conjunto, tuple(cargas)
+
+
+def _impedancia_multiterminal(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> ImpedanciaMultiterminal:
+    """Impedancia multi-terminal y monotonia de Rayleigh (34b)."""
+
+    _aristas, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    terminales: List[Tuple[Tuple[int, ...], Tuple[int, ...]]] = []
+    resistencias: List[Fraction] = []
+    conductancias: List[Fraction] = []
+    pares: List[Tuple[int, int]] = []
+    directos: List[Fraction] = []
+    singleton_cierra = True
+    conductancia_cierra = True
+    impedancia_cierra = True
+    for componente in componentes:
+        elementos = list(componente)
+        for tamano in range(1, len(elementos)):
+            for primera in itertools.combinations(elementos, tamano):
+                grupo = set(primera)
+                resto = [
+                    vertice for vertice in elementos if vertice not in grupo
+                ]
+                for segundo_tamano in range(1, len(resto) + 1):
+                    for segunda in itertools.combinations(
+                        resto, segundo_tamano
+                    ):
+                        if min(primera) > min(segunda):
+                            continue
+                        valor, _conjunto, _cargas = _kkt_de_terminales(
+                            pseudo, primera, segunda
+                        )
+                        terminales.append(
+                            (tuple(primera), tuple(segunda))
+                        )
+                        resistencias.append(valor)
+                        if valor <= 0:
+                            impedancia_cierra = False
+                        if valor > 0:
+                            conductancias.append(Fraction(1) / valor)
+                        else:
+                            conductancias.append(Fraction(0))
+                            conductancia_cierra = False
+                        if len(primera) == 1 and len(segunda) == 1:
+                            directo = _resistencia_efectiva(
+                                pseudo, primera[0], segunda[0]
+                            )
+                            pares.append((primera[0], segunda[0]))
+                            directos.append(directo)
+                            if valor != directo:
+                                singleton_cierra = False
+    comparaciones = 0
+    rayleigh_cierra = True
+    for indice, (primera, segunda) in enumerate(terminales):
+        for otro, (primera_otra, segunda_otra) in enumerate(terminales):
+            if not set(primera) <= set(primera_otra):
+                continue
+            if not set(segunda) <= set(segunda_otra):
+                continue
+            comparaciones += 1
+            if resistencias[otro] > resistencias[indice]:
+                rayleigh_cierra = False
+    if not (
+        singleton_cierra
+        and conductancia_cierra
+        and rayleigh_cierra
+        and impedancia_cierra
+    ):
+        raise ContratoViolado(
+            "la impedancia multi-terminal no cierra",
+            singleton=singleton_cierra,
+            conductancia=conductancia_cierra,
+            rayleigh=rayleigh_cierra,
+            impedancia=impedancia_cierra,
+        )
+    return ImpedanciaMultiterminal(
+        componentes=componentes,
+        terminales=tuple(terminales),
+        resistencias=tuple(resistencias),
+        conductancias=tuple(conductancias),
+        pares=tuple(pares),
+        directos=tuple(directos),
+        comparaciones=comparaciones,
+        singleton_cierra=singleton_cierra,
+        conductancia_cierra=conductancia_cierra,
+        rayleigh_cierra=rayleigh_cierra,
+        impedancia_cierra=impedancia_cierra,
+    )
+
+
+def _cheeger_resistivo_corte(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> CheegerResistivoCorte:
+    """Constante de Cheeger y sandwich resistivo de corte (34c)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    valores: List[Fraction] = []
+    conjuntos: List[Tuple[int, ...]] = []
+    componentes_de_corte: List[int] = []
+    fronteras: List[int] = []
+    resistencias: List[Fraction] = []
+    inferiores: List[Fraction] = []
+    superiores: List[Fraction] = []
+    sandwich: List[bool] = []
+    equipotenciales: List[bool] = []
+    sandwich_cierra = True
+    equipotencia_cierra = True
+    cheeger_cierra = True
+    for indice, componente in enumerate(componentes):
+        elementos = list(componente)
+        tamano_componente = len(elementos)
+        if tamano_componente < 2:
+            valores.append(Fraction(0))
+            continue
+        mejor: Optional[Fraction] = None
+        for tamano in range(1, tamano_componente // 2 + 1):
+            for primera in itertools.combinations(elementos, tamano):
+                grupo = set(primera)
+                resto = tuple(
+                    vertice for vertice in elementos if vertice not in grupo
+                )
+                frontera = tuple(
+                    arista
+                    for arista in aristas_orden
+                    if arista[0] in componente
+                    and (arista[0] in grupo) != (arista[1] in grupo)
+                )
+                cantidad = len(frontera)
+                if cantidad == 0:
+                    cheeger_cierra = False
+                    continue
+                cociente = Fraction(cantidad, tamano)
+                if mejor is None or cociente < mejor:
+                    mejor = cociente
+                valor, conjunto, cargas = _kkt_de_terminales(
+                    pseudo, primera, resto
+                )
+                inferior = Fraction(1, cantidad)
+                superior = sum(
+                    (
+                        _resistencia_efectiva(
+                            pseudo, izquierda, derecha
+                        )
+                        for izquierda in primera
+                        for derecha in resto
+                    ),
+                    Fraction(0),
+                ) / (tamano * len(resto))
+                posicion = {
+                    vertice: indice_conjunto
+                    for indice_conjunto, vertice in enumerate(conjunto)
+                }
+                voltajes = {
+                    vertice: sum(
+                        (
+                            pseudo[vertice][otro] * cargas[posicion[otro]]
+                            for otro in conjunto
+                        ),
+                        Fraction(0),
+                    )
+                    for vertice in componente
+                }
+                internas = tuple(
+                    arista
+                    for arista in aristas_orden
+                    if arista[0] in componente
+                    and (arista[0] in grupo) == (arista[1] in grupo)
+                )
+                caidas = tuple(
+                    abs(voltajes[primero_arista] - voltajes[segundo_arista])
+                    for primero_arista, segundo_arista in frontera
+                )
+                equipotencial = all(
+                    voltajes[primero_arista] == voltajes[segundo_arista]
+                    for primero_arista, segundo_arista in internas
+                ) and all(caida == inferior for caida in caidas)
+                valido = inferior <= valor <= superior
+                if not valido:
+                    sandwich_cierra = False
+                if valor != inferior:
+                    sandwich_cierra = False
+                if equipotencial != (valor == inferior):
+                    equipotencia_cierra = False
+                if not equipotencial:
+                    equipotencia_cierra = False
+                conjuntos.append(tuple(primera))
+                componentes_de_corte.append(indice)
+                fronteras.append(cantidad)
+                resistencias.append(valor)
+                inferiores.append(inferior)
+                superiores.append(superior)
+                sandwich.append(valido)
+                equipotenciales.append(equipotencial)
+        if mejor is None:
+            cheeger_cierra = False
+        else:
+            valores.append(mejor)
+    if not (cheeger_cierra and sandwich_cierra and equipotencia_cierra):
+        raise ContratoViolado(
+            "el corte resistivo de Cheeger no cierra",
+            cheeger=cheeger_cierra,
+            sandwich=sandwich_cierra,
+            equipotencia=equipotencia_cierra,
+        )
+    return CheegerResistivoCorte(
+        componentes=componentes,
+        valores=tuple(valores),
+        conjuntos=tuple(conjuntos),
+        componentes_de_corte=tuple(componentes_de_corte),
+        fronteras=tuple(fronteras),
+        resistencias=tuple(resistencias),
+        inferiores=tuple(inferiores),
+        superiores=tuple(superiores),
+        sandwich=tuple(sandwich),
+        equipotenciales=tuple(equipotenciales),
+        cheeger_cierra=cheeger_cierra,
+        sandwich_cierra=sandwich_cierra,
+        equipotencia_cierra=equipotencia_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -15296,6 +15854,9 @@ def _descomposicion_mobius_de_corte(
     con_metrica_resistencia: bool = False,
     con_tiempos_impacto: bool = False,
     con_sensibilidad_braess: bool = False,
+    con_atribucion_energia: bool = False,
+    con_impedancia_multiterminal: bool = False,
+    con_cheeger_resistivo: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -15424,6 +15985,9 @@ def _descomposicion_mobius_de_corte(
     metrica_resistencia = None
     tiempos_impacto = None
     sensibilidad_braess = None
+    atribucion_energia = None
+    impedancia_multiterminal = None
+    cheeger_resistivo = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -15674,6 +16238,24 @@ def _descomposicion_mobius_de_corte(
                                                 aristas_nervio, k
                                             )
                                         )
+                                        if con_atribucion_energia:
+                                            atribucion_energia = (
+                                                _atribucion_energia_kirchhoff(
+                                                    aristas_nervio, k
+                                                )
+                                            )
+                                            if con_impedancia_multiterminal:
+                                                impedancia_multiterminal = (
+                                                    _impedancia_multiterminal(
+                                                        aristas_nervio, k
+                                                    )
+                                                )
+                                                if con_cheeger_resistivo:
+                                                    cheeger_resistivo = (
+                                                        _cheeger_resistivo_corte(
+                                                            aristas_nervio, k
+                                                        )
+                                                    )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -15747,6 +16329,9 @@ def _descomposicion_mobius_de_corte(
         metrica_resistencia_foster=metrica_resistencia,
         tiempos_impacto_kemeny=tiempos_impacto,
         sensibilidad_kirchhoff_braess=sensibilidad_braess,
+        atribucion_energia_kirchhoff=atribucion_energia,
+        impedancia_multiterminal=impedancia_multiterminal,
+        cheeger_resistivo_corte=cheeger_resistivo,
     )
 
 
@@ -16806,6 +17391,9 @@ def _descomposicion_mobius_dict(
     metrica_resistencia_foster: bool = False,
     tiempos_impacto_kemeny: bool = False,
     sensibilidad_kirchhoff_braess: bool = False,
+    atribucion_energia_kirchhoff: bool = False,
+    impedancia_multiterminal: bool = False,
+    cheeger_resistivo_corte: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -17904,6 +18492,119 @@ def _descomposicion_mobius_dict(
         cuerpo["sensibilidad_kirchhoff_cierra"] = (
             sensibilidad.sensibilidad_cierra
         )
+    atribucion = descomposicion.atribucion_energia_kirchhoff
+    if atribucion_energia_kirchhoff and atribucion is not None:
+        cuerpo["atribucion_componentes"] = [
+            list(componente) for componente in atribucion.componentes
+        ]
+        cuerpo["atribucion_aristas"] = [
+            list(arista) for arista in atribucion.aristas
+        ]
+        cuerpo["atribucion_energias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in atribucion.energias
+        ]
+        cuerpo["atribucion_corrientes"] = [
+            [valor.numerator, valor.denominator]
+            for valor in atribucion.corrientes
+        ]
+        cuerpo["atribucion_atribuciones"] = [
+            [valor.numerator, valor.denominator]
+            for valor in atribucion.atribuciones
+        ]
+        cuerpo["atribucion_sumas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in atribucion.sumas
+        ]
+        cuerpo["atribucion_kirchhoff"] = [
+            [valor.numerator, valor.denominator]
+            for valor in atribucion.kirchhoff
+        ]
+        cuerpo["atribucion_objetivos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in atribucion.objetivos
+        ]
+        cuerpo["atribucion_trazas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in atribucion.trazas
+        ]
+        cuerpo["atribucion_corriente_cierra"] = (
+            atribucion.corriente_cierra
+        )
+        cuerpo["atribucion_energia_cierra"] = atribucion.energia_cierra
+        cuerpo["atribucion_cierra"] = atribucion.atribucion_cierra
+    impedancia = descomposicion.impedancia_multiterminal
+    if impedancia_multiterminal and impedancia is not None:
+        cuerpo["impedancia_componentes"] = [
+            list(componente) for componente in impedancia.componentes
+        ]
+        cuerpo["impedancia_terminales"] = [
+            [list(primera), list(segunda)]
+            for primera, segunda in impedancia.terminales
+        ]
+        cuerpo["impedancia_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in impedancia.resistencias
+        ]
+        cuerpo["impedancia_conductancias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in impedancia.conductancias
+        ]
+        cuerpo["impedancia_pares"] = [
+            list(par) for par in impedancia.pares
+        ]
+        cuerpo["impedancia_directos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in impedancia.directos
+        ]
+        cuerpo["impedancia_comparaciones"] = impedancia.comparaciones
+        cuerpo["impedancia_singleton_cierra"] = (
+            impedancia.singleton_cierra
+        )
+        cuerpo["impedancia_conductancia_cierra"] = (
+            impedancia.conductancia_cierra
+        )
+        cuerpo["impedancia_rayleigh_cierra"] = (
+            impedancia.rayleigh_cierra
+        )
+        cuerpo["impedancia_cierra"] = impedancia.impedancia_cierra
+    cheeger = descomposicion.cheeger_resistivo_corte
+    if cheeger_resistivo_corte and cheeger is not None:
+        cuerpo["cheeger_componentes"] = [
+            list(componente) for componente in cheeger.componentes
+        ]
+        cuerpo["cheeger_valores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in cheeger.valores
+        ]
+        cuerpo["cheeger_conjuntos"] = [
+            list(conjunto) for conjunto in cheeger.conjuntos
+        ]
+        cuerpo["cheeger_componentes_de_corte"] = list(
+            cheeger.componentes_de_corte
+        )
+        cuerpo["cheeger_fronteras"] = list(cheeger.fronteras)
+        cuerpo["cheeger_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in cheeger.resistencias
+        ]
+        cuerpo["cheeger_inferiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in cheeger.inferiores
+        ]
+        cuerpo["cheeger_superiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in cheeger.superiores
+        ]
+        cuerpo["cheeger_sandwich"] = list(cheeger.sandwich)
+        cuerpo["cheeger_equipotenciales"] = list(
+            cheeger.equipotenciales
+        )
+        cuerpo["cheeger_cierra"] = cheeger.cheeger_cierra
+        cuerpo["cheeger_sandwich_cierra"] = cheeger.sandwich_cierra
+        cuerpo["cheeger_equipotencia_cierra"] = (
+            cheeger.equipotencia_cierra
+        )
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -18909,6 +19610,15 @@ def _analisis_cortes(
                         ),
                         con_sensibilidad_braess=(
                             flujo_tipado.sensibilidad_kirchhoff_braess
+                        ),
+                        con_atribucion_energia=(
+                            flujo_tipado.atribucion_energia_kirchhoff
+                        ),
+                        con_impedancia_multiterminal=(
+                            flujo_tipado.impedancia_multiterminal
+                        ),
+                        con_cheeger_resistivo=(
+                            flujo_tipado.cheeger_resistivo_corte
                         ),
                     )
                     if descomposicion is not None:
@@ -20551,6 +21261,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["tiempos_impacto_kemeny"] = True
             if self.flujo_tipado.sensibilidad_kirchhoff_braess:
                 cuerpo["flujo_tipado"]["sensibilidad_kirchhoff_braess"] = True
+            if self.flujo_tipado.atribucion_energia_kirchhoff:
+                cuerpo["flujo_tipado"]["atribucion_energia_kirchhoff"] = True
+            if self.flujo_tipado.impedancia_multiterminal:
+                cuerpo["flujo_tipado"]["impedancia_multiterminal"] = True
+            if self.flujo_tipado.cheeger_resistivo_corte:
+                cuerpo["flujo_tipado"]["cheeger_resistivo_corte"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -20854,6 +21570,15 @@ class ReciboRed:
                         ),
                         sensibilidad_kirchhoff_braess=(
                             self.flujo_tipado.sensibilidad_kirchhoff_braess
+                        ),
+                        atribucion_energia_kirchhoff=(
+                            self.flujo_tipado.atribucion_energia_kirchhoff
+                        ),
+                        impedancia_multiterminal=(
+                            self.flujo_tipado.impedancia_multiterminal
+                        ),
+                        cheeger_resistivo_corte=(
+                            self.flujo_tipado.cheeger_resistivo_corte
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -21541,6 +22266,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la sensibilidad de Kirchhoff del caudal no es un booleano"
             )
+        crudo_atribucion_energia_kirchhoff = crudo_tipado.get(
+            "atribucion_energia_kirchhoff", False
+        )
+        if not isinstance(crudo_atribucion_energia_kirchhoff, bool):
+            raise ContratoViolado(
+                "la atribucion de energia del caudal no es un booleano"
+            )
+        crudo_impedancia_multiterminal = crudo_tipado.get(
+            "impedancia_multiterminal", False
+        )
+        if not isinstance(crudo_impedancia_multiterminal, bool):
+            raise ContratoViolado(
+                "la impedancia multiterminal del caudal no es un booleano"
+            )
+        crudo_cheeger_resistivo_corte = crudo_tipado.get(
+            "cheeger_resistivo_corte", False
+        )
+        if not isinstance(crudo_cheeger_resistivo_corte, bool):
+            raise ContratoViolado(
+                "el corte resistivo de Cheeger del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -21654,6 +22400,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_metrica_resistencia_foster,
             crudo_tiempos_impacto_kemeny,
             crudo_sensibilidad_kirchhoff_braess,
+            crudo_atribucion_energia_kirchhoff,
+            crudo_impedancia_multiterminal,
+            crudo_cheeger_resistivo_corte,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

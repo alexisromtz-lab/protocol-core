@@ -3918,6 +3918,9 @@ def _red_de_prueba(
     metrica_resistencia_foster: bool = False,
     tiempos_impacto_kemeny: bool = False,
     sensibilidad_kirchhoff_braess: bool = False,
+    atribucion_energia_kirchhoff: bool = False,
+    impedancia_multiterminal: bool = False,
+    cheeger_resistivo_corte: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4005,6 +4008,9 @@ def _red_de_prueba(
             metrica_resistencia_foster,
             tiempos_impacto_kemeny,
             sensibilidad_kirchhoff_braess,
+            atribucion_energia_kirchhoff,
+            impedancia_multiterminal,
+            cheeger_resistivo_corte,
         ),
     )
 
@@ -6468,6 +6474,180 @@ def _auto_test_anillo33(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo34(directorio: str) -> int:
+    """Ejercita la energia por arista, la impedancia y el corte (34).
+
+    Sobre `K4` la atribucion reparte `1/6` por arista, la traza de Foster vale
+    `3/4` y `K_f = 3`; la impedancia multiterminal devuelve `1/2` para dos
+    hojas y `1/4` para los cortes bipartitos, y la constante de Cheeger vale
+    `2` con todas las fronteras equipotenciales. Sobre la estrella `K_{1,3}`
+    el reparto es `1/3`, `K_f = 9`, `T_1 = 9/4` y el Cheeger vale `1`. La
+    cascada rechaza una bandera sin su dependencia y las dos redes revalidan
+    por la puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    estrella = (
+        PerturbacionBidireccional(p3, p1),
+        PerturbacionBidireccional(p3, p2),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("atribucion_componentes") != [[0, 1, 2, 3]]
+        or datos.get("atribucion_kirchhoff") != [[3, 1]]
+        or datos.get("atribucion_trazas") != [[3, 4]]
+        or datos.get("atribucion_sumas") != [[1, 1]]
+        or datos.get("atribucion_atribuciones")
+        != [[1, 6]] * 6
+        or datos.get("atribucion_corriente_cierra") is not True
+        or datos.get("atribucion_energia_cierra") is not True
+        or datos.get("atribucion_cierra") is not True
+        or datos.get("impedancia_resistencias") is None
+        or [1, 2] not in datos.get("impedancia_resistencias", [])
+        or [1, 4] not in datos.get("impedancia_resistencias", [])
+        or datos.get("impedancia_directos") != [[1, 2]] * 6
+        or datos.get("impedancia_singleton_cierra") is not True
+        or datos.get("impedancia_conductancia_cierra") is not True
+        or datos.get("impedancia_rayleigh_cierra") is not True
+        or datos.get("impedancia_cierra") is not True
+        or datos.get("cheeger_valores") != [[2, 1]]
+        or datos.get("cheeger_fronteras") != [3, 3, 3, 3, 4, 4, 4, 4, 4, 4]
+        or datos.get("cheeger_resistencias")
+        != [[1, 3], [1, 3], [1, 3], [1, 3]] + [[1, 4]] * 6
+        or datos.get("cheeger_sandwich_cierra") is not True
+        or datos.get("cheeger_equipotencia_cierra") is not True
+        or datos.get("cheeger_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 34 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 34 no revalida")
+        return 1
+    estrella_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=estrella,
+        descomposicion_mobius=True,
+        **base,
+    )
+    estrella_datos = a_dict_red(estrella_red)["descomposiciones_mobius"][0]
+    if (
+        estrella_datos.get("atribucion_atribuciones") != [[1, 3]] * 3
+        or estrella_datos.get("atribucion_kirchhoff") != [[9, 1]]
+        or estrella_datos.get("atribucion_trazas") != [[9, 4]]
+        or estrella_datos.get("cheeger_valores") != [[1, 1]]
+        or estrella_datos.get("cheeger_fronteras")
+        != [1, 1, 3, 1, 2, 2, 2, 2, 2, 2]
+        or estrella_datos.get("cheeger_cierra") is not True
+        or estrella_datos.get("impedancia_directos")
+        != [[2, 1], [1, 1], [2, 1], [1, 1], [2, 1], [1, 1]]
+    ):
+        print("AUTOTEST | fallo | el anillo 34 no es exacto en K13")
+        return 1
+    if desde_dict_red(a_dict_red(estrella_red)).digest() != (
+        estrella_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red estrella del anillo 34 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("atribucion_energia_kirchhoff", "sensibilidad_kirchhoff_braess"),
+        ("impedancia_multiterminal", "atribucion_energia_kirchhoff"),
+        ("cheeger_resistivo_corte", "impedancia_multiterminal"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 34 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -6622,7 +6802,12 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # de Braess) pasan por el verificador.
         if _auto_test_anillo33(segundo) != 0:
             return 1
-        print("AUTOTEST | 32 comprobaciones | conforme")
+        # 33 · los casos sinteticos del anillo 34 (atribucion de energia de
+        # Kirchhoff, impedancia multiterminal y corte resistivo de Cheeger)
+        # pasan por el verificador.
+        if _auto_test_anillo34(segundo) != 0:
+            return 1
+        print("AUTOTEST | 33 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

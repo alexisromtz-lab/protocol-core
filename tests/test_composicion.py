@@ -156,6 +156,12 @@ from protocol.composicion import (  # noqa: E402
     _metrica_resistencia_foster,
     _tiempos_impacto_kemeny,
     _sensibilidad_kirchhoff_braess,
+    _atribucion_energia_kirchhoff,
+    _impedancia_multiterminal,
+    _cheeger_resistivo_corte,
+    _pseudo_de_la_red,
+    _cuadrado_de_la_pseudo,
+    _distancia_biarmonica_cuadrada,
     _operador_hashimoto,
     _contraer_arista,
     _cirugia_kirchhoff,
@@ -14407,6 +14413,9 @@ class TestRedAnillo31(_unittest.TestCase):
         metrica_resistencia_foster: bool = False,
         tiempos_impacto_kemeny: bool = False,
         sensibilidad_kirchhoff_braess: bool = False,
+        atribucion_energia_kirchhoff: bool = False,
+        impedancia_multiterminal: bool = False,
+        cheeger_resistivo_corte: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14497,6 +14506,11 @@ class TestRedAnillo31(_unittest.TestCase):
                 sensibilidad_kirchhoff_braess=(
                     sensibilidad_kirchhoff_braess
                 ),
+                atribucion_energia_kirchhoff=(
+                    atribucion_energia_kirchhoff
+                ),
+                impedancia_multiterminal=impedancia_multiterminal,
+                cheeger_resistivo_corte=cheeger_resistivo_corte,
             ),
         )
 
@@ -15819,4 +15833,469 @@ class TestRedAnillo33(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-331j | cascada 33 y no regresion 5-32 | "
             "intacta\n"
+        )
+
+
+class TestRedAnillo34(_unittest.TestCase):
+    """Falsadores del anillo 34: energia por arista, impedancia y Cheeger."""
+
+    _etapa = TestRedAnillo31._etapa
+    _red = TestRedAnillo31._red
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K4 = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+    _K3 = ((0, 1), (0, 2), (1, 2))
+    _C4 = ((0, 1), (1, 2), (2, 3), (3, 0))
+    _P4 = ((0, 1), (1, 2), (2, 3))
+    _P3 = ((0, 1), (1, 2))
+    _K13 = ((2, 0), (2, 1), (2, 3))
+    _PAW = ((2, 0), (2, 1), (2, 3), (0, 1))
+    _K2 = ((0, 1),)
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+        )
+
+    def _atribucion(self):
+        return _atribucion_energia_kirchhoff(self._PAW, 4)
+
+    def test_p341a_la_corriente_al_cuadrado_suma_la_energia(self) -> None:
+        for aristas, num_vertices in (
+            (self._K4, 4),
+            (self._K3, 3),
+            (self._C4, 4),
+            (self._P4, 4),
+        ):
+            energia = _atribucion_energia_kirchhoff(aristas, num_vertices)
+            self.assertTrue(energia.corriente_cierra)
+            self.assertTrue(energia.energia_cierra)
+            self.assertTrue(energia.atribucion_cierra)
+            self.assertEqual(energia.corrientes, energia.energias)
+            componente = energia.componentes[0]
+            _orden, _componentes, _grados, pseudo = _pseudo_de_la_red(
+                aristas, num_vertices
+            )
+            cuadrado = _cuadrado_de_la_pseudo(pseudo)
+            for (primero, segundo), valor in zip(
+                energia.aristas, energia.energias
+            ):
+                self.assertEqual(
+                    valor,
+                    _Fraction(len(componente))
+                    * _distancia_biarmonica_cuadrada(
+                        cuadrado, primero, segundo
+                    ),
+                )
+            self.assertEqual(
+                sum(energia.energias, _Fraction(0)),
+                sum(energia.kirchhoff, _Fraction(0)),
+            )
+        k4 = _atribucion_energia_kirchhoff(self._K4, 4)
+        self.assertEqual(set(k4.corrientes), {_Fraction(1, 2)})
+        c4 = _atribucion_energia_kirchhoff(self._C4, 4)
+        self.assertEqual(set(c4.corrientes), {_Fraction(5, 4)})
+        p4 = _atribucion_energia_kirchhoff(self._P4, 4)
+        self.assertEqual(p4.corrientes, (_Fraction(3), _Fraction(4), _Fraction(3)))
+        _sys.stderr.write(
+            "MEDICION | P-341a | suma_(s<t) (i_e^st)^2 = n_C d_biharm^2(e) | "
+            "K4=1/2 C4=5/4 P4=(3,4,3)\n"
+        )
+
+    def test_p341b_la_atribucion_es_una_particion_de_la_unidad(self) -> None:
+        casos = {
+            (self._K4, 4): (1, _Fraction(1, 6), _Fraction(3)),
+            (self._K3, 3): (1, _Fraction(1, 3), _Fraction(2)),
+            (self._C4, 4): (1, _Fraction(1, 4), _Fraction(5)),
+            (self._P4, 4): (1, None, _Fraction(10)),
+            (self._K13, 4): (1, _Fraction(1, 3), _Fraction(9)),
+            (self._PAW, 4): (1, None, _Fraction(19, 3)),
+            (self._P3, 3): (1, _Fraction(1, 2), _Fraction(4)),
+            (self._K2, 2): (1, _Fraction(1), _Fraction(1)),
+        }
+        for (aristas, num_vertices), (componentes, eta, kirchhoff) in casos.items():
+            energia = _atribucion_energia_kirchhoff(aristas, num_vertices)
+            self.assertEqual(len(energia.componentes), componentes)
+            self.assertEqual(sum(energia.sumas, _Fraction(0)), _Fraction(componentes))
+            for suma in energia.sumas:
+                self.assertEqual(suma, _Fraction(1))
+            if eta is not None:
+                self.assertEqual(set(energia.atribuciones), {eta})
+            self.assertEqual(sum(energia.kirchhoff, _Fraction(0)), kirchhoff)
+            self.assertEqual(energia.kirchhoff, energia.objetivos)
+        p4 = _atribucion_energia_kirchhoff(self._P4, 4)
+        self.assertEqual(
+            p4.atribuciones,
+            (_Fraction(3, 10), _Fraction(2, 5), _Fraction(3, 10)),
+        )
+        pata = _atribucion_energia_kirchhoff(self._PAW, 4)
+        self.assertEqual(
+            pata.atribuciones,
+            (
+                _Fraction(8, 57),
+                _Fraction(11, 57),
+                _Fraction(11, 57),
+                _Fraction(9, 19),
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-341b | sum_e eta_e = 1 por componente | "
+            "K4=1/6 P4=(3/10,2/5,3/10) pata=(8/57,11/57,11/57,9/19)\n"
+        )
+
+    def test_p341c_el_singleton_recupera_la_resistencia_ordinaria(self) -> None:
+        for aristas, num_vertices in (
+            (self._K4, 4),
+            (self._K3, 3),
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._K13, 4),
+            (self._PAW, 4),
+            (self._K2, 2),
+        ):
+            impedancia = _impedancia_multiterminal(aristas, num_vertices)
+            self.assertTrue(impedancia.singleton_cierra)
+            self.assertTrue(impedancia.impedancia_cierra)
+            self.assertEqual(len(impedancia.pares), len(impedancia.directos))
+            for par, directo in zip(
+                impedancia.pares, impedancia.directos
+            ):
+                self.assertLess(par[0], par[1])
+                self.assertGreater(directo, 0)
+        k4 = _impedancia_multiterminal(self._K4, 4)
+        valores = {
+            par: valor
+            for par, valor in zip(k4.terminales, k4.resistencias)
+            if len(par[0]) == 1 and len(par[1]) == 1
+        }
+        self.assertEqual(set(valores.values()), {_Fraction(1, 2)})
+        _sys.stderr.write(
+            "MEDICION | P-341c | R_eff({u},{v}) = R_uv | K4 todo 1/2\n"
+        )
+
+    def test_p341d_la_impedancia_multiterminal_es_exacta(self) -> None:
+        k4 = _impedancia_multiterminal(self._K4, 4)
+        valores = dict(zip(k4.terminales, k4.resistencias))
+        self.assertEqual(valores[((0,), (1,))], _Fraction(1, 2))
+        self.assertEqual(
+            valores[((0, 1), (2, 3))], _Fraction(1, 4)
+        )
+        c4 = _impedancia_multiterminal(self._C4, 4)
+        valores_c4 = dict(zip(c4.terminales, c4.resistencias))
+        self.assertEqual(valores_c4[((0,), (2,))], _Fraction(1))
+        self.assertEqual(
+            valores_c4[((0, 1), (2, 3))], _Fraction(1, 2)
+        )
+        self.assertGreaterEqual(
+            valores[((0,), (1,))], valores[((0, 1), (2, 3))]
+        )
+        self.assertGreaterEqual(
+            valores_c4[((0,), (2,))], valores_c4[((0, 1), (2, 3))]
+        )
+        _sys.stderr.write(
+            "MEDICION | P-341d | KKT R_eff(A,B)=a-b | "
+            "K4 1/2>=1/4 C4 1>=1/2\n"
+        )
+
+    def test_p341e_la_monotonia_de_rayleigh_y_la_conductancia_cierran(
+        self,
+    ) -> None:
+        for aristas, num_vertices in (
+            (self._K4, 4),
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._K13, 4),
+        ):
+            impedancia = _impedancia_multiterminal(aristas, num_vertices)
+            self.assertTrue(impedancia.rayleigh_cierra)
+            self.assertTrue(impedancia.conductancia_cierra)
+            self.assertGreater(impedancia.comparaciones, 0)
+            for valor, conductancia in zip(
+                impedancia.resistencias, impedancia.conductancias
+            ):
+                self.assertGreater(valor, 0)
+                self.assertEqual(valor * conductancia, _Fraction(1))
+            for indice, (primera, segunda) in enumerate(
+                impedancia.terminales
+            ):
+                for otro, (primera_otra, segunda_otra) in enumerate(
+                    impedancia.terminales
+                ):
+                    if not set(primera) <= set(primera_otra):
+                        continue
+                    if not set(segunda) <= set(segunda_otra):
+                        continue
+                    self.assertLessEqual(
+                        impedancia.resistencias[otro],
+                        impedancia.resistencias[indice],
+                    )
+        _sys.stderr.write(
+            "MEDICION | P-341e | Rayleigh R(A',B') <= R(A,B) y C_eff=1/R_eff | "
+            "cierra\n"
+        )
+
+    def test_p341f_la_constante_de_cheeger_es_exacta(self) -> None:
+        for aristas, num_vertices, objetivo in (
+            (self._K4, 4, _Fraction(2)),
+            (self._K3, 3, _Fraction(2)),
+            (self._C4, 4, _Fraction(1)),
+            (self._P4, 4, _Fraction(1, 2)),
+            (self._K13, 4, _Fraction(1)),
+            (self._PAW, 4, _Fraction(1)),
+            (self._P3, 3, _Fraction(1)),
+            (self._K2, 2, _Fraction(1)),
+        ):
+            corte = _cheeger_resistivo_corte(aristas, num_vertices)
+            self.assertEqual(corte.valores, (objetivo,))
+            self.assertTrue(corte.cheeger_cierra)
+            for frontera, valor in zip(
+                corte.fronteras,
+                corte.resistencias,
+            ):
+                self.assertEqual(valor, _Fraction(1, frontera))
+                self.assertLessEqual(valor, _Fraction(1))
+        _sys.stderr.write(
+            "MEDICION | P-341f | h = min |dS|/|S| | "
+            "K4=2 K3=2 C4=1 P4=1/2 K13=1 pata=1 P3=1 K2=1\n"
+        )
+
+    def test_p341g_el_sandwich_y_la_equipotencia_del_corte_cierran(
+        self,
+    ) -> None:
+        for aristas, num_vertices in (
+            (self._K4, 4),
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._K13, 4),
+            (self._PAW, 4),
+        ):
+            corte = _cheeger_resistivo_corte(aristas, num_vertices)
+            self.assertTrue(corte.sandwich_cierra)
+            self.assertTrue(corte.equipotencia_cierra)
+            self.assertGreater(len(corte.conjuntos), 0)
+            for inferior, valor, superior, equipotencial in zip(
+                corte.inferiores,
+                corte.resistencias,
+                corte.superiores,
+                corte.equipotenciales,
+            ):
+                self.assertLessEqual(inferior, valor)
+                self.assertLessEqual(valor, superior)
+                self.assertEqual(valor, inferior)
+                self.assertTrue(equipotencial)
+                self.assertEqual(equipotencial, valor == inferior)
+            for conjunto, componente, frontera in zip(
+                corte.conjuntos,
+                corte.componentes_de_corte,
+                corte.fronteras,
+            ):
+                self.assertLessEqual(
+                    len(conjunto),
+                    len(corte.componentes[componente]) // 2,
+                )
+                self.assertGreaterEqual(frontera, 1)
+        p4 = _cheeger_resistivo_corte(self._P4, 4)
+        self.assertEqual(
+            p4.inferiores,
+            tuple(_Fraction(1, cantidad) for cantidad in p4.fronteras),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-341g | 1/|dS| <= R_eff <= promedio | "
+            "igualdad si y solo si corte equipotencial\n"
+        )
+
+    def test_p341h_la_cascada_y_la_serializacion_del_anillo_cierran(
+        self,
+    ) -> None:
+        base_33 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+        )
+        with self.assertRaises(ContratoViolado):
+            self._red(4, atribucion_energia_kirchhoff=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, impedancia_multiterminal=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, cheeger_resistivo_corte=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                **base_33,
+                impedancia_multiterminal=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                **base_33,
+                atribucion_energia_kirchhoff=True,
+                cheeger_resistivo_corte=True,
+            )
+        red = self._completa()
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        for campo in (
+            "atribucion_aristas",
+            "atribucion_energias",
+            "atribucion_atribuciones",
+            "atribucion_kirchhoff",
+            "impedancia_terminales",
+            "impedancia_resistencias",
+            "impedancia_conductancias",
+            "impedancia_rayleigh_cierra",
+            "cheeger_valores",
+            "cheeger_fronteras",
+            "cheeger_resistencias",
+            "cheeger_sandwich_cierra",
+        ):
+            self.assertIn(campo, publicada)
+        for bandera, previa in (
+            (
+                "atribucion_energia_kirchhoff",
+                "sensibilidad_kirchhoff_braess",
+            ),
+            ("impedancia_multiterminal", "atribucion_energia_kirchhoff"),
+            ("cheeger_resistivo_corte", "impedancia_multiterminal"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][previa] = False
+            with self.assertRaises(ValueError):
+                self._plantilla().verificar_red(alterado, self._procedencia(red))
+        sin_banderas = self._red(4)
+        for campo in (
+            "atribucion_aristas",
+            "impedancia_terminales",
+            "cheeger_valores",
+        ):
+            self.assertNotIn(
+                campo,
+                a_dict_red(sin_banderas)["descomposiciones_mobius"][0],
+            )
+        _sys.stderr.write(
+            "MEDICION | P-341h | cascada 34 y campos publicados | cierra\n"
+        )
+
+    def test_p341i_el_verificador_autonomo_recomputa_cada_campo(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        procedencia = self._procedencia(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, procedencia)
+        mutaciones = (
+            ("atribucion_aristas", [[0, 1]]),
+            ("atribucion_energias", [[1, 1]]),
+            ("atribucion_corrientes", [[1, 1]]),
+            ("atribucion_atribuciones", [[1, 1]]),
+            ("atribucion_sumas", [[1, 2]]),
+            ("atribucion_kirchhoff", [[1, 1]]),
+            ("atribucion_objetivos", [[1, 1]]),
+            ("atribucion_trazas", [[1, 1]]),
+            ("atribucion_corriente_cierra", False),
+            ("atribucion_energia_cierra", False),
+            ("atribucion_cierra", False),
+            ("impedancia_terminales", [[[0], [1]]]),
+            ("impedancia_resistencias", [[1, 1]]),
+            ("impedancia_conductancias", [[1, 1]]),
+            ("impedancia_pares", [[0, 1]]),
+            ("impedancia_directos", [[1, 1]]),
+            ("impedancia_comparaciones", 0),
+            ("impedancia_singleton_cierra", False),
+            ("impedancia_conductancia_cierra", False),
+            ("impedancia_rayleigh_cierra", False),
+            ("impedancia_cierra", False),
+            ("cheeger_valores", [[1, 1]]),
+            ("cheeger_conjuntos", [[0]]),
+            ("cheeger_componentes_de_corte", [0]),
+            ("cheeger_fronteras", [1]),
+            ("cheeger_resistencias", [[1, 1]]),
+            ("cheeger_inferiores", [[1, 1]]),
+            ("cheeger_superiores", [[1, 1]]),
+            ("cheeger_sandwich", [False]),
+            ("cheeger_equipotenciales", [False]),
+            ("cheeger_cierra", False),
+            ("cheeger_sandwich_cierra", False),
+            ("cheeger_equipotencia_cierra", False),
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(
+            desde_dict_red(datos).digest(), red.digest()
+        )
+        _sys.stderr.write(
+            "MEDICION | P-341i | verificador autonomo refuta %d campos y "
+            "rehash | ContratoViolado\n" % len(mutaciones)
+        )
+
+    def test_p341j_la_no_regresion_de_los_anillos_5_a_33_es_intacta(
+        self,
+    ) -> None:
+        sin_banderas = self._red(4)
+        self.assertEqual(
+            sin_banderas.digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        completa_32 = self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+        )
+        self.assertEqual(
+            completa_32.digest(),
+            "8cd8f7fe764609b13b9497d45d250980a25f2947e517c31b9a6fc611f9ac5bac",
+        )
+        completa_33 = self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+        )
+        self.assertEqual(
+            completa_33.digest(),
+            "f323ff5d862f6d37cb31e2e639bba17ade4ef014d2fffceb5bda52a5ec576732",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-341j | anillos 5-33 intactos byte a byte | "
+            "3 digests\n"
         )

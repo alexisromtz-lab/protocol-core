@@ -2324,6 +2324,88 @@ verificador autónomo recompone Foster, los tiempos de impacto y la sensibilidad
 de Kirchhoff, y refuta cada campo movido a mano, una bandera sin su
 dependencia o un booleano falso.
 
+### Atribución de energía de Kirchhoff, impedancia multiterminal y corte resistivo
+
+El anillo 34 reparte la energía de Kirchhoff entre las aristas de una red,
+mide la impedancia efectiva entre **conjuntos** de terminales y contrasta la
+constante de Cheeger con el sándwich resistivo de cada corte. Las tres banderas
+siguen la cascada opt-in del anillo 33: `atribucion_energia_kirchhoff` (exige
+`sensibilidad_kirchhoff_braess`), `impedancia_multiterminal` (exige
+`atribucion_energia_kirchhoff`) y `cheeger_resistivo_corte` (exige
+`impedancia_multiterminal`).
+
+**34a — atribución de energía por arista y partición `η_e`.** Con la corriente
+unitaria `i_e^{s,t}` que la pseudo-inversa hace circular entre `s` y `t` por la
+arista `e`, se publica
+
+    E_e = Σ_{s<t} (i_e^{s,t})² = n_C · d_biharm²(e),
+    Σ_e E_e = K_f(C) = n_C T₁(C),      η_e = E_e / K_f(C)
+                                                  = d_biharm²(e) / T₁(C),
+
+donde `n_C` es el número de vértices de la componente y `T₁` su primera traza
+espectral. Por componente `Σ_e η_e = 1`; la energía y la corriente coinciden
+arista por arista. Los valores exactos son
+
+| grafo | `η_e` | `K_f` | `T₁` |
+|---|---|---|---|
+| K4 | `1/6` en las seis | `3` | `3/4` |
+| K3 | `1/3` en las tres | `2` | `2/3` |
+| C4 | `1/4` en las cuatro | `5` | `5/4` |
+| P4 | `(3/10, 2/5, 3/10)` | `10` | `5/2` |
+| `K_{1,3}` | `1/3` en las tres | `9` | `9/4` |
+| pata | `(8/57, 11/57, 11/57, 9/19)` | `19/3` | `19/12` |
+| P3 | `1/2` en las dos | `4` | `4/3` |
+| K2 | `1` | `1` | `1/2` |
+
+(P-341a, P-341b).
+
+**34b — impedancia multiterminal `R_eff(A, B)`.** Para dos conjuntos disjuntos
+no vacíos `A, B` de una misma componente se resuelve el sistema KKT exacto
+
+    [ −½ R_S   −1_A   −1_B ] [q]   [ 0 ]
+    [  1_Aᵀ     0      0   ] [α] = [ 1 ]
+    [  1_Bᵀ     0      0   ] [β]   [−1]
+
+sobre `S = A ∪ B`, con `R_S` la matriz de resistencias nodales, y se publica
+
+    R_eff(A, B) = α − β,      C_eff(A, B) = 1 / R_eff(A, B).
+
+El sistema es cuadrado y no singular para terminales disjuntos; la carga de
+`A` suma `1` y la de `B` suma `−1`. Para singletons se recupera la resistencia
+ordinaria: `R_eff({u}, {v}) = R_uv`. La **monotonía de Rayleigh** exige que
+ampliar los terminales no aumente la resistencia: si `A ⊆ A'` y `B ⊆ B'`,
+entonces `R_eff(A', B') ≤ R_eff(A, B)`. En K4 todo par de hojas vale `1/2` y
+los cortes bipartitos `1/4`; en C4 son `1` y `1/2` (P-341c, P-341d, P-341e).
+Sobre `n ≤ 5` la comprobación exhaustiva cubre 66 495 comparaciones sin una
+sola violación.
+
+**34c — constante de Cheeger y sándwich resistivo.** Por componente conexa de
+al menos dos vértices se publica
+
+    h(C) = min { |∂S| / |S| : ∅ ≠ S ⊂ C, |S| ≤ |C|/2 },
+
+y para **cada** mitad `S` se contrasta
+
+    1/|∂S| ≤ R_eff(S, S̄) ≤ (1/(|S||S̄|)) Σ_{u∈S, v∈S̄} R_uv.
+
+Los valores exactos de la constante son `2` en K4 y K3, `1` en C4, `1/2` en
+P4, y `1` en `K_{1,3}`, la pata, P3 y K2 (P-341f).
+
+La cota inferior se alcanza **siempre** en un corte de complemento: al
+cortocircuitar cada terminal, las `|∂S|` aristas del corte quedan en paralelo
+entre las dos placas y `R_eff(S, S̄) = 1/|∂S|`. El verificador comprueba
+además que todas las caídas de tensión del corte valen `1/|∂S|` y que las
+aristas interiores no caen; el criterio de equipotencia es, por tanto,
+`R_eff(S, S̄) = 1/|∂S|` (P-341g). La cota superior es estricta en general.
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 34 y los digests de los
+anillos 5 a 33 son idénticos byte a byte (P-341j). El verificador autónomo
+recompone la atribución, la impedancia y el corte, y refuta cada uno de los 33
+campos movidos a mano, incluido el rehash del digest (P-341i); la cascada
+rechaza una bandera sin su lectura previa (P-341h).
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -2790,3 +2872,13 @@ dependencia o un booleano falso.
 | `ΔK_f(+f) = −m d_biharm²/(1 + R)` da `−1`, `−11/3`, `−5`, `−11/3` | P-331h |
 | Braess en `K_{1,3} + (0,1)`: `K_f −8/3`, Kemeny `+1/24` | P-331i |
 | las banderas del anillo 33 y la no regresión 5–32 se conservan | P-331j |
+| `Σ_{s<t} (i_e^{s,t})² = n_C d_biharm²(e)`: K4 `1/2`, C4 `5/4`, P4 `(3,4,3)` | P-341a |
+| `Σ_e η_e = 1` y `Σ_e E_e = K_f = n_C T₁` con K4 `1/6` y pata `(8/57,11/57,11/57,9/19)` | P-341b |
+| `R_eff({u},{v}) = R_uv` para singletons | P-341c |
+| el KKT multiterminal da K4 `1/2 ≥ 1/4` y C4 `1 ≥ 1/2` | P-341d |
+| la monotonía de Rayleigh y `C_eff = 1/R_eff` cierran | P-341e |
+| la constante de Cheeger es `2`, `2`, `1`, `1/2`, `1`, `1`, `1`, `1` | P-341f |
+| `1/|∂S| ≤ R_eff(S,S̄) ≤ promedio` con igualdad equipotencial | P-341g |
+| las banderas del anillo 34 exigen su lectura previa y serializan sus campos | P-341h |
+| cada campo del anillo 34 refuta su mutación, incluso rehasheada | P-341i |
+| sin banderas los anillos 5–33 no cambian byte a byte | P-341j |
