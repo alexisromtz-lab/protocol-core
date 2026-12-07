@@ -116,3 +116,12 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=19d49a8
 ruta=examples/predicado-censo.json
+#
+# 2026-12-06, tercer acto: el anillo 35 anade la participacion biarmonica y su
+# contraste con Foster, la divergencia de Foster-Kirchhoff con criterio exacto
+# de isotropia y la dualidad planar de las platonicas con el sandwich de
+# Cheeger-Buser; la pagina del censo cambia de digest
+# (afe8c52d… -> f97ad719…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=99ac606
+ruta=examples/predicado-censo.json
