@@ -2572,6 +2572,121 @@ verificador autónomo recalcula `τ`, `τ_e`, `R_eff`, el polinomio reducido y
 las tres leyes duales, y refuta la mutación de un byte incluso después de
 rehashear el digest (P-361j).
 
+### Impedancia de transferencia, Newton-Girard y Euler resistivo
+
+El anillo 37 es la otra mitad del 36: donde el 36 lee el laplaciano por sus
+cofactores, el 37 lo lee por su proyector de cortes, por sus trazas y por la
+suma de Foster. Las tres piezas siguen sin salir de `int` y `Fraction`. La
+cascada opt-in es
+`dualidad_resistiva_planar` → `impedancia_transferencia_kirchhoff` (37a) →
+`momentos_newton_girard` (37b) → `euler_resistivo_platonicos` (37c).
+
+**37a — la matriz de transferencia `Z_edge = Bᵀ L⁺ B`.** Para una componente
+conexa `C` con `n_C` vértices y `m_C` aristas, sea `B` su matriz de incidencia
+`n_C × m_C` y `L⁺` la pseudoinversa de Moore-Penrose del laplaciano. La matriz
+
+    Z = Bᵀ L⁺ B  ∈ ℚ^{m_C × m_C}
+
+se publica entera como pares `[numerador, denominador]`, fila a fila por
+componente, y certifica cuatro leyes exactas:
+
+- **diagonal:** `Z_ee = R_eff(e)` para toda arista `e`, la misma resistencia
+  efectiva del 25a;
+- **idempotencia:** `Z² = Z`, porque `Z` es la matriz de un proyector;
+- **traza:** `tr Z = n_C − 1` — el rango del espacio de cortes, no un número
+  aproximado: `tr Z` es entero y su complemento `m_C − tr Z = m_C − n_C + 1`
+  es exactamente el número de ciclos fundamentales de la componente;
+- **ortogonalidad de Kirchhoff:** si `Bγ = 0`, entonces `Zγ = 0`; por tanto
+  para toda base de ciclos `γ` y toda arista `e`,
+  `Σ_{f∈γ} σ_γ(f) · Z_{e,f} = 0`, con `σ_γ(f) = ±1` los signos de la base.
+
+La base de ciclos no se postula: se construye con un árbol de expansión BFS de
+la componente y se publica su **cardinalidad** `m_C − n_C + 1` junto al residuo
+`Σ |Zγ|`; el certificado exige residuo nulo en todas las aristas. La
+contracción-deleción se certifica por separado con el mismo Matrix-Tree del 36:
+
+    τ(C) = τ(C ∖ e) + w_e · τ(C / e),   w_e = 1,
+
+donde `C / e` identifica los dos extremos de `e` y conserva el resto de la
+estructura. En `TET` las seis entradas diagonales valen `1/2` y `tr Z = 3`; en
+`K3`, `2/3` y `2`; en la concatenación `TET + CUBE + OCT + ICO + DOD` las
+trazas son `(3, 7, 5, 11, 19)` y los ciclos `(3, 5, 7, 19, 11)`, que suman las
+`(6, 12, 12, 30, 30)` aristas (P-371a, P-371b).
+
+**37b — Newton-Girard sobre el polinomio reducido.** Con
+`P̃_L(t) = c₀ + c₁t + … + t^{d}` el polinomio reducido del 36, los coeficientes
+son las funciones simétricas elementales `c_k = (−1)^k e_k` de los `d`
+autovalores no nulos. Las identidades de Newton-Girard escriben las potencias
+
+    p₁ = e₁
+    p₂ = e₁p₁ − 2e₂
+    p₃ = e₁p₂ − e₂p₁ + 3e₃
+    p₄ = e₁p₃ − e₂p₂ + e₃p₁ − 4e₄
+
+y el certificado exige `p_k = tr(L^k)` calculado **directamente** por
+multiplicación entera de la matriz, para `k = 1 … 4`, sin diagonalizar nada:
+
+| sólido | `p₁` | `p₂` | `p₃` | `p₄` |
+|---|---|---|---|---|
+| tetraedro | `12` | `48` | `192` | `768` |
+| cubo | `24` | `96` | `432` | `2112` |
+| octaedro | `24` | `120` | `624` | `3360` |
+| icosaedro | `60` | `360` | `2280` | `14880` |
+| dodecaedro | `60` | `240` | `1080` | `5160` |
+
+Encima de las potencias, el 37b certifica una **cota de isotropía exacta**. Por
+Cauchy-Schwarz sobre los `n − 1` autovalores no nulos `λ_i`,
+
+    tr(L) · T₁ = (Σ_i λ_i)(Σ_i 1/λ_i) ≥ (n − 1)²,
+
+con igualdad si y solo si todos los `λ_i` son iguales. Si `L` tiene todos sus
+autovalores no nulos iguales a `μ`, entonces `L = μ(I − J/n)`, la gráfica es
+regular de grado `d = 2m/n` y `L_ij = −d/n` para `i ≠ j`, de donde `d = n − 1`
+y la gráfica es `K_n`. El certificado publica `tr(L)·T₁`, la cota `(n−1)²`, el
+booleano de igualdad y el booleano de «es completo», y exige que ambos
+coincidan: `K₂`, `K₃`, `K₄` y el tetraedro empatan (`9 = 9` en `K₄`), mientras
+el cubo da `58 > 49`, el octaedro `26 > 25`, el icosaedro `140 > 121` y el
+dodecaedro `548 > 361` (P-371c, P-371d).
+
+**37c — el Euler resistivo de los platónicos.** Para cada par dual
+`G / G*` (`TET/TET`, `CUBE/OCT`, `ICO/DOD`) y cada par de aristas duales, la
+complementariedad de Foster
+
+    R_e(G) + R_{e*}(G*) = 1
+
+se comprueba en `Fraction` arista a arista. Sumando sobre las `|E|` parejas y
+usando la identidad de Foster `Σ_e R_e = n − 1` en cada sólido,
+
+    |E| = (n − 1) + (n* − 1) = V + F − 2,
+
+es decir `V − E + F = 2`: la fórmula de Euler sale de una suma de resistencias,
+sin contar caras a mano. El certificado publica los pares, el número de caras
+`n*`, el número de lados `V + V* − 2`, el valor de Euler y la suma
+`Σ (R_e + R_{e*}) = (6, 12, 30)`, y exige el cierre de las tres igualdades, más
+`K_f = n · T₁` con `T₁` y `K_f` exactos:
+
+| sólido | `n` | `m` | `n*` | `T₁` | `K_f` |
+|---|---|---|---|---|---|
+| tetraedro | 4 | 6 | 4 | `3/4` | `3` |
+| cubo | 8 | 12 | 6 | `29/12` | `58/3` |
+| octaedro | 6 | 12 | 8 | `13/12` | `13/2` |
+| icosaedro | 12 | 30 | 20 | `7/3` | `28` |
+| dodecaedro | 20 | 30 | 12 | `137/15` | `548/3` |
+
+Un sólido platónico sin su dual es un contrato roto, no un campo vacío: el acto
+falla cerrado con `ContratoViolado` si aparece un `CUBE` o un `ICO` suelto, y
+solo el tetraedro, autodual, se certifica consigo mismo (P-371e, P-371f).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 37 y los digests de los
+anillos 5 a 36 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35 y `05e2c231…` del 36 intactas
+(P-371h). La cascada rechaza una bandera sin su lectura previa (P-371g) y el
+verificador autónomo recalcula `Z`, las trazas directas y las tres leyes
+duales, refutando la mutación de un byte en `Z_edge`, en `p₃(L)` o en `K_f`
+incluso después de rehashear el digest (P-371i, P-371j). Con las tres banderas
+encendidas la red de cuatro módulos firma `65f46cc7…`.
+
 
 ## 7. Lo que este objeto no hace — lista cerrada
 

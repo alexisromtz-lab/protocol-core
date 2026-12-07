@@ -2307,6 +2307,15 @@ class FlujoTipado:
     #: Anillo 36c: publica la dualidad resistiva de las platonicas. Exige
     #: `invariantes_vieta_espectrales`.
     dualidad_resistiva_planar: bool = False
+    #: Anillo 37a: publica `Z_edge = B^T L^+ B`, el proyector de corte y la
+    #: contraccion-delecion. Exige `dualidad_resistiva_planar`.
+    impedancia_transferencia_kirchhoff: bool = False
+    #: Anillo 37b: publica las potencias de Newton-Girard y la cota de
+    #: isotropia. Exige `impedancia_transferencia_kirchhoff`.
+    momentos_newton_girard: bool = False
+    #: Anillo 37c: publica Euler resistivo y el espectro de las platonicas.
+    #: Exige `momentos_newton_girard`.
+    euler_resistivo_platonicos: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2714,6 +2723,21 @@ class FlujoTipado:
                 "dualidad_resistiva_planar",
                 self.dualidad_resistiva_planar,
                 self.invariantes_vieta_espectrales,
+            ),
+            (
+                "impedancia_transferencia_kirchhoff",
+                self.impedancia_transferencia_kirchhoff,
+                self.dualidad_resistiva_planar,
+            ),
+            (
+                "momentos_newton_girard",
+                self.momentos_newton_girard,
+                self.impedancia_transferencia_kirchhoff,
+            ),
+            (
+                "euler_resistivo_platonicos",
+                self.euler_resistivo_platonicos,
+                self.momentos_newton_girard,
             ),
         ):
             if not isinstance(valor, bool):
@@ -5159,6 +5183,140 @@ class DualidadResistivaPlanar:
 
 
 @dataclass(frozen=True)
+class ImpedanciaTransferenciaKirchhoff:
+    """Contraccion-delecion de Kirchhoff-Foster y matriz `Z_edge` (37a).
+
+    Para cada componente conexa `C` de `n_C` vertices y `m_C` aristas
+    unitarias se publica el pseudoinverso racional exacto `L^+` a traves de
+    la matriz de impedancia arista-arista
+
+        Z_edge = B^T L^+ B en Q^{m_C x m_C},
+
+    con `B` la incidencia orientada. La diagonal es la resistencia efectiva,
+
+        (Z_edge)_{e,e} = R_eff(e) = L^+_{uu} + L^+_{vv} - 2 L^+_{uv},
+
+    y el proyector de corte `P_cut = W^{1/2} Z_edge W^{1/2}` (aqui `W = I`
+    porque todas las aristas pesan uno) cumple exactamente
+
+        P_cut^2 = P_cut,        tr(P_cut) = n_C - 1,
+
+    el primer teorema de Foster en forma matricial. Sobre todo ciclo
+    fundamental `gamma` (base del espacio de ciclos, `B gamma = 0`) la
+    ortogonalidad de Kirchhoff cierra para cada arista `e`:
+
+        sum_{f in gamma} sigma_gamma(f) (Z_edge)_{e,f} = 0.
+
+    La ley de contraccion-delecion se certifica en enteros contando
+    `tau(C \\ e)` y `tau(C / e)` por Matrix-Tree (el grafo contraido puede
+    tener aristas multiples) y comprobando
+
+        tau(C) = tau(C \\ e) + w_e tau(C / e).
+
+    Con `w_e = 1` esto equivale a `tau_e = tau(C) - tau(C \\ e) = tau(C/e)`,
+    la descomposicion del anillo 36, pero aqui se verifica la contraccion de
+    forma independiente en vez de despejarla por resta.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    aristas_ordenadas: Tuple[Tuple[int, int], ...] = ()
+    aristas_componente: Tuple[int, ...] = ()
+    totales: Tuple[int, ...] = ()
+    deleciones: Tuple[int, ...] = ()
+    contracciones: Tuple[int, ...] = ()
+    impedancias: Tuple[Fraction, ...] = ()
+    trazas_corte: Tuple[int, ...] = ()
+    ciclos_fundamentales: Tuple[int, ...] = ()
+    ortogonalidades: Tuple[bool, ...] = ()
+    residuos_ciclo: Tuple[int, ...] = ()
+    contraccion_cierra: bool = True
+    diagonal_cierra: bool = True
+    idempotencia_cierra: bool = True
+    traza_cierra: bool = True
+    ortogonalidad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class MomentosNewtonGirard:
+    """Newton-Girard espectral y cota exacta de isotropia (37b).
+
+    Desde los coeficientes enteros del polinomio reducido
+    `P~_L(t) = det(t I - L)/t = t^{n-1} - c_1 t^{n-2} + c_2 t^{n-3} - ...`
+    las identidades de Newton-Girard dan las potencias espectrales exactas
+
+        p_1 = c_1,
+        p_2 = c_1^2 - 2 c_2,
+        p_3 = c_1^3 - 3 c_1 c_2 + 3 c_3,
+        p_4 = c_1^4 - 4 c_1^2 c_2 + 4 c_1 c_3 + 2 c_2^2 - 4 c_4,
+
+    con `p_k = tr(L^k)`. Cada `p_k` se contrasta con la traza matricial
+    directa de `L^k` (`0` discrepancias). La desigualdad de Cauchy-Schwarz
+    sobre los autovalores no nulos
+
+        tr(L) * T_1(C) >= (n_C - 1)^2,     T_1(C) = sum_i 1/lambda_i,
+
+    es exacta en `Fraction`; la igualdad caracteriza a los grafos completos
+    no ponderados, porque exige que todos los autovalores no nulos coincidan
+    y el unico laplaciano conexo con esa degeneracion es el de `K_n`.
+    `K_4` da `12 * 3/4 = 9 = 3^2`; el cubo da `24 * 29/12 = 58 > 49 = 7^2`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    reducidos: Tuple[Tuple[int, ...], ...] = ()
+    potencias: Tuple[Tuple[int, int, int, int], ...] = ()
+    potencias_directas: Tuple[Tuple[int, int, int, int], ...] = ()
+    trazas_inversas: Tuple[Fraction, ...] = ()
+    productos_isotropia: Tuple[Fraction, ...] = ()
+    cotas: Tuple[int, ...] = ()
+    isotropias: Tuple[bool, ...] = ()
+    igualdades: Tuple[bool, ...] = ()
+    completos: Tuple[bool, ...] = ()
+    newton_cierra: bool = True
+    isotropia_cierra: bool = True
+    igualdad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class EulerResistivoPlatonicos:
+    """Derivacion resistiva de Euler y espectro de Kirchhoff (37c).
+
+    Sobre cada par dual de solidos de Plato `(G, G*)` la complementariedad
+    de Foster `R_e(G) + R_{e*}(G*) = 1` sumada sobre las `|E|` parejas de
+    aristas produce
+
+        sum_e (R_e + R_{e*}) = |E| = (n(G) - 1) + (n(G*) - 1),
+
+    de modo que `V - E + F = |E| - (V - 1) - (F - 1) + 2 = 2`: la formula de
+    Euler sale de contar resistencias, no de postularla. Se certifican los
+    tres pares (tetraedro autodual, cubo-octaedro, icosaedro-dodecaedro) y
+    los valores racionales exactos de la constante de Kirchhoff `T_1` y del
+    indice `K_f = n T_1`: `3/4, 3`; `29/12, 58/3`; `13/12, 13/2`; `7/3, 28`;
+    `137/15, 548/3`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    clases: Tuple[str, ...] = ()
+    pares: Tuple[Tuple[int, int], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    caras: Tuple[int, ...] = ()
+    totales: Tuple[int, ...] = ()
+    resistencias: Tuple[Fraction, ...] = ()
+    sumas_resistencia: Tuple[Fraction, ...] = ()
+    lados: Tuple[int, ...] = ()
+    euler: Tuple[int, ...] = ()
+    trazas_inversas: Tuple[Fraction, ...] = ()
+    kemenys: Tuple[Fraction, ...] = ()
+    euler_cierra: bool = True
+    resistencia_dual_cierra: bool = True
+    platonicas_cierra: bool = True
+    kemeny_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -5341,6 +5499,17 @@ class DescomposicionMobius:
     #: Anillo 36c: dualidad resistiva de las platonicas. Exige
     #: `invariantes_vieta_espectrales`.
     dualidad_resistiva_planar: Optional[DualidadResistivaPlanar] = None
+    #: Anillo 37a: `Z_edge = B^T L^+ B`, proyector de corte y
+    #: contraccion-delecion. Exige `dualidad_resistiva_planar`.
+    impedancia_transferencia_kirchhoff: Optional[
+        ImpedanciaTransferenciaKirchhoff
+    ] = None
+    #: Anillo 37b: potencias de Newton-Girard y cota de isotropia. Exige
+    #: `impedancia_transferencia_kirchhoff`.
+    momentos_newton_girard: Optional[MomentosNewtonGirard] = None
+    #: Anillo 37c: Euler resistivo y espectro de Kirchhoff de las
+    #: platonicas. Exige `momentos_newton_girard`.
+    euler_resistivo_platonicos: Optional[EulerResistivoPlatonicos] = None
 
 
 def _granularidad_de_conversiones(
@@ -17016,6 +17185,546 @@ def _dualidad_resistiva_planar(
     )
 
 
+def _producto_racional(
+    izquierda: Sequence[Sequence[Fraction]],
+    derecha: Sequence[Sequence[Fraction]],
+) -> List[List[Fraction]]:
+    """Producto exacto de matrices racionales rectangulares."""
+
+    filas = len(izquierda)
+    columnas = len(derecha[0]) if derecha else 0
+    comun = len(derecha)
+    return [
+        [
+            sum(
+                (
+                    izquierda[i][t] * derecha[t][j]
+                    for t in range(comun)
+                ),
+                Fraction(0),
+            )
+            for j in range(columnas)
+        ]
+        for i in range(filas)
+    ]
+
+
+def _ciclos_fundamentales_de_componente(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Tuple[Tuple[Tuple[int, int], ...], ...]:
+    """Ciclos fundamentales de una componente como `(posicion, signo)`.
+
+    Un arbol de expansion por busqueda en anchura fija una base del espacio
+    de ciclos. Cada arista que no pertenece al arbol produce el ciclo formado
+    por ella y el camino del arbol que une sus extremos. El signo se elige
+    para que la incidencia orientada anule el ciclo, `B gamma = 0`, que es la
+    unica convencion bajo la cual la ortogonalidad de Kirchhoff es una
+    identidad y no una coincidencia de signos.
+    """
+
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    adyacencia: List[List[Tuple[int, int]]] = [[] for _ in range(tamano)]
+    for indice, (primero, segundo) in enumerate(locales):
+        adyacencia[posicion[primero]].append((posicion[segundo], indice))
+        adyacencia[posicion[segundo]].append((posicion[primero], indice))
+    if tamano == 0:
+        return tuple()
+    padre: Dict[int, Tuple[Optional[int], Optional[int]]] = {
+        0: (None, None)
+    }
+    arbol: set = set()
+    cola = [0]
+    visto = {0}
+    while cola:
+        actual = cola.pop(0)
+        for vecino, indice in adyacencia[actual]:
+            if vecino in visto:
+                continue
+            visto.add(vecino)
+            padre[vecino] = (actual, indice)
+            arbol.add(indice)
+            cola.append(vecino)
+    if len(visto) != tamano:
+        raise ContratoViolado(
+            "la componente no es conexa al construir sus ciclos",
+            vistos=len(visto),
+            vertices=tamano,
+        )
+    ciclos: List[Tuple[Tuple[int, int], ...]] = []
+    for indice, (primero, segundo) in enumerate(locales):
+        if indice in arbol:
+            continue
+        izquierda = posicion[primero]
+        derecha = posicion[segundo]
+        ancestros = {izquierda}
+        actual = izquierda
+        while padre[actual][0] is not None:
+            actual = padre[actual][0]  # type: ignore[assignment]
+            ancestros.add(actual)
+        coeficientes: Dict[int, int] = {indice: -1}
+        actual = derecha
+        while actual not in ancestros:
+            anterior, paso = padre[actual]
+            origen, destino = locales[paso]  # type: ignore[index]
+            marca = 1 if (
+                posicion[origen], posicion[destino]
+            ) == (anterior, actual) else -1
+            coeficientes[paso] = coeficientes.get(paso, 0) + marca
+            actual = anterior  # type: ignore[assignment]
+        comun = actual
+        actual = izquierda
+        while actual != comun:
+            anterior, paso = padre[actual]
+            origen, destino = locales[paso]  # type: ignore[index]
+            marca = 1 if (
+                posicion[origen], posicion[destino]
+            ) == (actual, anterior) else -1
+            coeficientes[paso] = coeficientes.get(paso, 0) + marca
+            actual = anterior  # type: ignore[assignment]
+        ciclos.append(
+            tuple(
+                sorted(
+                    (paso, signo)
+                    for paso, signo in coeficientes.items()
+                    if signo != 0
+                )
+            )
+        )
+    return tuple(ciclos)
+
+
+def _impedancia_transferencia_kirchhoff(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> ImpedanciaTransferenciaKirchhoff:
+    """Matriz `Z_edge = B^T L^+ B` y contraccion-delecion (37a)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    aristas_publicadas: List[Tuple[int, int]] = []
+    aristas_componente: List[int] = []
+    totales: List[int] = []
+    deleciones: List[int] = []
+    contracciones: List[int] = []
+    impedancias: List[Fraction] = []
+    trazas_corte: List[int] = []
+    ciclos_publicados: List[int] = []
+    ortogonalidades: List[bool] = []
+    residuos_ciclo: List[int] = []
+    contraccion_cierra = True
+    diagonal_cierra = True
+    idempotencia_cierra = True
+    traza_cierra = True
+    ortogonalidad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        cantidad = len(locales)
+        total = _arboles_de_componente(locales, componente)
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        incidencia = [[0] * cantidad for _ in range(tamano)]
+        for paso, (primero, segundo) in enumerate(locales):
+            incidencia[posicion[primero]][paso] = -1
+            incidencia[posicion[segundo]][paso] = 1
+        pseudo_local = [
+            [pseudo[componente[i]][componente[j]] for j in range(tamano)]
+            for i in range(tamano)
+        ]
+        intermedio = _producto_racional(pseudo_local, incidencia)
+        transpuesta = [
+            [incidencia[i][j] for i in range(tamano)]
+            for j in range(cantidad)
+        ]
+        impedancia = _producto_racional(transpuesta, intermedio)
+        for paso, (primero, segundo) in enumerate(locales):
+            esperada = _resistencia_efectiva(pseudo, primero, segundo)
+            if impedancia[paso][paso] != esperada:
+                diagonal_cierra = False
+            restantes = [
+                locales[otro]
+                for otro in range(cantidad)
+                if otro != paso
+            ]
+            delecion = _arboles_de_componente(restantes, componente)
+            contraido = posicion[primero]
+            fusionado = posicion[segundo]
+            mapa: Dict[int, int] = {}
+            siguiente = 0
+            for vertice in range(tamano):
+                if vertice == fusionado:
+                    continue
+                mapa[vertice] = siguiente
+                siguiente += 1
+            mapa[fusionado] = mapa[contraido]
+            contraidas = [
+                (mapa[posicion[origen]], mapa[posicion[destino]])
+                for otro, (origen, destino) in enumerate(locales)
+                if otro != paso
+            ]
+            contraccion = _arboles_de_componente(
+                contraidas, tuple(range(siguiente))
+            )
+            if total != delecion + contraccion:
+                contraccion_cierra = False
+            aristas_publicadas.append((primero, segundo))
+            aristas_componente.append(indice)
+            deleciones.append(delecion)
+            contracciones.append(contraccion)
+        for fila in impedancia:
+            for valor in fila:
+                impedancias.append(valor)
+        cuadrado = _producto_racional(impedancia, impedancia)
+        if cuadrado != impedancia:
+            idempotencia_cierra = False
+        traza = sum(
+            (impedancia[paso][paso] for paso in range(cantidad)),
+            Fraction(0),
+        )
+        if traza != tamano - 1:
+            traza_cierra = False
+        ciclos = _ciclos_fundamentales_de_componente(locales, componente)
+        residuo = 0
+        for ciclo in ciclos:
+            for paso in range(cantidad):
+                suma = sum(
+                    (
+                        signo * impedancia[paso][otro]
+                        for otro, signo in ciclo
+                    ),
+                    Fraction(0),
+                )
+                if suma != 0:
+                    residuo += 1
+        if residuo != 0:
+            ortogonalidad_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        totales.append(total)
+        trazas_corte.append(int(traza))
+        ciclos_publicados.append(len(ciclos))
+        ortogonalidades.append(residuo == 0)
+        residuos_ciclo.append(residuo)
+    if not (
+        contraccion_cierra
+        and diagonal_cierra
+        and idempotencia_cierra
+        and traza_cierra
+        and ortogonalidad_cierra
+    ):
+        raise ContratoViolado(
+            "la impedancia de transferencia no cierra",
+            contraccion=contraccion_cierra,
+            diagonal=diagonal_cierra,
+            idempotencia=idempotencia_cierra,
+            traza=traza_cierra,
+            ortogonalidad=ortogonalidad_cierra,
+        )
+    return ImpedanciaTransferenciaKirchhoff(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        aristas_ordenadas=tuple(aristas_publicadas),
+        aristas_componente=tuple(aristas_componente),
+        totales=tuple(totales),
+        deleciones=tuple(deleciones),
+        contracciones=tuple(contracciones),
+        impedancias=tuple(impedancias),
+        trazas_corte=tuple(trazas_corte),
+        ciclos_fundamentales=tuple(ciclos_publicados),
+        ortogonalidades=tuple(ortogonalidades),
+        residuos_ciclo=tuple(residuos_ciclo),
+        contraccion_cierra=contraccion_cierra,
+        diagonal_cierra=diagonal_cierra,
+        idempotencia_cierra=idempotencia_cierra,
+        traza_cierra=traza_cierra,
+        ortogonalidad_cierra=ortogonalidad_cierra,
+    )
+
+
+def _potencias_directas_del_laplaciano(
+    laplaciano: Sequence[Sequence[int]], grados: int
+) -> Tuple[int, ...]:
+    """`tr(L^k)` para `k = 1 ... grados` por multiplicacion entera."""
+
+    tamano = len(laplaciano)
+    potencia = [
+        [1 if i == j else 0 for j in range(tamano)]
+        for i in range(tamano)
+    ]
+    trazas: List[int] = []
+    for _ in range(grados):
+        potencia = _producto_de_matrices(potencia, laplaciano)
+        trazas.append(sum(potencia[i][i] for i in range(tamano)))
+    return tuple(trazas)
+
+
+def _momentos_newton_girard(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> MomentosNewtonGirard:
+    """Newton-Girard espectral y cota de isotropia exacta (37b)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    reducidos: List[Tuple[int, ...]] = []
+    potencias: List[Tuple[int, int, int, int]] = []
+    directas: List[Tuple[int, int, int, int]] = []
+    trazas_inversas: List[Fraction] = []
+    productos: List[Fraction] = []
+    cotas: List[int] = []
+    isotropias: List[bool] = []
+    igualdades: List[bool] = []
+    completos: List[bool] = []
+    newton_cierra = True
+    isotropia_cierra = True
+    igualdad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        reducido = _reducido_del_laplaciano(laplaciano)
+        grado = len(reducido) - 1
+        coeficientes = [
+            (
+                ((-1) ** orden) * reducido[grado - orden]
+                if grado - orden >= 0
+                else 0
+            )
+            for orden in range(5)
+        ]
+        _cero, c1, c2, c3, c4 = coeficientes
+        calculadas = (
+            c1,
+            c1 * c1 - 2 * c2,
+            c1 * c1 * c1 - 3 * c1 * c2 + 3 * c3,
+            c1 ** 4
+            - 4 * c1 * c1 * c2
+            + 4 * c1 * c3
+            + 2 * c2 * c2
+            - 4 * c4,
+        )
+        directas_componente = _potencias_directas_del_laplaciano(
+            laplaciano, 4
+        )
+        if calculadas != directas_componente:
+            newton_cierra = False
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente), Fraction(0)
+        )
+        traza_laplaciano = sum(laplaciano[i][i] for i in range(tamano))
+        producto = Fraction(traza_laplaciano) * traza
+        cota = (tamano - 1) * (tamano - 1)
+        completo = len(locales) == tamano * (tamano - 1) // 2
+        igualdad = producto == cota
+        if producto < cota:
+            isotropia_cierra = False
+        if igualdad != completo:
+            igualdad_cierra = False
+        vertices.append(tamano)
+        reducidos.append(reducido)
+        potencias.append(tuple(int(valor) for valor in calculadas))
+        directas.append(tuple(int(valor) for valor in directas_componente))
+        trazas_inversas.append(traza)
+        productos.append(producto)
+        cotas.append(cota)
+        isotropias.append(producto >= cota)
+        igualdades.append(igualdad)
+        completos.append(completo)
+    if not (newton_cierra and isotropia_cierra and igualdad_cierra):
+        raise ContratoViolado(
+            "los momentos de Newton-Girard no cierran",
+            newton=newton_cierra,
+            isotropia=isotropia_cierra,
+            igualdad=igualdad_cierra,
+        )
+    return MomentosNewtonGirard(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        reducidos=tuple(reducidos),
+        potencias=tuple(potencias),
+        potencias_directas=tuple(directas),
+        trazas_inversas=tuple(trazas_inversas),
+        productos_isotropia=tuple(productos),
+        cotas=tuple(cotas),
+        isotropias=tuple(isotropias),
+        igualdades=tuple(igualdades),
+        completos=tuple(completos),
+        newton_cierra=newton_cierra,
+        isotropia_cierra=isotropia_cierra,
+        igualdad_cierra=igualdad_cierra,
+    )
+
+
+def _euler_resistivo_platonicos(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> EulerResistivoPlatonicos:
+    """Euler resistivo y espectro de Kirchhoff de las platonicas (37c)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    clases: List[str] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    totales: List[int] = []
+    resistencias: List[Fraction] = []
+    por_componente_resistencias: List[List[Fraction]] = []
+    trazas_inversas: List[Fraction] = []
+    kemenys: List[Fraction] = []
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        total = _arboles_de_componente(locales, componente)
+        clase = _CLASES_PLATONICAS.get((tamano, len(locales), total), "otro")
+        locales_resistencias: List[Fraction] = []
+        for primero, segundo in locales:
+            valor = _resistencia_efectiva(pseudo, primero, segundo)
+            locales_resistencias.append(valor)
+            resistencias.append(valor)
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente), Fraction(0)
+        )
+        clases.append(clase)
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        totales.append(total)
+        por_componente_resistencias.append(locales_resistencias)
+        trazas_inversas.append(traza)
+        kemenys.append(Fraction(tamano) * traza)
+    pares: List[Tuple[int, int]] = []
+    usados: set = set()
+    platonicas_cierra = True
+    for indice, clase in enumerate(clases):
+        if indice in usados or clase == "otro":
+            continue
+        dual = _DUAL_PLATONICO[clase]
+        if dual == clase:
+            pares.append((indice, indice))
+            usados.add(indice)
+            continue
+        for otro in range(indice + 1, len(clases)):
+            if otro in usados:
+                continue
+            if clases[otro] == dual:
+                pares.append((indice, otro))
+                usados.add(indice)
+                usados.add(otro)
+                break
+    caras: List[int] = [0] * len(clases)
+    sumas: List[Fraction] = []
+    lados: List[int] = []
+    euler: List[int] = []
+    resistencia_dual_cierra = True
+    euler_cierra = True
+    for izquierda, derecha in pares:
+        caras[izquierda] = vertices[derecha]
+        caras[derecha] = vertices[izquierda]
+        if cardinalidades[izquierda] != cardinalidades[derecha]:
+            resistencia_dual_cierra = False
+        if izquierda == derecha:
+            suma = sum(
+                (
+                    2 * valor
+                    for valor in por_componente_resistencias[izquierda]
+                ),
+                Fraction(0),
+            )
+        else:
+            suma = sum(
+                (
+                    valor_izquierda + valor_derecha
+                    for valor_izquierda, valor_derecha in zip(
+                        por_componente_resistencias[izquierda],
+                        por_componente_resistencias[derecha],
+                    )
+                ),
+                Fraction(0),
+            )
+        esperada = Fraction(cardinalidades[izquierda])
+        if suma != esperada:
+            resistencia_dual_cierra = False
+        lado = vertices[izquierda] - 1 + vertices[derecha] - 1
+        if lado != cardinalidades[izquierda]:
+            euler_cierra = False
+        valor_euler = (
+            vertices[izquierda]
+            - cardinalidades[izquierda]
+            + vertices[derecha]
+        )
+        if valor_euler != 2:
+            euler_cierra = False
+        sumas.append(suma)
+        lados.append(lado)
+        euler.append(valor_euler)
+    for indice, clase in enumerate(clases):
+        if clase != "otro" and caras[indice] == 0:
+            platonicas_cierra = False
+    if not (
+        euler_cierra
+        and resistencia_dual_cierra
+        and platonicas_cierra
+    ):
+        raise ContratoViolado(
+            "el Euler resistivo no cierra",
+            euler=euler_cierra,
+            resistencia=resistencia_dual_cierra,
+            platonicas=platonicas_cierra,
+        )
+    return EulerResistivoPlatonicos(
+        componentes=componentes,
+        clases=tuple(clases),
+        pares=tuple(pares),
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        caras=tuple(caras),
+        totales=tuple(totales),
+        resistencias=tuple(resistencias),
+        sumas_resistencia=tuple(sumas),
+        lados=tuple(lados),
+        euler=tuple(euler),
+        trazas_inversas=tuple(trazas_inversas),
+        kemenys=tuple(kemenys),
+        euler_cierra=euler_cierra,
+        resistencia_dual_cierra=resistencia_dual_cierra,
+        platonicas_cierra=platonicas_cierra,
+        kemeny_cierra=all(
+            kemenys[indice] == vertices[indice] * trazas_inversas[indice]
+            for indice in range(len(kemenys))
+        ),
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -17074,6 +17783,9 @@ def _descomposicion_mobius_de_corte(
     con_arboles_generadores: bool = False,
     con_vieta: bool = False,
     con_dualidad_resistiva: bool = False,
+    con_impedancia_transferencia: bool = False,
+    con_momentos_newton: bool = False,
+    con_euler_resistivo: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -17211,6 +17923,9 @@ def _descomposicion_mobius_de_corte(
     arboles_generadores = None
     vieta = None
     dualidad_resistiva = None
+    impedancia_transferencia = None
+    momentos_newton = None
+    euler_resistivo = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -17515,6 +18230,24 @@ def _descomposicion_mobius_de_corte(
                                                                                     aristas_nervio, k
                                                                                 )
                                                                             )
+                                                                            if con_impedancia_transferencia:
+                                                                                impedancia_transferencia = (
+                                                                                    _impedancia_transferencia_kirchhoff(
+                                                                                        aristas_nervio, k
+                                                                                    )
+                                                                                )
+                                                                                if con_momentos_newton:
+                                                                                    momentos_newton = (
+                                                                                        _momentos_newton_girard(
+                                                                                            aristas_nervio, k
+                                                                                        )
+                                                                                    )
+                                                                                    if con_euler_resistivo:
+                                                                                        euler_resistivo = (
+                                                                                            _euler_resistivo_platonicos(
+                                                                                                aristas_nervio, k
+                                                                                            )
+                                                                                        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -17597,6 +18330,9 @@ def _descomposicion_mobius_de_corte(
         arboles_generadores_kirchhoff=arboles_generadores,
         invariantes_vieta_espectrales=vieta,
         dualidad_resistiva_planar=dualidad_resistiva,
+        impedancia_transferencia_kirchhoff=impedancia_transferencia,
+        momentos_newton_girard=momentos_newton,
+        euler_resistivo_platonicos=euler_resistivo,
     )
 
 
@@ -18665,6 +19401,9 @@ def _descomposicion_mobius_dict(
     arboles_generadores_kirchhoff: bool = False,
     invariantes_vieta_espectrales: bool = False,
     dualidad_resistiva_planar: bool = False,
+    impedancia_transferencia_kirchhoff: bool = False,
+    momentos_newton_girard: bool = False,
+    euler_resistivo_platonicos: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -20104,6 +20843,135 @@ def _descomposicion_mobius_dict(
         cuerpo["dualidad_resistiva_arista_dual_cierra"] = (
             resistiva.arista_dual_cierra
         )
+    transferencia = descomposicion.impedancia_transferencia_kirchhoff
+    if (
+        impedancia_transferencia_kirchhoff
+        and transferencia is not None
+    ):
+        cuerpo["impedancia_transferencia_componentes"] = [
+            list(componente) for componente in transferencia.componentes
+        ]
+        cuerpo["impedancia_transferencia_vertices"] = list(
+            transferencia.vertices
+        )
+        cuerpo["impedancia_transferencia_aristas"] = list(
+            transferencia.aristas
+        )
+        cuerpo["impedancia_transferencia_aristas_ordenadas"] = [
+            list(par) for par in transferencia.aristas_ordenadas
+        ]
+        cuerpo["impedancia_transferencia_aristas_componente"] = list(
+            transferencia.aristas_componente
+        )
+        cuerpo["impedancia_transferencia_totales"] = list(
+            transferencia.totales
+        )
+        cuerpo["impedancia_transferencia_deleciones"] = list(
+            transferencia.deleciones
+        )
+        cuerpo["impedancia_transferencia_contracciones"] = list(
+            transferencia.contracciones
+        )
+        cuerpo["impedancia_transferencia_matriz"] = [
+            [valor.numerator, valor.denominator]
+            for valor in transferencia.impedancias
+        ]
+        cuerpo["impedancia_transferencia_trazas_corte"] = list(
+            transferencia.trazas_corte
+        )
+        cuerpo["impedancia_transferencia_ciclos_fundamentales"] = list(
+            transferencia.ciclos_fundamentales
+        )
+        cuerpo["impedancia_transferencia_ortogonalidades"] = list(
+            transferencia.ortogonalidades
+        )
+        cuerpo["impedancia_transferencia_residuos_ciclo"] = list(
+            transferencia.residuos_ciclo
+        )
+        cuerpo["impedancia_transferencia_contraccion_cierra"] = (
+            transferencia.contraccion_cierra
+        )
+        cuerpo["impedancia_transferencia_diagonal_cierra"] = (
+            transferencia.diagonal_cierra
+        )
+        cuerpo["impedancia_transferencia_idempotencia_cierra"] = (
+            transferencia.idempotencia_cierra
+        )
+        cuerpo["impedancia_transferencia_traza_cierra"] = (
+            transferencia.traza_cierra
+        )
+        cuerpo["impedancia_transferencia_ortogonalidad_cierra"] = (
+            transferencia.ortogonalidad_cierra
+        )
+    newton = descomposicion.momentos_newton_girard
+    if momentos_newton_girard and newton is not None:
+        cuerpo["newton_girard_componentes"] = [
+            list(componente) for componente in newton.componentes
+        ]
+        cuerpo["newton_girard_vertices"] = list(newton.vertices)
+        cuerpo["newton_girard_reducidos"] = [
+            list(reducido) for reducido in newton.reducidos
+        ]
+        cuerpo["newton_girard_potencias"] = [
+            list(potencias) for potencias in newton.potencias
+        ]
+        cuerpo["newton_girard_potencias_directas"] = [
+            list(potencias) for potencias in newton.potencias_directas
+        ]
+        cuerpo["newton_girard_trazas_inversas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in newton.trazas_inversas
+        ]
+        cuerpo["newton_girard_productos_isotropia"] = [
+            [valor.numerator, valor.denominator]
+            for valor in newton.productos_isotropia
+        ]
+        cuerpo["newton_girard_cotas"] = list(newton.cotas)
+        cuerpo["newton_girard_isotropias"] = list(newton.isotropias)
+        cuerpo["newton_girard_igualdades"] = list(newton.igualdades)
+        cuerpo["newton_girard_completos"] = list(newton.completos)
+        cuerpo["newton_girard_newton_cierra"] = newton.newton_cierra
+        cuerpo["newton_girard_isotropia_cierra"] = newton.isotropia_cierra
+        cuerpo["newton_girard_igualdad_cierra"] = newton.igualdad_cierra
+    euler = descomposicion.euler_resistivo_platonicos
+    if euler_resistivo_platonicos and euler is not None:
+        cuerpo["euler_resistivo_componentes"] = [
+            list(componente) for componente in euler.componentes
+        ]
+        cuerpo["euler_resistivo_clases"] = list(euler.clases)
+        cuerpo["euler_resistivo_pares"] = [
+            list(par) for par in euler.pares
+        ]
+        cuerpo["euler_resistivo_vertices"] = list(euler.vertices)
+        cuerpo["euler_resistivo_aristas"] = list(euler.aristas)
+        cuerpo["euler_resistivo_caras"] = list(euler.caras)
+        cuerpo["euler_resistivo_totales"] = list(euler.totales)
+        cuerpo["euler_resistivo_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in euler.resistencias
+        ]
+        cuerpo["euler_resistivo_sumas_resistencia"] = [
+            [valor.numerator, valor.denominator]
+            for valor in euler.sumas_resistencia
+        ]
+        cuerpo["euler_resistivo_lados"] = list(euler.lados)
+        cuerpo["euler_resistivo_euler"] = list(euler.euler)
+        cuerpo["euler_resistivo_trazas_inversas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in euler.trazas_inversas
+        ]
+        cuerpo["euler_resistivo_kemenys"] = [
+            [valor.numerator, valor.denominator]
+            for valor in euler.kemenys
+        ]
+        cuerpo["euler_resistivo_euler_cierra"] = euler.euler_cierra
+        cuerpo["euler_resistivo_resistencia_dual_cierra"] = (
+            euler.resistencia_dual_cierra
+        )
+        cuerpo["euler_resistivo_platonicas_cierra"] = (
+            euler.platonicas_cierra
+        )
+        cuerpo["euler_resistivo_kemeny_cierra"] = euler.kemeny_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -21136,6 +22004,15 @@ def _analisis_cortes(
                         ),
                         con_dualidad_resistiva=(
                             flujo_tipado.dualidad_resistiva_planar
+                        ),
+                        con_impedancia_transferencia=(
+                            flujo_tipado.impedancia_transferencia_kirchhoff
+                        ),
+                        con_momentos_newton=(
+                            flujo_tipado.momentos_newton_girard
+                        ),
+                        con_euler_resistivo=(
+                            flujo_tipado.euler_resistivo_platonicos
                         ),
                     )
                     if descomposicion is not None:
@@ -22796,6 +23673,14 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["invariantes_vieta_espectrales"] = True
             if self.flujo_tipado.dualidad_resistiva_planar:
                 cuerpo["flujo_tipado"]["dualidad_resistiva_planar"] = True
+            if self.flujo_tipado.impedancia_transferencia_kirchhoff:
+                cuerpo["flujo_tipado"][
+                    "impedancia_transferencia_kirchhoff"
+                ] = True
+            if self.flujo_tipado.momentos_newton_girard:
+                cuerpo["flujo_tipado"]["momentos_newton_girard"] = True
+            if self.flujo_tipado.euler_resistivo_platonicos:
+                cuerpo["flujo_tipado"]["euler_resistivo_platonicos"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -23126,6 +24011,15 @@ class ReciboRed:
                         ),
                         dualidad_resistiva_planar=(
                             self.flujo_tipado.dualidad_resistiva_planar
+                        ),
+                        impedancia_transferencia_kirchhoff=(
+                            self.flujo_tipado.impedancia_transferencia_kirchhoff
+                        ),
+                        momentos_newton_girard=(
+                            self.flujo_tipado.momentos_newton_girard
+                        ),
+                        euler_resistivo_platonicos=(
+                            self.flujo_tipado.euler_resistivo_platonicos
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -23876,6 +24770,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la dualidad resistiva del caudal no es un booleano"
             )
+        crudo_impedancia_transferencia_kirchhoff = crudo_tipado.get(
+            "impedancia_transferencia_kirchhoff", False
+        )
+        if not isinstance(crudo_impedancia_transferencia_kirchhoff, bool):
+            raise ContratoViolado(
+                "la impedancia de transferencia del caudal no es un booleano"
+            )
+        crudo_momentos_newton_girard = crudo_tipado.get(
+            "momentos_newton_girard", False
+        )
+        if not isinstance(crudo_momentos_newton_girard, bool):
+            raise ContratoViolado(
+                "los momentos de Newton-Girard del caudal no son un booleano"
+            )
+        crudo_euler_resistivo_platonicos = crudo_tipado.get(
+            "euler_resistivo_platonicos", False
+        )
+        if not isinstance(crudo_euler_resistivo_platonicos, bool):
+            raise ContratoViolado(
+                "el Euler resistivo del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -23998,6 +24913,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_arboles_generadores_kirchhoff,
             crudo_invariantes_vieta_espectrales,
             crudo_dualidad_resistiva_planar,
+            crudo_impedancia_transferencia_kirchhoff,
+            crudo_momentos_newton_girard,
+            crudo_euler_resistivo_platonicos,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

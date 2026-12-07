@@ -3927,6 +3927,9 @@ def _red_de_prueba(
     arboles_generadores_kirchhoff: bool = False,
     invariantes_vieta_espectrales: bool = False,
     dualidad_resistiva_planar: bool = False,
+    impedancia_transferencia_kirchhoff: bool = False,
+    momentos_newton_girard: bool = False,
+    euler_resistivo_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4023,6 +4026,9 @@ def _red_de_prueba(
             arboles_generadores_kirchhoff,
             invariantes_vieta_espectrales,
             dualidad_resistiva_planar,
+            impedancia_transferencia_kirchhoff,
+            momentos_newton_girard,
+            euler_resistivo_platonicos,
         ),
     )
 
@@ -7003,6 +7009,180 @@ def _auto_test_anillo36(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo37(directorio: str) -> int:
+    """Ejercita la transferencia, Newton-Girard y el Euler resistivo (37).
+
+    Sobre el mismo `K4` sintetico el anillo 37 publica `Z = B^T L^+ B` con
+    diagonal `1/2`, idempotencia y traza `3 = n - 1` (los tres ciclos
+    fundamentales); las potencias `p1..p4 = (12, 48, 192, 768)` salen de
+    Newton-Girard y coinciden con las trazas directas, con la cota de
+    isotropia `9 = 9` empatada porque `K4` es completo; el Euler resistivo
+    reconoce el tetraedro autodual con `sumas = 6` y `V - E + F = 2`. La
+    cascada rechaza una bandera sin su dependencia y la red revalida por la
+    puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    matriz = datos.get("impedancia_transferencia_matriz")
+    diagonal = (
+        [matriz[paso * 7] for paso in range(6)]
+        if isinstance(matriz, list) and len(matriz) == 36
+        else None
+    )
+    if (
+        datos.get("impedancia_transferencia_vertices") != [4]
+        or datos.get("impedancia_transferencia_aristas") != [6]
+        or datos.get("impedancia_transferencia_totales") != [16]
+        or datos.get("impedancia_transferencia_deleciones") != [8] * 6
+        or datos.get("impedancia_transferencia_contracciones") != [8] * 6
+        or diagonal != [[1, 2]] * 6
+        or datos.get("impedancia_transferencia_trazas_corte") != [3]
+        or datos.get("impedancia_transferencia_ciclos_fundamentales") != [3]
+        or datos.get("impedancia_transferencia_residuos_ciclo") != [0]
+        or datos.get("impedancia_transferencia_ortogonalidades") != [True]
+        or datos.get("impedancia_transferencia_contraccion_cierra") is not True
+        or datos.get("impedancia_transferencia_diagonal_cierra") is not True
+        or datos.get("impedancia_transferencia_idempotencia_cierra") is not True
+        or datos.get("impedancia_transferencia_traza_cierra") is not True
+        or datos.get("impedancia_transferencia_ortogonalidad_cierra") is not True
+        or datos.get("newton_girard_vertices") != [4]
+        or datos.get("newton_girard_reducidos") != [[-64, 48, -12, 1]]
+        or datos.get("newton_girard_potencias") != [[12, 48, 192, 768]]
+        or datos.get("newton_girard_potencias_directas") != [[12, 48, 192, 768]]
+        or datos.get("newton_girard_trazas_inversas") != [[3, 4]]
+        or datos.get("newton_girard_productos_isotropia") != [[9, 1]]
+        or datos.get("newton_girard_cotas") != [9]
+        or datos.get("newton_girard_isotropias") != [True]
+        or datos.get("newton_girard_igualdades") != [True]
+        or datos.get("newton_girard_completos") != [True]
+        or datos.get("newton_girard_newton_cierra") is not True
+        or datos.get("newton_girard_isotropia_cierra") is not True
+        or datos.get("newton_girard_igualdad_cierra") is not True
+        or datos.get("euler_resistivo_clases") != ["tetraedro"]
+        or datos.get("euler_resistivo_pares") != [[0, 0]]
+        or datos.get("euler_resistivo_vertices") != [4]
+        or datos.get("euler_resistivo_aristas") != [6]
+        or datos.get("euler_resistivo_caras") != [4]
+        or datos.get("euler_resistivo_lados") != [6]
+        or datos.get("euler_resistivo_euler") != [2]
+        or datos.get("euler_resistivo_sumas_resistencia") != [[6, 1]]
+        or datos.get("euler_resistivo_trazas_inversas") != [[3, 4]]
+        or datos.get("euler_resistivo_kemenys") != [[3, 1]]
+        or datos.get("euler_resistivo_euler_cierra") is not True
+        or datos.get("euler_resistivo_resistencia_dual_cierra") is not True
+        or datos.get("euler_resistivo_platonicas_cierra") is not True
+        or datos.get("euler_resistivo_kemeny_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 37 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 37 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("impedancia_transferencia_kirchhoff", "dualidad_resistiva_planar"),
+        ("momentos_newton_girard", "impedancia_transferencia_kirchhoff"),
+        ("euler_resistivo_platonicos", "momentos_newton_girard"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 37 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -7171,7 +7351,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # identidades de Vieta y dualidad resistiva) pasan por el verificador.
         if _auto_test_anillo36(segundo) != 0:
             return 1
-        print("AUTOTEST | 35 comprobaciones | conforme")
+        # 36 · los casos sinteticos del anillo 37 (impedancia de transferencia,
+        # Newton-Girard y Euler resistivo) pasan por el verificador.
+        if _auto_test_anillo37(segundo) != 0:
+            return 1
+        print("AUTOTEST | 36 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)
