@@ -125,3 +125,12 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=99ac606
 ruta=examples/predicado-censo.json
+#
+# 2026-12-06, cuarto acto: el anillo 36 anade el conteo exacto de arboles de
+# expansion por Matrix-Tree con su descomposicion por arista, las identidades
+# de Vieta del polinomio reducido y la dualidad resistiva de las platonicas; la
+# pagina del censo cambia de digest (f97ad719… -> b7b337c7…). Se reancla en el
+# commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=e127e20
+ruta=examples/predicado-censo.json
