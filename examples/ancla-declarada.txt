@@ -162,3 +162,13 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=c7fb43e
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07, segundo acto: el anillo 40 anade los tiempos de impacto con la
+# conmutacion de Chandra-Davis-Greenshtein y la constante de Kemeny, el
+# sandwich racional 1/K < mu_2 <= (n-1)/K del laplaciano normalizado con la
+# cota de Cheeger-Mohar, y la simetria impacto-resistencia con K = d T_1 en las
+# cinco platonicas; la pagina del censo cambia de digest
+# (a5b85edb… -> 58885ee9…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=d30cc16
+ruta=examples/predicado-censo.json
