@@ -143,3 +143,12 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=e2d1055
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07: el anillo 38 anade la descomposicion de Tellegen P_cyc = I - P_cut
+# con su traza beta_1, la cota de Kirchhoff lambda_2 <= (n-1)/T1 por secuencia de
+# Sturm con la dispersion kappa_spec, y el indice de Wiener con la cota de
+# Klein-Randic sobre las platonicas; la pagina del censo cambia de digest
+# (1bb069db… -> a9c1beb2…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=b5a3c67
+ruta=examples/predicado-censo.json
