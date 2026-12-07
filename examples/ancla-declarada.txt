@@ -152,3 +152,13 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=b5a3c67
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07: el anillo 39 anade los valores exactos de Shapley del juego de
+# rango del matroide grafico con su contraste de Foster, el sandwich racional
+# n/K_f < lambda_2 <= n(n-1)/K_f por secuencia de Sturm, y el flujo de Thomson
+# de minima disipacion con la cota P_Kirch = R_eff <= d; la pagina del censo
+# cambia de digest (a9c1beb2… -> a5b85edb…). Se reancla en el commit que publica
+# la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=c7fb43e
+ruta=examples/predicado-censo.json
