@@ -107,3 +107,12 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=ab86d98
 ruta=examples/predicado-censo.json
+#
+# 2026-12-06, segundo acto: el anillo 34 anade la atribucion de energia de
+# Kirchhoff por arista, la impedancia multiterminal con la monotonia de Rayleigh
+# y la constante de Cheeger con el sandwich resistivo de corte; la pagina del
+# censo cambia de digest (acdc4a3f… -> afe8c52d…). Se reancla en el commit que
+# publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=19d49a8
+ruta=examples/predicado-censo.json
