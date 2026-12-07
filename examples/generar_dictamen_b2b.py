@@ -3921,6 +3921,9 @@ def _red_de_prueba(
     atribucion_energia_kirchhoff: bool = False,
     impedancia_multiterminal: bool = False,
     cheeger_resistivo_corte: bool = False,
+    participacion_biarmonica: bool = False,
+    divergencia_foster_kirchhoff: bool = False,
+    dualidad_platonicas: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4011,6 +4014,9 @@ def _red_de_prueba(
             atribucion_energia_kirchhoff,
             impedancia_multiterminal,
             cheeger_resistivo_corte,
+            participacion_biarmonica,
+            divergencia_foster_kirchhoff,
+            dualidad_platonicas,
         ),
     )
 
@@ -6647,6 +6653,192 @@ def _auto_test_anillo34(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo35(directorio: str) -> int:
+    """Ejercita la participacion biarmonica, Foster y las platonicas (35).
+
+    Sobre `K4` la participacion reparte `1/6` por arista, el numero efectivo
+    vale `6`, la concentracion `1` y las dos divergencias contra Foster se
+    anulan; el tetraedro publica `h = 2`, `lambda_2 = 4` y el sandwich cerrado.
+    Sobre la estrella `K_{1,3}` la participacion es `1/3`, el numero efectivo
+    `3` y la dualidad planar publica `f = 1` con `beta_1^* = 3`. La cascada
+    rechaza una bandera sin su dependencia y las dos redes revalidan por la
+    puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    estrella = (
+        PerturbacionBidireccional(p3, p1),
+        PerturbacionBidireccional(p3, p2),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("participacion_valores") != [[1, 6]] * 6
+        or datos.get("participacion_numeros_efectivos") != [[6, 1]]
+        or datos.get("participacion_concentraciones") != [[1, 1]]
+        or datos.get("participacion_variaciones") != [[0, 1]]
+        or datos.get("participacion_chi_cuadrados") != [[0, 1]]
+        or datos.get("participacion_cierra") is not True
+        or datos.get("participacion_foster_cierra") is not True
+        or datos.get("participacion_variacion_cierra") is not True
+        or datos.get("divergencia_uniformes") != [[1, 6]] * 6
+        or datos.get("divergencia_variaciones") != [[0, 1]]
+        or datos.get("divergencia_chi_cuadrados") != [[0, 1]]
+        or datos.get("divergencia_desviaciones") != [[0, 1]]
+        or datos.get("divergencia_isotropias") != [True]
+        or datos.get("divergencia_foster_cierra") is not True
+        or datos.get("divergencia_cierra") is not True
+        or datos.get("divergencia_isotropia_cierra") is not True
+        or datos.get("dualidad_vertices") != [4]
+        or datos.get("dualidad_aristas") != [6]
+        or datos.get("dualidad_betti") != [3]
+        or datos.get("dualidad_caras") != [4]
+        or datos.get("dualidad_vertices_duales") != [4]
+        or datos.get("dualidad_betti_dual") != [3]
+        or datos.get("dualidad_grados_maximos") != [3]
+        or datos.get("dualidad_cheegers") != [[2, 1]]
+        or datos.get("dualidad_inferiores") != [[2, 3]]
+        or datos.get("dualidad_superiores") != [[4, 1]]
+        or datos.get("dualidad_testigos") != [[4, 1]]
+        or datos.get("dualidad_psd") != [True]
+        or datos.get("dualidad_sandwich") != [True]
+        or datos.get("dualidad_euler_cierra") is not True
+        or datos.get("dualidad_reducido_cierra") is not True
+        or datos.get("dualidad_psd_cierra") is not True
+        or datos.get("dualidad_sandwich_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 35 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 35 no revalida")
+        return 1
+    estrella_red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=estrella,
+        descomposicion_mobius=True,
+        **base,
+    )
+    estrella_datos = a_dict_red(estrella_red)["descomposiciones_mobius"][0]
+    if (
+        estrella_datos.get("participacion_valores") != [[1, 3]] * 3
+        or estrella_datos.get("participacion_numeros_efectivos") != [[3, 1]]
+        or estrella_datos.get("participacion_concentraciones") != [[1, 1]]
+        or estrella_datos.get("divergencia_isotropias") != [True]
+        or estrella_datos.get("dualidad_vertices") != [4]
+        or estrella_datos.get("dualidad_betti") != [0]
+        or estrella_datos.get("dualidad_caras") != [1]
+        or estrella_datos.get("dualidad_vertices_duales") != [1]
+        or estrella_datos.get("dualidad_betti_dual") != [3]
+        or estrella_datos.get("dualidad_cheegers") != [[1, 1]]
+        or estrella_datos.get("dualidad_sandwich_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 35 no es exacto en K13")
+        return 1
+    if desde_dict_red(a_dict_red(estrella_red)).digest() != (
+        estrella_red.digest()
+    ):
+        print("AUTOTEST | fallo | la red estrella del anillo 35 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("participacion_biarmonica", "cheeger_resistivo_corte"),
+        ("divergencia_foster_kirchhoff", "participacion_biarmonica"),
+        ("dualidad_platonicas", "divergencia_foster_kirchhoff"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 35 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
 
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
@@ -6807,7 +6999,12 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # pasan por el verificador.
         if _auto_test_anillo34(segundo) != 0:
             return 1
-        print("AUTOTEST | 33 comprobaciones | conforme")
+        # 34 · los casos sinteticos del anillo 35 (participacion biarmonica,
+        # divergencia de Foster-Kirchhoff y dualidad de platonicas) pasan por
+        # el verificador.
+        if _auto_test_anillo35(segundo) != 0:
+            return 1
+        print("AUTOTEST | 34 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

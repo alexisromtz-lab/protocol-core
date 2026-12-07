@@ -159,6 +159,9 @@ from protocol.composicion import (  # noqa: E402
     _atribucion_energia_kirchhoff,
     _impedancia_multiterminal,
     _cheeger_resistivo_corte,
+    _participacion_biarmonica,
+    _divergencia_foster_kirchhoff,
+    _dualidad_platonicas,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14416,6 +14419,9 @@ class TestRedAnillo31(_unittest.TestCase):
         atribucion_energia_kirchhoff: bool = False,
         impedancia_multiterminal: bool = False,
         cheeger_resistivo_corte: bool = False,
+        participacion_biarmonica: bool = False,
+        divergencia_foster_kirchhoff: bool = False,
+        dualidad_platonicas: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14511,6 +14517,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 ),
                 impedancia_multiterminal=impedancia_multiterminal,
                 cheeger_resistivo_corte=cheeger_resistivo_corte,
+                participacion_biarmonica=participacion_biarmonica,
+                divergencia_foster_kirchhoff=divergencia_foster_kirchhoff,
+                dualidad_platonicas=dualidad_platonicas,
             ),
         )
 
@@ -16298,4 +16307,643 @@ class TestRedAnillo34(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-341j | anillos 5-33 intactos byte a byte | "
             "3 digests\n"
+        )
+
+
+class TestRedAnillo35(_unittest.TestCase):
+    """Falsadores del anillo 35: participacion, Foster y platonicas."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K4 = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+    _C4 = ((0, 1), (1, 2), (2, 3), (3, 0))
+    _P4 = ((0, 1), (1, 2), (2, 3))
+    _P3 = ((0, 1), (1, 2))
+    _K13 = ((2, 0), (2, 1), (2, 3))
+    _PAW = ((2, 0), (2, 1), (2, 3), (0, 1))
+    _K2 = ((0, 1),)
+    _TET = _K4
+    _CUBE = (
+        (0, 1),
+        (0, 2),
+        (0, 4),
+        (1, 3),
+        (1, 5),
+        (2, 3),
+        (2, 6),
+        (3, 7),
+        (4, 5),
+        (4, 6),
+        (5, 7),
+        (6, 7),
+    )
+    _OCT = tuple(
+        (primero, segundo)
+        for primero in range(6)
+        for segundo in range(primero + 1, 6)
+        if primero // 2 != segundo // 2
+    )
+    _ICO = tuple(
+        [(0, 1 + indice) for indice in range(5)]
+        + [(1 + indice, 1 + (indice + 1) % 5) for indice in range(5)]
+        + [(6 + indice, 6 + (indice + 1) % 5) for indice in range(5)]
+        + [(11, 6 + indice) for indice in range(5)]
+        + [(1 + indice, 6 + indice) for indice in range(5)]
+        + [(1 + indice, 6 + (indice - 1) % 5) for indice in range(5)]
+    )
+    _DOD = tuple(
+        [(indice, (indice + 1) % 5) for indice in range(5)]
+        + [(15 + indice, 15 + (indice + 1) % 5) for indice in range(5)]
+        + [(5 + indice, 5 + (indice + 1) % 10) for indice in range(10)]
+        + [(indice, 5 + 2 * indice) for indice in range(5)]
+        + [(15 + indice, 5 + (2 * indice + 1) % 10) for indice in range(5)]
+    )
+
+    _div_ico = None
+    _div_dod = None
+    _dual_ico = None
+    _dual_dod = None
+    _dual_tet = None
+    _dual_cubo = None
+    _dual_oct = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._div_ico = _divergencia_foster_kirchhoff(cls._ICO, 12)
+        cls._div_dod = _divergencia_foster_kirchhoff(cls._DOD, 20)
+        cls._dual_tet = _dualidad_platonicas(cls._TET, 4)
+        cls._dual_cubo = _dualidad_platonicas(cls._CUBE, 8)
+        cls._dual_oct = _dualidad_platonicas(cls._OCT, 6)
+        cls._dual_ico = _dualidad_platonicas(cls._ICO, 12)
+        cls._dual_dod = _dualidad_platonicas(cls._DOD, 20)
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+        )
+
+    @staticmethod
+    def _divide(poli, factor):
+        resto = [int(valor) for valor in poli]
+        grado = len(factor) - 1
+        cociente = [0] * (len(resto) - grado)
+        for posicion in range(len(resto) - 1, grado - 1, -1):
+            coeficiente = resto[posicion] // factor[-1]
+            cociente[posicion - grado] = coeficiente
+            for indice, valor in enumerate(factor):
+                resto[posicion - grado + indice] -= coeficiente * valor
+        return cociente, resto
+
+    def test_p351a_la_participacion_biarmonica_es_una_particion(self) -> None:
+        casos = (
+            (self._K4, 4),
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._P3, 3),
+            (self._K13, 4),
+            (self._PAW, 4),
+            (self._K2, 2),
+            (self._ICO, 12),
+            (self._DOD, 20),
+        )
+        for aristas, num_vertices in casos:
+            participacion = _participacion_biarmonica(aristas, num_vertices)
+            atribucion = _atribucion_energia_kirchhoff(aristas, num_vertices)
+            self.assertTrue(participacion.participacion_cierra)
+            self.assertTrue(participacion.foster_cierra)
+            self.assertTrue(participacion.variacion_cierra)
+            self.assertEqual(
+                participacion.participaciones, atribucion.atribuciones
+            )
+            self.assertEqual(
+                participacion.foster, participacion.foster
+            )
+            for suma in participacion.sumas:
+                self.assertEqual(suma, _Fraction(1))
+            for suma in participacion.sumas_foster:
+                self.assertEqual(suma, _Fraction(1))
+            for indice, componente in enumerate(participacion.componentes):
+                locales = [
+                    valor
+                    for (primero, _segundo), valor in zip(
+                        participacion.aristas,
+                        participacion.participaciones,
+                    )
+                    if primero in componente
+                ]
+                cuadrado_suma = sum(
+                    (valor * valor for valor in locales), _Fraction(0)
+                )
+                self.assertEqual(
+                    participacion.numeros_efectivos[indice],
+                    _Fraction(1) / cuadrado_suma,
+                )
+                self.assertEqual(
+                    participacion.concentraciones[indice],
+                    max(locales) / min(locales),
+                )
+        k4 = _participacion_biarmonica(self._K4, 4)
+        self.assertEqual(k4.numeros_efectivos, (_Fraction(6),))
+        self.assertEqual(k4.concentraciones, (_Fraction(1),))
+        p4 = _participacion_biarmonica(self._P4, 4)
+        self.assertEqual(
+            p4.participaciones,
+            (_Fraction(3, 10), _Fraction(2, 5), _Fraction(3, 10)),
+        )
+        self.assertEqual(p4.numeros_efectivos, (_Fraction(50, 17),))
+        self.assertEqual(p4.concentraciones, (_Fraction(4, 3),))
+        self.assertEqual(p4.variaciones, (_Fraction(1, 15),))
+        self.assertEqual(p4.chi_cuadrados, (_Fraction(1, 50),))
+        pata = _participacion_biarmonica(self._PAW, 4)
+        self.assertEqual(
+            pata.participaciones,
+            (
+                _Fraction(8, 57),
+                _Fraction(11, 57),
+                _Fraction(11, 57),
+                _Fraction(9, 19),
+            ),
+        )
+        self.assertEqual(pata.numeros_efectivos, (_Fraction(361, 115),))
+        self.assertEqual(pata.concentraciones, (_Fraction(27, 8),))
+        self.assertEqual(pata.variaciones, (_Fraction(8, 57),))
+        self.assertEqual(pata.chi_cuadrados, (_Fraction(35, 361),))
+        _sys.stderr.write(
+            "MEDICION | P-351a | eta_e = d_biharm^2/T1 y particion | "
+            "P4=(3/10,2/5,3/10) N=50/17 rho=4/3\n"
+        )
+
+    def test_p351b_la_ley_de_foster_suma_n_menos_1(self) -> None:
+        for aristas, num_vertices in (
+            (self._K4, 4),
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._K13, 4),
+            (self._PAW, 4),
+            (self._ICO, 12),
+            (self._DOD, 20),
+        ):
+            participacion = _participacion_biarmonica(aristas, num_vertices)
+            _orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+                aristas, num_vertices
+            )
+            for indice, componente in enumerate(componentes):
+                tamano = len(componente)
+                resistencias = []
+                for (primero, segundo), phi in zip(
+                    participacion.aristas, participacion.foster
+                ):
+                    if primero not in componente:
+                        continue
+                    resistencia = (
+                        pseudo[primero][primero]
+                        + pseudo[segundo][segundo]
+                        - 2 * pseudo[primero][segundo]
+                    )
+                    resistencias.append(resistencia)
+                    self.assertEqual(
+                        phi, resistencia / _Fraction(tamano - 1)
+                    )
+                self.assertEqual(
+                    sum(resistencias, _Fraction(0)),
+                    _Fraction(tamano - 1),
+                )
+                self.assertEqual(
+                    participacion.sumas_foster[indice], _Fraction(1)
+                )
+        _sys.stderr.write(
+            "MEDICION | P-351b | phi_e = R_eff/(n-1) y sum R_eff = n-1 | "
+            "cierra\n"
+        )
+
+    def test_p351c_la_divergencia_foster_detecta_la_anisotropia(self) -> None:
+        for aristas, num_vertices, isotropa in (
+            (self._K4, 4, True),
+            (self._C4, 4, True),
+            (self._P4, 4, True),
+            (self._P3, 3, True),
+            (self._K13, 4, True),
+            (self._PAW, 4, False),
+            (self._K2, 2, True),
+            (self._ICO, 12, True),
+            (self._DOD, 20, True),
+        ):
+            divergencia = _divergencia_foster_kirchhoff(
+                aristas, num_vertices
+            )
+            self.assertTrue(divergencia.foster_cierra)
+            self.assertTrue(divergencia.divergencia_cierra)
+            self.assertTrue(divergencia.isotropia_cierra)
+            self.assertEqual(divergencia.isotropias, (isotropa,))
+            for indice, componente in enumerate(divergencia.componentes):
+                cantidad = sum(
+                    1
+                    for primero, _segundo in divergencia.aristas
+                    if primero in componente
+                )
+                uniforme = _Fraction(1, cantidad)
+                self.assertEqual(
+                    divergencia.uniformes[indice], uniforme
+                )
+                self.assertEqual(
+                    divergencia.isotropias[indice],
+                    divergencia.variaciones[indice] == 0,
+                )
+                self.assertEqual(
+                    divergencia.isotropias[indice],
+                    divergencia.chi_cuadrados[indice] == 0,
+                )
+                self.assertEqual(
+                    divergencia.isotropias[indice],
+                    divergencia.desviaciones[indice] == 0,
+                )
+        pata = _divergencia_foster_kirchhoff(self._PAW, 4)
+        self.assertEqual(pata.variaciones, (_Fraction(1, 12),))
+        self.assertEqual(pata.chi_cuadrados, (_Fraction(1, 27),))
+        self.assertEqual(pata.desviaciones, (_Fraction(1, 12),))
+        self.assertEqual(
+            pata.foster,
+            (
+                _Fraction(2, 9),
+                _Fraction(2, 9),
+                _Fraction(2, 9),
+                _Fraction(1, 3),
+            ),
+        )
+        self.assertEqual(self._div_ico.foster, tuple([_Fraction(1, 30)] * 30))
+        self.assertEqual(self._div_dod.foster, tuple([_Fraction(1, 30)] * 30))
+        self.assertEqual(
+            sum(self._div_ico.foster, _Fraction(0)), _Fraction(1)
+        )
+        self.assertEqual(
+            sum(self._div_dod.foster, _Fraction(0)), _Fraction(1)
+        )
+        _sys.stderr.write(
+            "MEDICION | P-351c | isotropia = (TV=0) = (chi2=0) | "
+            "pata TV=1/12 chi2=1/27 ICO/DOD uniforme\n"
+        )
+
+    def test_p351d_la_dualidad_platonicas_intercambia_los_solidos(
+        self,
+    ) -> None:
+        casos = {
+            "tetraedro": (self._dual_tet, (4, 6, 3, 4, 4, 3)),
+            "cubo": (self._dual_cubo, (8, 12, 5, 6, 6, 7)),
+            "octaedro": (self._dual_oct, (6, 12, 7, 8, 8, 5)),
+            "icosaedro": (self._dual_ico, (12, 30, 19, 20, 20, 11)),
+            "dodecaedro": (self._dual_dod, (20, 30, 11, 12, 12, 19)),
+        }
+        for nombre, (dualidad, firma) in casos.items():
+            self.assertEqual(
+                (
+                    dualidad.vertices[0],
+                    dualidad.aristas[0],
+                    dualidad.betti[0],
+                    dualidad.caras[0],
+                    dualidad.vertices_duales[0],
+                    dualidad.betti_dual[0],
+                ),
+                firma,
+                nombre,
+            )
+            self.assertTrue(dualidad.euler_cierra)
+            self.assertTrue(dualidad.reducido_cierra)
+            self.assertEqual(dualidad.vertices[0] - dualidad.aristas[0] + dualidad.caras[0], 2)
+            self.assertEqual(dualidad.caras[0], dualidad.betti[0] + 1)
+        tet = self._dual_tet
+        self.assertEqual(tet.vertices, tet.vertices_duales)
+        self.assertEqual(tet.betti, tet.betti_dual)
+        cubo, octaedro = self._dual_cubo, self._dual_oct
+        self.assertEqual(cubo.vertices_duales, octaedro.vertices)
+        self.assertEqual(cubo.betti_dual, octaedro.betti)
+        self.assertEqual(octaedro.vertices_duales, cubo.vertices)
+        self.assertEqual(octaedro.betti_dual, cubo.betti)
+        ico, dod = self._dual_ico, self._dual_dod
+        self.assertEqual((ico.betti[0], ico.vertices[0] - 1), (19, 11))
+        self.assertEqual((dod.betti[0], dod.vertices[0] - 1), (11, 19))
+        self.assertEqual((ico.vertices[0], ico.betti[0]), (dod.vertices_duales[0], dod.betti_dual[0]))
+        self.assertEqual((dod.vertices[0], dod.betti[0]), (ico.vertices_duales[0], ico.betti_dual[0]))
+        _sys.stderr.write(
+            "MEDICION | P-351d | dualidad planar ICO<->DOD TET autodual | "
+            "beta1 19<->11\n"
+        )
+
+    def test_p351e_el_cheeger_de_las_platonicas_es_exacto(self) -> None:
+        for dualidad, h, dmax in (
+            (self._dual_tet, _Fraction(2), 3),
+            (self._dual_cubo, _Fraction(1), 3),
+            (self._dual_oct, _Fraction(2), 4),
+            (self._dual_ico, _Fraction(5, 3), 5),
+            (self._dual_dod, _Fraction(3, 5), 3),
+        ):
+            self.assertEqual(dualidad.cheegers, (h,))
+            self.assertEqual(dualidad.grados_maximos, (dmax,))
+            self.assertEqual(
+                dualidad.inferiores, (h * h / _Fraction(2 * dmax),)
+            )
+            self.assertEqual(dualidad.superiores, (2 * h,))
+            self.assertLessEqual(dualidad.inferiores[0], dualidad.testigos[0])
+            self.assertLessEqual(
+                dualidad.testigos[0], dualidad.superiores[0]
+            )
+        self.assertEqual(self._dual_ico.testigos, (_Fraction(10, 3),))
+        self.assertEqual(self._dual_dod.testigos, (_Fraction(6, 5),))
+        _sys.stderr.write(
+            "MEDICION | P-351e | h exacto por fuerza bruta | "
+            "ICO=5/3 DOD=3/5\n"
+        )
+
+    def test_p351f_el_sandwich_se_certifica_sin_aproximar_la_raiz(
+        self,
+    ) -> None:
+        casos = (
+            (self._dual_ico, 10, 20, _Fraction(5, 18), _Fraction(10, 3)),
+            (self._dual_dod, 6, 4, _Fraction(3, 50), _Fraction(6, 5)),
+        )
+        for dualidad, lineal, constante, inferior, superior in casos:
+            self.assertEqual(dualidad.inferiores, (inferior,))
+            self.assertEqual(dualidad.superiores, (superior,))
+            self.assertEqual(dualidad.psd, (True,))
+            self.assertEqual(dualidad.sandwich, (True,))
+            self.assertTrue(dualidad.psd_cierra)
+            self.assertTrue(dualidad.sandwich_cierra)
+            reducido = dualidad.reducidos[0]
+            self.assertEqual(reducido[-1], 1)
+            self.assertEqual(len(reducido), dualidad.vertices[0])
+            factor = (constante, -lineal, 1)
+            _cociente, resto = self._divide(reducido, factor)
+            self.assertEqual(
+                resto, [0] * len(reducido), "el factor cuadratico no divide"
+            )
+            discriminante = lineal * lineal - 4 * constante
+            self.assertEqual(discriminante, 20)
+            self.assertNotEqual(
+                _math.isqrt(discriminante) ** 2, discriminante
+            )
+            izquierda = _Fraction(lineal) - 2 * inferior
+            self.assertGreater(izquierda, 0)
+            self.assertGreater(izquierda * izquierda, discriminante)
+            derecha = _Fraction(lineal) - 2 * superior
+            if derecha > 0:
+                self.assertLess(derecha * derecha, discriminante)
+        _sys.stderr.write(
+            "MEDICION | P-351f | P~ factor t^2-10t+20 / t^2-6t+4 | "
+            "lambda2=5-sqrt5 y 3-sqrt5 sin aproximar\n"
+        )
+
+    def test_p351g_la_cascada_y_la_serializacion_del_anillo_cierran(
+        self,
+    ) -> None:
+        base_34 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+        )
+        with self.assertRaises(ContratoViolado):
+            self._red(4, participacion_biarmonica=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, divergencia_foster_kirchhoff=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, dualidad_platonicas=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, **base_34, divergencia_foster_kirchhoff=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, **base_34, dualidad_platonicas=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                **base_34,
+                participacion_biarmonica=True,
+                dualidad_platonicas=True,
+            )
+        red = self._completa()
+        datos = a_dict_red(red)
+        publicada = datos["descomposiciones_mobius"][0]
+        for campo in (
+            "participacion_valores",
+            "participacion_numeros_efectivos",
+            "participacion_concentraciones",
+            "participacion_variaciones",
+            "participacion_chi_cuadrados",
+            "divergencia_uniformes",
+            "divergencia_variaciones",
+            "divergencia_chi_cuadrados",
+            "divergencia_desviaciones",
+            "divergencia_isotropias",
+            "dualidad_betti",
+            "dualidad_vertices_duales",
+            "dualidad_reducidos",
+            "dualidad_cheegers",
+            "dualidad_inferiores",
+            "dualidad_superiores",
+            "dualidad_psd",
+            "dualidad_sandwich",
+        ):
+            self.assertIn(campo, publicada)
+        for bandera in (
+            "participacion_biarmonica",
+            "divergencia_foster_kirchhoff",
+            "dualidad_platonicas",
+        ):
+            self.assertIs(datos["flujo_tipado"][bandera], True)
+        for bandera, previa in (
+            ("participacion_biarmonica", "cheeger_resistivo_corte"),
+            ("divergencia_foster_kirchhoff", "participacion_biarmonica"),
+            ("dualidad_platonicas", "divergencia_foster_kirchhoff"),
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["flujo_tipado"][previa] = False
+            with self.assertRaises(ValueError):
+                self._plantilla().verificar_red(
+                    alterado, self._procedencia(red)
+                )
+        sin_banderas = self._red(4)
+        for campo in (
+            "participacion_valores",
+            "divergencia_desviaciones",
+            "dualidad_cheegers",
+        ):
+            self.assertNotIn(
+                campo,
+                a_dict_red(sin_banderas)["descomposiciones_mobius"][0],
+            )
+        _sys.stderr.write(
+            "MEDICION | P-351g | cascada 35 y campos publicados | cierra\n"
+        )
+
+    def test_p351h_el_verificador_autonomo_recomputa_cada_campo(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        procedencia = self._procedencia(red)
+        plantilla = self._plantilla()
+        plantilla.verificar_red(datos, procedencia)
+        booleanos = (
+            "participacion_cierra",
+            "participacion_foster_cierra",
+            "participacion_variacion_cierra",
+            "divergencia_foster_cierra",
+            "divergencia_cierra",
+            "divergencia_isotropia_cierra",
+            "dualidad_euler_cierra",
+            "dualidad_reducido_cierra",
+            "dualidad_psd_cierra",
+            "dualidad_sandwich_cierra",
+        )
+        mutaciones = [
+            (campo, False)
+            for campo in booleanos
+        ]
+        mutaciones.extend(
+            (
+                ("participacion_componentes", [[0]]),
+                ("participacion_aristas", [[0, 1]]),
+                ("participacion_valores", [[1, 7]]),
+                ("participacion_foster", [[1, 7]]),
+                ("participacion_sumas", [[1, 2]]),
+                ("participacion_sumas_foster", [[1, 2]]),
+                ("participacion_numeros_efectivos", [[1, 2]]),
+                ("participacion_concentraciones", [[2, 1]]),
+                ("participacion_variaciones", [[1, 2]]),
+                ("participacion_chi_cuadrados", [[1, 2]]),
+                ("divergencia_componentes", [[0]]),
+                ("divergencia_aristas", [[0, 1]]),
+                ("divergencia_foster", [[1, 7]]),
+                ("divergencia_uniformes", [[1, 7]]),
+                ("divergencia_sumas", [[1, 2]]),
+                ("divergencia_variaciones", [[1, 2]]),
+                ("divergencia_chi_cuadrados", [[1, 2]]),
+                ("divergencia_desviaciones", [[1, 2]]),
+                ("divergencia_isotropias", [False]),
+                ("dualidad_componentes", [[0]]),
+                ("dualidad_vertices", [5]),
+                ("dualidad_aristas", [7]),
+                ("dualidad_betti", [2]),
+                ("dualidad_caras", [3]),
+                ("dualidad_vertices_duales", [3]),
+                ("dualidad_betti_dual", [2]),
+                ("dualidad_reducidos", [[2]]),
+                ("dualidad_grados_maximos", [2]),
+                ("dualidad_cheegers", [[1, 2]]),
+                ("dualidad_inferiores", [[1, 2]]),
+                ("dualidad_superiores", [[1, 2]]),
+                ("dualidad_testigos", [[1, 2]]),
+                ("dualidad_psd", [False]),
+                ("dualidad_sandwich", [False]),
+            )
+        )
+        for campo, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            alterado["descomposiciones_mobius"][0][campo] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(
+            desde_dict_red(datos).digest(), red.digest()
+        )
+        _sys.stderr.write(
+            "MEDICION | P-351h | verificador autonomo refuta %d campos y "
+            "rehash | ContratoViolado\n" % len(mutaciones)
+        )
+
+    def test_p351i_la_no_regresion_del_anillo_34_es_intacta(self) -> None:
+        base_33 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+        )
+        self.assertEqual(
+            self._red(4).digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        self.assertEqual(
+            self._red(4, **base_33).digest(),
+            "f323ff5d862f6d37cb31e2e639bba17ade4ef014d2fffceb5bda52a5ec576732",
+        )
+        completa_34 = self._red(
+            4,
+            **base_33,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+        )
+        self.assertEqual(
+            completa_34.digest(),
+            "44e8ca6c4075788d5538ce2e5a4ce60745cab6bb46f1a7b60a46ba332152b89a",
+        )
+        _sys.stderr.write(
+            "MEDICION | P-351i | anillos 5-34 intactos byte a byte | "
+            "3 digests\n"
+        )
+
+    def test_p351j_el_verificador_refuta_una_mutacion_de_un_byte(
+        self,
+    ) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        alterado = _json.loads(_json.dumps(datos))
+        valores = alterado["descomposiciones_mobius"][0][
+            "participacion_valores"
+        ]
+        self.assertEqual(valores[0], [1, 6])
+        valores[0] = [1, 7]
+        with self.assertRaises(ValueError):
+            self._plantilla().verificar_red(
+                alterado, self._procedencia(red)
+            )
+        alterado["digest_red"] = _hashlib.sha256(
+            _json.dumps(
+                alterado,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        with self.assertRaises(ContratoViolado):
+            desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-351j | mutacion de un byte rehasheada | "
+            "ContratoViolado\n"
         )

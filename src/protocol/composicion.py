@@ -2289,6 +2289,15 @@ class FlujoTipado:
     #: Anillo 34c: publica la constante de Cheeger y el sandwich de corte.
     #: Exige `impedancia_multiterminal`.
     cheeger_resistivo_corte: bool = False
+    #: Anillo 35a: publica la participacion biarmonica y su contraste con
+    #: Foster. Exige `cheeger_resistivo_corte`.
+    participacion_biarmonica: bool = False
+    #: Anillo 35b: publica la divergencia de Foster y la isotropia.
+    #: Exige `participacion_biarmonica`.
+    divergencia_foster_kirchhoff: bool = False
+    #: Anillo 35c: publica la firma de dualidad planar y el sandwich de
+    #: Cheeger-Buser. Exige `divergencia_foster_kirchhoff`.
+    dualidad_platonicas: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2666,6 +2675,21 @@ class FlujoTipado:
                 "cheeger_resistivo_corte",
                 self.cheeger_resistivo_corte,
                 self.impedancia_multiterminal,
+            ),
+            (
+                "participacion_biarmonica",
+                self.participacion_biarmonica,
+                self.cheeger_resistivo_corte,
+            ),
+            (
+                "divergencia_foster_kirchhoff",
+                self.divergencia_foster_kirchhoff,
+                self.participacion_biarmonica,
+            ),
+            (
+                "dualidad_platonicas",
+                self.dualidad_platonicas,
+                self.divergencia_foster_kirchhoff,
             ),
         ):
             if not isinstance(valor, bool):
@@ -4849,6 +4873,134 @@ class CheegerResistivoCorte:
 
 
 @dataclass(frozen=True)
+class ParticipacionBiarmonica:
+    """Participacion biarmonica por arista y su contraste con Foster (35a).
+
+    Con `w_e = 1` y `T_1(C) = sum_{v en C} L^+_{vv}`, la participacion
+    biarmonica de cada arista es
+
+        eta_e = d_biharm^2(e) / T_1(C),
+
+    que es exactamente la atribucion relativa del anillo 34a y por tanto una
+    particion de la unidad sobre cada componente, `sum_{e en C} eta_e = 1`.
+    La participacion de Foster normaliza la resistencia efectiva,
+
+        phi_e = R_eff(e) / (n_C - 1),
+
+    con la ley exacta `sum_{e en C} R_eff(e) = n_C - 1`, luego tambien
+    `sum_e phi_e = 1`. Se publican el numero efectivo de aristas
+    `N = 1 / sum_e eta_e^2`, la concentracion `rho = max eta_e / min eta_e`
+    y las divergencias contra Foster
+
+        TV = (1/2) sum_e |eta_e - phi_e|,
+        chi^2 = sum_e (eta_e - phi_e)^2 / phi_e.
+
+    En `K4` todas las aristas dan `eta = phi = 1/6`, `N = 6`, `rho = 1`,
+    `TV = chi^2 = 0`; en `P4` `TV = 1/15` y `chi^2 = 1/50`; en la pata
+    `TV = 8/57` y `chi^2 = 35/361`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    aristas: Tuple[Tuple[int, int], ...] = ()
+    participaciones: Tuple[Fraction, ...] = ()
+    foster: Tuple[Fraction, ...] = ()
+    sumas: Tuple[Fraction, ...] = ()
+    sumas_foster: Tuple[Fraction, ...] = ()
+    numeros_efectivos: Tuple[Fraction, ...] = ()
+    concentraciones: Tuple[Fraction, ...] = ()
+    variaciones: Tuple[Fraction, ...] = ()
+    chi_cuadrados: Tuple[Fraction, ...] = ()
+    participacion_cierra: bool = True
+    foster_cierra: bool = True
+    variacion_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class DivergenciaFosterKirchhoff:
+    """Divergencia de Foster y criterio de isotropia (35b).
+
+    La distribucion de Foster `phi_e = R_eff(e)/(n_C - 1)` es uniforme,
+    `phi_e = 1/m_C`, si y solo si todas las aristas de la componente tienen
+    la misma resistencia efectiva (red regular en resistencia). Se publica
+    la divergencia contra la uniforme
+
+        TV = (1/2) sum_e |phi_e - 1/m_C|,
+        chi^2 = m_C sum_e (phi_e - 1/m_C)^2,
+
+    y la desviacion maxima `max_e |phi_e - 1/m_C|`. El criterio de
+    isotropia es `isotropia(C) = (TV = 0) = (chi^2 = 0)`, equivalente a
+    `phi_e = 1/m_C` para toda arista. En `K4`, `K3`, `C4`, `P4`, `P3`,
+    `K_{1,3}` y `K2` la red es isotropa (`TV = chi^2 = 0`); en la pata
+    `TV = 1/12` y `chi^2 = 1/27`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    aristas: Tuple[Tuple[int, int], ...] = ()
+    foster: Tuple[Fraction, ...] = ()
+    uniformes: Tuple[Fraction, ...] = ()
+    sumas: Tuple[Fraction, ...] = ()
+    variaciones: Tuple[Fraction, ...] = ()
+    chi_cuadrados: Tuple[Fraction, ...] = ()
+    desviaciones: Tuple[Fraction, ...] = ()
+    isotropias: Tuple[bool, ...] = ()
+    foster_cierra: bool = True
+    divergencia_cierra: bool = True
+    isotropia_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class DualidadPlatonicas:
+    """Dualidad planar y sandwich de Cheeger-Buser (35c).
+
+    Para cada componente conexa `C` con `n` vertices, `m` aristas y primer
+    numero de Betti `beta_1 = m - n + 1` se publica la firma planar
+    `(n, m, beta_1, f)` con `f = beta_1 + 1` caras de Euler. Si `C` es el
+    grafo de un solido de Plato, su dual `C*` cumple `m(C*) = m(C)` y
+    `beta_1(C*) = n(C) - 1`, de modo que `n(C*) = beta_1(C) + 1`; el
+    tetraedro es autodual, el cubo y el octaedro se intercambian y el
+    icosaedro y el dodecaedro se intercambian (`beta_1 = 19` frente a
+    `n - 1 = 11` y viceversa).
+
+    El sandwich de Cheeger-Buser
+
+        h^2 / (2 d_max) <= lambda_2 <= 2 h
+
+    se certifica sin aproximar la raiz. La cota inferior `L0 = h^2/(2 d_max)`
+    se prueba con el criterio entero de semidefinicion: con `L0 = p/q` y
+    `L` el laplaciano combinatorio, la matriz simetrica entera
+    `B = q n L - p (n I - J)` es semidefinida positiva (todos los
+    coeficientes de `det(t I + B)` no negativos, por la regla de Descartes
+    y el hecho de que `B` es simetrica real). La cota superior se prueba con
+    el testigo de Rayleigh entero `x = 1_S - (|S|/|bar S|) 1_bar S`, cuyo
+    cociente es `|dS| n / (|S| (n - |S|)) <= 2 h`. El polinomio
+    caracteristico reducido `P~_L(t) = det(t I - L)/t` se publica en `Z[t]`
+    (coeficientes en orden ascendente) para identificar `lambda_2`; en el
+    icosaedro contiene el factor `t^2 - 10 t + 20` (`lambda_2 = 5 - sqrt 5`)
+    y en el dodecaedro `t^2 - 6 t + 4` (`lambda_2 = 3 - sqrt 5`).
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    betti: Tuple[int, ...] = ()
+    caras: Tuple[int, ...] = ()
+    vertices_duales: Tuple[int, ...] = ()
+    betti_dual: Tuple[int, ...] = ()
+    reducidos: Tuple[Tuple[int, ...], ...] = ()
+    grados_maximos: Tuple[int, ...] = ()
+    cheegers: Tuple[Fraction, ...] = ()
+    inferiores: Tuple[Fraction, ...] = ()
+    superiores: Tuple[Fraction, ...] = ()
+    testigos: Tuple[Fraction, ...] = ()
+    psd: Tuple[bool, ...] = ()
+    sandwich: Tuple[bool, ...] = ()
+    euler_cierra: bool = True
+    reducido_cierra: bool = True
+    psd_cierra: bool = True
+    sandwich_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -5013,6 +5165,15 @@ class DescomposicionMobius:
     #: Anillo 34c: constante de Cheeger y sandwich resistivo de corte.
     #: Exige `impedancia_multiterminal`.
     cheeger_resistivo_corte: Optional[CheegerResistivoCorte] = None
+    #: Anillo 35a: participacion biarmonica por arista y contraste con
+    #: Foster. Exige `cheeger_resistivo_corte`.
+    participacion_biarmonica: Optional[ParticipacionBiarmonica] = None
+    #: Anillo 35b: divergencia de Foster y criterio de isotropia.
+    #: Exige `participacion_biarmonica`.
+    divergencia_foster_kirchhoff: Optional[DivergenciaFosterKirchhoff] = None
+    #: Anillo 35c: firma de dualidad planar y sandwich de Cheeger-Buser.
+    #: Exige `divergencia_foster_kirchhoff`.
+    dualidad_platonicas: Optional[DualidadPlatonicas] = None
 
 
 def _granularidad_de_conversiones(
@@ -15805,6 +15966,473 @@ def _cheeger_resistivo_corte(
     )
 
 
+def _cheeger_exhaustivo(
+    aristas: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Tuple[Fraction, int]:
+    """`h = min_{1 <= |S| <= |C|/2} |dS|/|S|` por fuerza bruta (35c).
+
+    Enumera todos los subconjuntos de la componente en orden Gray y mantiene
+    la frontera `|dS|` de forma incremental. La comparacion de cocientes usa
+    productos enteros para no construir una `Fraction` por subconjunto. El
+    segundo valor es la mascara local del testigo minimizador.
+    """
+
+    local = {vertice: indice for indice, vertice in enumerate(componente)}
+    tamano = len(componente)
+    if tamano < 2:
+        return Fraction(0), 0
+    grados = [0] * tamano
+    adyacencia = [0] * tamano
+    for primero, segundo in aristas:
+        if primero not in local or segundo not in local:
+            continue
+        izquierda = local[primero]
+        derecha = local[segundo]
+        grados[izquierda] += 1
+        grados[derecha] += 1
+        adyacencia[izquierda] |= 1 << derecha
+        adyacencia[derecha] |= 1 << izquierda
+    mitad = tamano // 2
+    mejor_numero: Optional[int] = None
+    mejor_denominador = 1
+    mejor_mascara = 0
+    mascara = 0
+    cantidad = 0
+    frontera = 0
+    anterior = 0
+    for paso in range(1 << tamano):
+        if paso:
+            gris = paso ^ (paso >> 1)
+            cambio = gris ^ anterior
+            bit = cambio.bit_length() - 1
+            if gris & cambio:
+                frontera += grados[bit] - 2 * bin(
+                    adyacencia[bit] & mascara
+                ).count("1")
+                cantidad += 1
+                mascara |= 1 << bit
+            else:
+                mascara ^= 1 << bit
+                cantidad -= 1
+                frontera -= grados[bit] - 2 * bin(
+                    adyacencia[bit] & mascara
+                ).count("1")
+            anterior = gris
+        if 0 < cantidad <= mitad and frontera > 0:
+            if mejor_numero is None or (
+                frontera * mejor_denominador < mejor_numero * cantidad
+            ):
+                mejor_numero = frontera
+                mejor_denominador = cantidad
+                mejor_mascara = mascara
+    if mejor_numero is None:
+        return Fraction(0), 0
+    return Fraction(mejor_numero, mejor_denominador), mejor_mascara
+
+
+def _reducido_del_laplaciano(
+    laplaciano: Sequence[Sequence[int]],
+) -> Tuple[int, ...]:
+    """`P~_L(t) = det(t I - L)/t` en `Z[t]`, coeficientes ascendentes (35c).
+
+    El laplaciano de una componente conexa tiene exactamente un autovalor
+    nulo, de modo que `det(t I - L)` es divisible por `t`. El cociente es
+    monico de grado `n - 1` y conserva los autovalores no nulos, en
+    particular `lambda_2`.
+    """
+
+    descendente = _polinomio_caracteristico(laplaciano)
+    if descendente[-1] != 0:
+        raise ContratoViolado(
+            "el laplaciano de la componente no es singular",
+            constante=descendente[-1],
+        )
+    return tuple(int(valor) for valor in reversed(descendente[:-1]))
+
+
+def _participacion_biarmonica(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> ParticipacionBiarmonica:
+    """Participacion biarmonica y contraste con Foster (35a)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    cuadrado = _cuadrado_de_la_pseudo(pseudo)
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    trazas = [
+        sum((pseudo[vertice][vertice] for vertice in componente), Fraction(0))
+        for componente in componentes
+    ]
+    participaciones: List[Fraction] = []
+    foster: List[Fraction] = []
+    aristas_publicadas: List[Tuple[int, int]] = []
+    sumas: List[Fraction] = []
+    sumas_foster: List[Fraction] = []
+    numeros: List[Fraction] = []
+    concentraciones: List[Fraction] = []
+    variaciones: List[Fraction] = []
+    chi_cuadrados: List[Fraction] = []
+    participacion_cierra = True
+    foster_cierra = True
+    variacion_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        traza = trazas[indice]
+        locales = por_componente[indice]
+        etas: List[Fraction] = []
+        phis: List[Fraction] = []
+        for primero, segundo in locales:
+            distancia = _distancia_biarmonica_cuadrada(
+                cuadrado, primero, segundo
+            )
+            participacion = (
+                distancia / traza if traza != 0 else Fraction(0)
+            )
+            resistencia = _resistencia_efectiva(
+                pseudo, primero, segundo
+            )
+            phi = (
+                resistencia / Fraction(tamano - 1)
+                if tamano > 1
+                else Fraction(0)
+            )
+            etas.append(participacion)
+            phis.append(phi)
+            aristas_publicadas.append((primero, segundo))
+            participaciones.append(participacion)
+            foster.append(phi)
+        suma = sum(etas, Fraction(0))
+        suma_phi = sum(phis, Fraction(0))
+        sumas.append(suma)
+        sumas_foster.append(suma_phi)
+        if locales:
+            if suma != 1:
+                participacion_cierra = False
+            if suma_phi != 1:
+                foster_cierra = False
+        cuadrado_suma = sum((valor * valor for valor in etas), Fraction(0))
+        numeros.append(
+            Fraction(1) / cuadrado_suma if cuadrado_suma != 0 else Fraction(0)
+        )
+        if etas and min(etas) != 0:
+            concentraciones.append(max(etas) / min(etas))
+        else:
+            concentraciones.append(Fraction(0))
+        variacion = sum(
+            (abs(a - b) for a, b in zip(etas, phis)), Fraction(0)
+        ) / 2
+        chi_cuadrado = sum(
+            (
+                (a - b) * (a - b) / b
+                for a, b in zip(etas, phis)
+                if b != 0
+            ),
+            Fraction(0),
+        )
+        variaciones.append(variacion)
+        chi_cuadrados.append(chi_cuadrado)
+        if variacion < 0 or chi_cuadrado < 0:
+            variacion_cierra = False
+    if not (
+        participacion_cierra and foster_cierra and variacion_cierra
+    ):
+        raise ContratoViolado(
+            "la participacion biarmonica no cierra",
+            participacion=participacion_cierra,
+            foster=foster_cierra,
+            variacion=variacion_cierra,
+        )
+    return ParticipacionBiarmonica(
+        componentes=componentes,
+        aristas=tuple(aristas_publicadas),
+        participaciones=tuple(participaciones),
+        foster=tuple(foster),
+        sumas=tuple(sumas),
+        sumas_foster=tuple(sumas_foster),
+        numeros_efectivos=tuple(numeros),
+        concentraciones=tuple(concentraciones),
+        variaciones=tuple(variaciones),
+        chi_cuadrados=tuple(chi_cuadrados),
+        participacion_cierra=participacion_cierra,
+        foster_cierra=foster_cierra,
+        variacion_cierra=variacion_cierra,
+    )
+
+
+def _divergencia_foster_kirchhoff(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> DivergenciaFosterKirchhoff:
+    """Divergencia de Foster y criterio de isotropia (35b)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    foster: List[Fraction] = []
+    uniformes: List[Fraction] = []
+    aristas_publicadas: List[Tuple[int, int]] = []
+    sumas: List[Fraction] = []
+    variaciones: List[Fraction] = []
+    chi_cuadrados: List[Fraction] = []
+    desviaciones: List[Fraction] = []
+    isotropias: List[bool] = []
+    foster_cierra = True
+    divergencia_cierra = True
+    isotropia_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        uniforme = (
+            Fraction(1, len(locales)) if locales else Fraction(0)
+        )
+        phis: List[Fraction] = []
+        for primero, segundo in locales:
+            resistencia = _resistencia_efectiva(
+                pseudo, primero, segundo
+            )
+            phi = (
+                resistencia / Fraction(tamano - 1)
+                if tamano > 1
+                else Fraction(0)
+            )
+            phis.append(phi)
+            aristas_publicadas.append((primero, segundo))
+            foster.append(phi)
+            uniformes.append(uniforme)
+        suma = sum(phis, Fraction(0))
+        sumas.append(suma)
+        if locales and suma != 1:
+            foster_cierra = False
+        variacion = sum(
+            (abs(valor - uniforme) for valor in phis), Fraction(0)
+        ) / 2
+        chi_cuadrado = Fraction(len(locales)) * sum(
+            (
+                (valor - uniforme) * (valor - uniforme)
+                for valor in phis
+            ),
+            Fraction(0),
+        )
+        desviacion = max(
+            (abs(valor - uniforme) for valor in phis), default=Fraction(0)
+        )
+        isotropia = bool(locales) and all(
+            valor == uniforme for valor in phis
+        )
+        if not locales:
+            isotropia = True
+        variaciones.append(variacion)
+        chi_cuadrados.append(chi_cuadrado)
+        desviaciones.append(desviacion)
+        isotropias.append(isotropia)
+        if variacion < 0 or chi_cuadrado < 0 or desviacion < 0:
+            divergencia_cierra = False
+        if isotropia != (variacion == 0) or isotropia != (
+            chi_cuadrado == 0
+        ):
+            isotropia_cierra = False
+    if not (foster_cierra and divergencia_cierra and isotropia_cierra):
+        raise ContratoViolado(
+            "la divergencia de Foster no cierra",
+            foster=foster_cierra,
+            divergencia=divergencia_cierra,
+            isotropia=isotropia_cierra,
+        )
+    return DivergenciaFosterKirchhoff(
+        componentes=componentes,
+        aristas=tuple(aristas_publicadas),
+        foster=tuple(foster),
+        uniformes=tuple(uniformes),
+        sumas=tuple(sumas),
+        variaciones=tuple(variaciones),
+        chi_cuadrados=tuple(chi_cuadrados),
+        desviaciones=tuple(desviaciones),
+        isotropias=tuple(isotropias),
+        foster_cierra=foster_cierra,
+        divergencia_cierra=divergencia_cierra,
+        isotropia_cierra=isotropia_cierra,
+    )
+
+
+def _dualidad_platonicas(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> DualidadPlatonicas:
+    """Firma de dualidad planar y sandwich de Cheeger-Buser (35c)."""
+
+    aristas_orden, componentes, _grados, _pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    bettis: List[int] = []
+    caras: List[int] = []
+    vertices_duales: List[int] = []
+    bettis_duales: List[int] = []
+    reducidos: List[Tuple[int, ...]] = []
+    grados_maximos: List[int] = []
+    cheegers: List[Fraction] = []
+    inferiores: List[Fraction] = []
+    superiores: List[Fraction] = []
+    testigos: List[Fraction] = []
+    psd: List[bool] = []
+    sandwich: List[bool] = []
+    euler_cierra = True
+    reducido_cierra = True
+    psd_cierra = True
+    sandwich_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        posicion = {
+            vertice: orden for orden, vertice in enumerate(componente)
+        }
+        grados = [0] * tamano
+        laplaciano = [[0] * tamano for _ in range(tamano)]
+        for primero, segundo in locales:
+            izquierda = posicion[primero]
+            derecha = posicion[segundo]
+            grados[izquierda] += 1
+            grados[derecha] += 1
+            laplaciano[izquierda][izquierda] += 1
+            laplaciano[derecha][derecha] += 1
+            laplaciano[izquierda][derecha] -= 1
+            laplaciano[derecha][izquierda] -= 1
+        cantidad = len(locales)
+        betti = cantidad - tamano + 1
+        caras_componente = betti + 1
+        reducido = _reducido_del_laplaciano(laplaciano)
+        if not reducido or reducido[-1] != 1 or reducido[0] == 0:
+            reducido_cierra = False
+        grado_maximo = max(grados, default=0)
+        cheeger, mascara = _cheeger_exhaustivo(locales, componente)
+        if grado_maximo == 0:
+            inferior = Fraction(0)
+        else:
+            inferior = cheeger * cheeger / Fraction(2 * grado_maximo)
+        superior = 2 * cheeger
+        cantidad_testigo = bin(mascara).count("1")
+        if tamano >= 2 and 0 < cantidad_testigo < tamano:
+            complemento = tamano - cantidad_testigo
+            valores = [
+                (complemento if mascara >> orden & 1 else -cantidad_testigo)
+                for orden in range(tamano)
+            ]
+            numerador = sum(
+                (
+                    (valores[posicion[primero]]
+                     - valores[posicion[segundo]])
+                    * (valores[posicion[primero]]
+                       - valores[posicion[segundo]])
+                    for primero, segundo in locales
+                ),
+                0,
+            )
+            denominador = sum(valor * valor for valor in valores)
+            testigo = (
+                Fraction(numerador, denominador)
+                if denominador != 0
+                else Fraction(0)
+            )
+        else:
+            testigo = Fraction(0)
+        semidefinida = True
+        if grado_maximo != 0:
+            p = inferior.numerator
+            q = inferior.denominator
+            matriz = [
+                [
+                    q * tamano * laplaciano[fila][columna]
+                    - (p * tamano if fila == columna else 0)
+                    + p
+                    for columna in range(tamano)
+                ]
+                for fila in range(tamano)
+            ]
+            opuesta = [
+                [-matriz[fila][columna] for columna in range(tamano)]
+                for fila in range(tamano)
+            ]
+            coeficientes = _polinomio_caracteristico(opuesta)
+            semidefinida = all(valor >= 0 for valor in coeficientes)
+        if not semidefinida:
+            psd_cierra = False
+        cierra_sandwich = semidefinida and testigo <= superior
+        if not cierra_sandwich:
+            sandwich_cierra = False
+        euler = tamano - cantidad + caras_componente
+        if euler != 2:
+            euler_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        bettis.append(betti)
+        caras.append(caras_componente)
+        vertices_duales.append(caras_componente)
+        bettis_duales.append(tamano - 1)
+        reducidos.append(reducido)
+        grados_maximos.append(grado_maximo)
+        cheegers.append(cheeger)
+        inferiores.append(inferior)
+        superiores.append(superior)
+        testigos.append(testigo)
+        psd.append(semidefinida)
+        sandwich.append(cierra_sandwich)
+    if not (euler_cierra and reducido_cierra and psd_cierra and sandwich_cierra):
+        raise ContratoViolado(
+            "el sandwich de Cheeger-Buser no cierra",
+            euler=euler_cierra,
+            reducido=reducido_cierra,
+            psd=psd_cierra,
+            sandwich=sandwich_cierra,
+        )
+    return DualidadPlatonicas(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        betti=tuple(bettis),
+        caras=tuple(caras),
+        vertices_duales=tuple(vertices_duales),
+        betti_dual=tuple(bettis_duales),
+        reducidos=tuple(reducidos),
+        grados_maximos=tuple(grados_maximos),
+        cheegers=tuple(cheegers),
+        inferiores=tuple(inferiores),
+        superiores=tuple(superiores),
+        testigos=tuple(testigos),
+        psd=tuple(psd),
+        sandwich=tuple(sandwich),
+        euler_cierra=euler_cierra,
+        reducido_cierra=reducido_cierra,
+        psd_cierra=psd_cierra,
+        sandwich_cierra=sandwich_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -15857,6 +16485,9 @@ def _descomposicion_mobius_de_corte(
     con_atribucion_energia: bool = False,
     con_impedancia_multiterminal: bool = False,
     con_cheeger_resistivo: bool = False,
+    con_participacion_biarmonica: bool = False,
+    con_divergencia_foster: bool = False,
+    con_dualidad_platonicas: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -15988,6 +16619,9 @@ def _descomposicion_mobius_de_corte(
     atribucion_energia = None
     impedancia_multiterminal = None
     cheeger_resistivo = None
+    participacion_biarmonica = None
+    divergencia_foster = None
+    dualidad_platonicas = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -16256,6 +16890,24 @@ def _descomposicion_mobius_de_corte(
                                                             aristas_nervio, k
                                                         )
                                                     )
+                                                    if con_participacion_biarmonica:
+                                                        participacion_biarmonica = (
+                                                            _participacion_biarmonica(
+                                                                aristas_nervio, k
+                                                            )
+                                                        )
+                                                        if con_divergencia_foster:
+                                                            divergencia_foster = (
+                                                                _divergencia_foster_kirchhoff(
+                                                                    aristas_nervio, k
+                                                                )
+                                                            )
+                                                            if con_dualidad_platonicas:
+                                                                dualidad_platonicas = (
+                                                                    _dualidad_platonicas(
+                                                                        aristas_nervio, k
+                                                                    )
+                                                                )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -16332,6 +16984,9 @@ def _descomposicion_mobius_de_corte(
         atribucion_energia_kirchhoff=atribucion_energia,
         impedancia_multiterminal=impedancia_multiterminal,
         cheeger_resistivo_corte=cheeger_resistivo,
+        participacion_biarmonica=participacion_biarmonica,
+        divergencia_foster_kirchhoff=divergencia_foster,
+        dualidad_platonicas=dualidad_platonicas,
     )
 
 
@@ -17394,6 +18049,9 @@ def _descomposicion_mobius_dict(
     atribucion_energia_kirchhoff: bool = False,
     impedancia_multiterminal: bool = False,
     cheeger_resistivo_corte: bool = False,
+    participacion_biarmonica: bool = False,
+    divergencia_foster_kirchhoff: bool = False,
+    dualidad_platonicas: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -18605,6 +19263,128 @@ def _descomposicion_mobius_dict(
         cuerpo["cheeger_equipotencia_cierra"] = (
             cheeger.equipotencia_cierra
         )
+    participacion = descomposicion.participacion_biarmonica
+    if participacion_biarmonica and participacion is not None:
+        cuerpo["participacion_componentes"] = [
+            list(componente) for componente in participacion.componentes
+        ]
+        cuerpo["participacion_aristas"] = [
+            list(par) for par in participacion.aristas
+        ]
+        cuerpo["participacion_valores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.participaciones
+        ]
+        cuerpo["participacion_foster"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.foster
+        ]
+        cuerpo["participacion_sumas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.sumas
+        ]
+        cuerpo["participacion_sumas_foster"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.sumas_foster
+        ]
+        cuerpo["participacion_numeros_efectivos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.numeros_efectivos
+        ]
+        cuerpo["participacion_concentraciones"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.concentraciones
+        ]
+        cuerpo["participacion_variaciones"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.variaciones
+        ]
+        cuerpo["participacion_chi_cuadrados"] = [
+            [valor.numerator, valor.denominator]
+            for valor in participacion.chi_cuadrados
+        ]
+        cuerpo["participacion_cierra"] = participacion.participacion_cierra
+        cuerpo["participacion_foster_cierra"] = (
+            participacion.foster_cierra
+        )
+        cuerpo["participacion_variacion_cierra"] = (
+            participacion.variacion_cierra
+        )
+    divergencia = descomposicion.divergencia_foster_kirchhoff
+    if divergencia_foster_kirchhoff and divergencia is not None:
+        cuerpo["divergencia_componentes"] = [
+            list(componente) for componente in divergencia.componentes
+        ]
+        cuerpo["divergencia_aristas"] = [
+            list(par) for par in divergencia.aristas
+        ]
+        cuerpo["divergencia_foster"] = [
+            [valor.numerator, valor.denominator]
+            for valor in divergencia.foster
+        ]
+        cuerpo["divergencia_uniformes"] = [
+            [valor.numerator, valor.denominator]
+            for valor in divergencia.uniformes
+        ]
+        cuerpo["divergencia_sumas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in divergencia.sumas
+        ]
+        cuerpo["divergencia_variaciones"] = [
+            [valor.numerator, valor.denominator]
+            for valor in divergencia.variaciones
+        ]
+        cuerpo["divergencia_chi_cuadrados"] = [
+            [valor.numerator, valor.denominator]
+            for valor in divergencia.chi_cuadrados
+        ]
+        cuerpo["divergencia_desviaciones"] = [
+            [valor.numerator, valor.denominator]
+            for valor in divergencia.desviaciones
+        ]
+        cuerpo["divergencia_isotropias"] = list(divergencia.isotropias)
+        cuerpo["divergencia_foster_cierra"] = divergencia.foster_cierra
+        cuerpo["divergencia_cierra"] = divergencia.divergencia_cierra
+        cuerpo["divergencia_isotropia_cierra"] = (
+            divergencia.isotropia_cierra
+        )
+    dualidad = descomposicion.dualidad_platonicas
+    if dualidad_platonicas and dualidad is not None:
+        cuerpo["dualidad_componentes"] = [
+            list(componente) for componente in dualidad.componentes
+        ]
+        cuerpo["dualidad_vertices"] = list(dualidad.vertices)
+        cuerpo["dualidad_aristas"] = list(dualidad.aristas)
+        cuerpo["dualidad_betti"] = list(dualidad.betti)
+        cuerpo["dualidad_caras"] = list(dualidad.caras)
+        cuerpo["dualidad_vertices_duales"] = list(dualidad.vertices_duales)
+        cuerpo["dualidad_betti_dual"] = list(dualidad.betti_dual)
+        cuerpo["dualidad_reducidos"] = [
+            list(reducido) for reducido in dualidad.reducidos
+        ]
+        cuerpo["dualidad_grados_maximos"] = list(dualidad.grados_maximos)
+        cuerpo["dualidad_cheegers"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dualidad.cheegers
+        ]
+        cuerpo["dualidad_inferiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dualidad.inferiores
+        ]
+        cuerpo["dualidad_superiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dualidad.superiores
+        ]
+        cuerpo["dualidad_testigos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dualidad.testigos
+        ]
+        cuerpo["dualidad_psd"] = list(dualidad.psd)
+        cuerpo["dualidad_sandwich"] = list(dualidad.sandwich)
+        cuerpo["dualidad_euler_cierra"] = dualidad.euler_cierra
+        cuerpo["dualidad_reducido_cierra"] = dualidad.reducido_cierra
+        cuerpo["dualidad_psd_cierra"] = dualidad.psd_cierra
+        cuerpo["dualidad_sandwich_cierra"] = dualidad.sandwich_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -19619,6 +20399,15 @@ def _analisis_cortes(
                         ),
                         con_cheeger_resistivo=(
                             flujo_tipado.cheeger_resistivo_corte
+                        ),
+                        con_participacion_biarmonica=(
+                            flujo_tipado.participacion_biarmonica
+                        ),
+                        con_divergencia_foster=(
+                            flujo_tipado.divergencia_foster_kirchhoff
+                        ),
+                        con_dualidad_platonicas=(
+                            flujo_tipado.dualidad_platonicas
                         ),
                     )
                     if descomposicion is not None:
@@ -21267,6 +22056,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["impedancia_multiterminal"] = True
             if self.flujo_tipado.cheeger_resistivo_corte:
                 cuerpo["flujo_tipado"]["cheeger_resistivo_corte"] = True
+            if self.flujo_tipado.participacion_biarmonica:
+                cuerpo["flujo_tipado"]["participacion_biarmonica"] = True
+            if self.flujo_tipado.divergencia_foster_kirchhoff:
+                cuerpo["flujo_tipado"]["divergencia_foster_kirchhoff"] = True
+            if self.flujo_tipado.dualidad_platonicas:
+                cuerpo["flujo_tipado"]["dualidad_platonicas"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -21579,6 +22374,15 @@ class ReciboRed:
                         ),
                         cheeger_resistivo_corte=(
                             self.flujo_tipado.cheeger_resistivo_corte
+                        ),
+                        participacion_biarmonica=(
+                            self.flujo_tipado.participacion_biarmonica
+                        ),
+                        divergencia_foster_kirchhoff=(
+                            self.flujo_tipado.divergencia_foster_kirchhoff
+                        ),
+                        dualidad_platonicas=(
+                            self.flujo_tipado.dualidad_platonicas
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -22287,6 +23091,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "el corte resistivo de Cheeger del caudal no es un booleano"
             )
+        crudo_participacion_biarmonica = crudo_tipado.get(
+            "participacion_biarmonica", False
+        )
+        if not isinstance(crudo_participacion_biarmonica, bool):
+            raise ContratoViolado(
+                "la participacion biarmonica del caudal no es un booleano"
+            )
+        crudo_divergencia_foster_kirchhoff = crudo_tipado.get(
+            "divergencia_foster_kirchhoff", False
+        )
+        if not isinstance(crudo_divergencia_foster_kirchhoff, bool):
+            raise ContratoViolado(
+                "la divergencia de Foster del caudal no es un booleano"
+            )
+        crudo_dualidad_platonicas = crudo_tipado.get(
+            "dualidad_platonicas", False
+        )
+        if not isinstance(crudo_dualidad_platonicas, bool):
+            raise ContratoViolado(
+                "la dualidad de platonicas del caudal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -22403,6 +23228,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_atribucion_energia_kirchhoff,
             crudo_impedancia_multiterminal,
             crudo_cheeger_resistivo_corte,
+            crudo_participacion_biarmonica,
+            crudo_divergencia_foster_kirchhoff,
+            crudo_dualidad_platonicas,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

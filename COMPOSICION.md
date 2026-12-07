@@ -2405,6 +2405,95 @@ recompone la atribución, la impedancia y el corte, y refuta cada uno de los 33
 campos movidos a mano, incluido el rehash del digest (P-341i); la cascada
 rechaza una bandera sin su lectura previa (P-341h).
 
+### Participación biarmónica, divergencia de Foster–Kirchhoff y dualidad de las platónicas
+
+El anillo 35 vuelve sobre la energía del anillo 34 para repartirla, medir su
+anisotropía y certificar el sándwich espectral de los sólidos platónicos. Las
+tres banderas siguen la cascada opt-in: `participacion_biarmonica` (exige
+`cheeger_resistivo_corte`), `divergencia_foster_kirchhoff` (exige
+`participacion_biarmonica`) y `dualidad_platonicas` (exige
+`divergencia_foster_kirchhoff`).
+
+**35a — participación biarmónica y partición de la unidad.** Con `w_e = 1` y
+`T₁(C) = Σ_{v∈C} L⁺_{vv}`,
+
+    η_e = d_biharm²(e) / T₁(C),   Σ_{e∈C} η_e = 1,
+    N = 1 / Σ_{e∈C} η_e²,         ρ = max_e η_e / min_e η_e,
+
+donde `d_biharm²(e)` es la distancia biarmónica de la arista. `η_e` coincide
+exactamente con la atribución del 34a (`η_e = E_e / K_f`): el anillo no vuelve
+a medir la energía, la **reordena** como participación y publica su
+concentración. La participación de Foster normaliza la resistencia efectiva,
+
+    φ_e = R_eff(e) / (n_C − 1),   Σ_{e∈C} R_eff(e) = n_C − 1,
+
+ley que se comprueba componente por componente. Sobre `K4`, `C4`, `P3`,
+`K_{1,3}` y `K2` el reparto es uniforme con `N = m` y `ρ = 1`; en `P4` vale
+`η = (3/10, 2/5, 3/10)`, `N = 50/17`, `ρ = 4/3`; en la pata
+`η = (8/57, 11/57, 11/57, 9/19)`, `N = 361/115`, `ρ = 27/8` (P-351a, P-351b).
+
+**35b — divergencia de Foster–Kirchhoff e isotropía.** El anillo publica dos
+contrastes: `η` contra `φ` y `φ` contra la uniforme `1/m`,
+
+    TV(η,φ) = ½ Σ_e |η_e − φ_e|,      χ²(η,φ) = Σ_e (η_e − φ_e)² / φ_e,
+    TV(φ) = ½ Σ_e |φ_e − 1/m|,        χ²(φ) = m Σ_e (φ_e − 1/m)²,
+    desviación = max_e |φ_e − 1/m|.
+
+El criterio de isotropía es exacto: `φ_e = 1/m` para toda arista `e` si y solo
+si `TV(φ) = 0` si y solo si `χ²(φ) = 0` si y solo si la desviación máxima es
+cero. En `K4` las dos divergencias de `η` contra `φ` se anulan; en `P4` valen
+`TV = 1/15` y `χ² = 1/50`; en la pata `TV = 8/57` y `χ² = 35/361`. Para la
+anisotropía de Foster la pata da `TV(φ) = 1/12`, `χ²(φ) = 1/27` y desviación
+`1/12`, mientras que los grafos de resistencia uniforme medidos —`K4`, `C4`,
+`P3`, `K_{1,3}`, `K2`, icosaedro y dodecaedro— la anulan (P-351c). En el
+icosaedro y el dodecaedro `φ_e = 1/30` en las 30 aristas de cada uno.
+
+**35c — dualidad planar y sándwich de Cheeger–Buser.** Por componente planar
+conexa se publica la firma de Euler
+
+    n − m + f = 2,      β₁ = m − n + 1 = f − 1 = n(G*) − 1,
+
+con `G*` el dual planar. El tetraedro es autodual; el cubo y el octaedro
+intercambian `(n, β₁)`; el icosaedro `(n = 12, β₁ = 19)` y el dodecaedro
+`(n = 20, β₁ = 11)` también. La constante de Cheeger `h` se enumera por fuerza
+bruta sobre las máscaras Gray con `|S| ≤ n/2`, y se contrasta
+
+    h² / (2 d_max) ≤ λ₂ ≤ 2h.
+
+La cota inferior se certifica **sin aritmética irracional**: con
+`L₀ = p/q = h²/(2 d_max)` se construye la matriz entera
+`B = q n L − p (n I − J)` y se exige que todos los coeficientes de
+`det(tI + B)` sean no negativos; como `B` es simétrica real, eso prueba
+`B ⪰ 0`, es decir `λ₂ ≥ L₀`. La cota superior usa el testigo de Rayleigh
+`x = +1_S − (|S|/|S̄|) 1_S̄`, que es entero y da `λ₂ ≤ 2h`. El polinomio
+reducido `P̃_L(t) = det(tI − L)/t ∈ ℤ[t]` se publica en orden ascendente: sus
+coeficientes son enteros y su factor cuadrático exacto identifica `λ₂` sin
+aproximar ninguna raíz.
+
+| sólido | `n` | `m` | `h` | `d_max` | `L₀` | `U₀` | `λ₂` |
+|---|---|---|---|---|---|---|---|
+| tetraedro | 4 | 6 | `2` | 3 | `2/3` | `4` | `4` |
+| cubo | 8 | 12 | `1` | 3 | `1/6` | `2` | `2` |
+| octaedro | 6 | 12 | `2` | 4 | `1/2` | `4` | `4` |
+| icosaedro | 12 | 30 | `5/3` | 5 | `5/18` | `10/3` | `5 − √5` |
+| dodecaedro | 20 | 30 | `3/5` | 3 | `3/50` | `6/5` | `3 − √5` |
+
+En el icosaedro y el dodecaedro `λ₂` es irracional. El certificado no la
+aproxima: `P̃` factoriza exactamente con `t² − 10t + 20` y `t² − 6t + 4`, y las
+comparaciones del sándwich se hacen con enteros,
+
+    (b − 2L₀)² ≥ b² − 4c,      (b − 2U₀)² ≤ b² − 4c,
+
+que para `(b, c) = (10, 20)` y `(6, 4)` cierran sin construir `√5` (P-351e,
+P-351f). El verificador autónomo recalcula `h`, el polinomio reducido, el
+certificado PSD y el testigo, y refuta cualquier campo movido a mano (P-351h).
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 35 y los digests de los
+anillos 5 a 34 son idénticos byte a byte (P-351i). La cascada rechaza una
+bandera sin su lectura previa (P-351g) y el verificador refuta la mutación de
+un byte incluso después de rehashear el digest (P-351j).
+
 
 ## 7. Lo que este objeto no hace — lista cerrada
 
@@ -2882,3 +2971,13 @@ rechaza una bandera sin su lectura previa (P-341h).
 | las banderas del anillo 34 exigen su lectura previa y serializan sus campos | P-341h |
 | cada campo del anillo 34 refuta su mutación, incluso rehasheada | P-341i |
 | sin banderas los anillos 5–33 no cambian byte a byte | P-341j |
+| `η_e = d_biharm²(e)/T₁` reordena la atribución 34a y `Σ η_e = 1` | P-351a |
+| `Σ_e R_eff(e) = n_C − 1` y `φ_e = R_eff(e)/(n_C − 1)` por componente | P-351b |
+| la isotropía es `φ_e = 1/m` ⟺ `TV(φ) = χ²(φ) = 0`; pata `1/12` y `1/27` | P-351c |
+| la dualidad planar intercambia icosaedro ↔ dodecaedro y deja autodual al tetraedro | P-351d |
+| la constante de Cheeger por fuerza bruta: `5/3` en el icosaedro y `3/5` en el dodecaedro | P-351e |
+| `P̃` factoriza `t²−10t+20` y `t²−6t+4`: `λ₂ = 5−√5` y `3−√5` sin aproximar | P-351f |
+| las banderas del anillo 35 exigen su lectura previa y serializan sus campos | P-351g |
+| cada campo del anillo 35 refuta su mutación, incluso rehasheada | P-351h |
+| sin banderas los anillos 5–34 no cambian byte a byte | P-351i |
+| el verificador refuta un byte movido y rehasheado con `ContratoViolado` | P-351j |
