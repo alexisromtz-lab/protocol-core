@@ -134,3 +134,12 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=e127e20
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07: el anillo 37 anade la impedancia de transferencia B^T L^+ B con
+# su cotangente de cortes, las potencias de Newton-Girard con la cota de
+# isotropia y el Euler resistivo de las platonicas; la pagina del censo cambia
+# de digest (b7b337c7… -> 1bb069db…). Se reancla en el commit que publica la
+# pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=e2d1055
+ruta=examples/predicado-censo.json
