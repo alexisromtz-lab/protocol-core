@@ -13463,6 +13463,584 @@ def _flujo_thomson_dict(
     }
 
 
+def _interpolar_coeficientes_dict(
+    valores: Sequence[int],
+) -> Tuple[int, ...]:
+    grado = len(valores) - 1
+    if grado < 0:
+        raise ValueError("la interpolacion exige al menos un punto")
+    coeficientes = [Fraction(0)] * (grado + 1)
+    for indice, valor in enumerate(valores):
+        numerador = [Fraction(1)]
+        denominador = Fraction(1)
+        for otro in range(grado + 1):
+            if otro == indice:
+                continue
+            nuevo = [Fraction(0)] * (len(numerador) + 1)
+            for posicion, coeficiente in enumerate(numerador):
+                nuevo[posicion] += -Fraction(otro) * coeficiente
+                nuevo[posicion + 1] += coeficiente
+            numerador = nuevo
+            denominador *= Fraction(indice - otro)
+        factor = Fraction(valor) / denominador
+        for posicion, coeficiente in enumerate(numerador):
+            coeficientes[posicion] += factor * coeficiente
+    if any(coeficiente.denominator != 1 for coeficiente in coeficientes):
+        raise ValueError(
+            "la interpolacion del polinomio normalizado no es entera"
+        )
+    return tuple(int(coeficiente) for coeficiente in coeficientes)
+
+
+def _reducido_normalizado_dict(
+    laplaciano: Sequence[Sequence[int]],
+    grados: Sequence[int],
+) -> Tuple[int, ...]:
+    tamano = len(laplaciano)
+    if tamano <= 1:
+        return tuple()
+    valores: List[int] = []
+    for punto in range(tamano + 1):
+        matriz = [
+            [
+                (punto * grados[i] if i == j else 0) - laplaciano[i][j]
+                for j in range(tamano)
+            ]
+            for i in range(tamano)
+        ]
+        valores.append(_determinante_entero(matriz))
+    coeficientes = _interpolar_coeficientes_dict(valores)
+    if coeficientes[0] != 0:
+        raise ValueError("el polinomio normalizado no se anula en cero")
+    return tuple(coeficientes[1:])
+
+
+def _conductancia_de_componente_dict(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Fraction:
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    grados = [0] * tamano
+    adyacencia = [0] * tamano
+    for primero, segundo in locales:
+        izquierda = posicion[primero]
+        derecha = posicion[segundo]
+        grados[izquierda] += 1
+        grados[derecha] += 1
+        adyacencia[izquierda] |= 1 << derecha
+        adyacencia[derecha] |= 1 << izquierda
+    total = sum(grados)
+    if total == 0:
+        return Fraction(0)
+    volumen = [0] * (1 << tamano)
+    interior = [0] * (1 << tamano)
+    mejor: Optional[Fraction] = None
+    for mascara in range(1, 1 << tamano):
+        bajo = mascara & -mascara
+        vertice = bajo.bit_length() - 1
+        resto = mascara ^ bajo
+        volumen[mascara] = volumen[resto] + grados[vertice]
+        interior[mascara] = interior[resto] + bin(
+            adyacencia[vertice] & resto
+        ).count("1")
+        if volumen[mascara] * 2 > total:
+            continue
+        corte = volumen[mascara] - 2 * interior[mascara]
+        valor = Fraction(corte, volumen[mascara])
+        if mejor is None or valor < mejor:
+            mejor = valor
+    return mejor if mejor is not None else Fraction(0)
+
+
+def _kemeny_hitting_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    pares: List[Tuple[int, int]] = []
+    hitting: List[Fraction] = []
+    conmutaciones: List[Fraction] = []
+    resistencias: List[Fraction] = []
+    faraday: List[Fraction] = []
+    kemenys: List[Fraction] = []
+    dos_vias_cierra = True
+    recurrencia_cierra = True
+    conmutacion_cierra = True
+    kemeny_cierra = True
+    resistencia_simetrica = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        if tamano <= 1:
+            kemenys.append(Fraction(0))
+            continue
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        adyacencia = [[0] * tamano for _ in range(tamano)]
+        for primero, segundo in locales:
+            izquierda = posicion[primero]
+            derecha = posicion[segundo]
+            adyacencia[izquierda][derecha] += 1
+            adyacencia[derecha][izquierda] += 1
+        numero_aristas = (
+            sum(grados[vertice] for vertice in componente) // 2
+        )
+        impactos: Dict[Tuple[int, int], Fraction] = {}
+        for destino in range(tamano):
+            incognitas = [orden for orden in range(tamano) if orden != destino]
+            columnas = {
+                orden: columna for columna, orden in enumerate(incognitas)
+            }
+            filas: List[List[Fraction]] = []
+            terminos: List[Fraction] = []
+            for origen in incognitas:
+                fila = [Fraction(0)] * len(incognitas)
+                fila[columnas[origen]] = Fraction(
+                    grados[componente[origen]]
+                )
+                for vecino in range(tamano):
+                    if vecino == destino:
+                        continue
+                    if adyacencia[origen][vecino]:
+                        fila[columnas[vecino]] -= Fraction(
+                            adyacencia[origen][vecino]
+                        )
+                filas.append(fila)
+                terminos.append(Fraction(grados[componente[origen]]))
+            solucion = _resolver_exacto(filas, terminos)
+            if solucion is None:
+                raise ValueError("el sistema de impactos no tiene solucion")
+            for columna, origen in enumerate(incognitas):
+                impactos[(componente[origen], componente[destino])] = (
+                    solucion[columna]
+                )
+        for vertice in componente:
+            impactos[(vertice, vertice)] = Fraction(0)
+        kemeny_valor, constante = _kemeny_de_componente(
+            pseudo, grados, componente
+        )
+        kemenys.append(kemeny_valor)
+        if not constante:
+            kemeny_cierra = False
+        for origen in componente:
+            for destino in componente:
+                if origen == destino:
+                    continue
+                valor = impactos[(origen, destino)]
+                if valor != _impacto_medio(
+                    pseudo, grados, componente, origen, destino
+                ):
+                    dos_vias_cierra = False
+                fila_origen = adyacencia[posicion[origen]]
+                izquierda = sum(
+                    (
+                        Fraction(fila_origen[vecino])
+                        * impactos[(componente[vecino], destino)]
+                        for vecino in range(tamano)
+                        if fila_origen[vecino]
+                    ),
+                    Fraction(0),
+                )
+                if izquierda != Fraction(grados[origen]) * (valor - 1):
+                    recurrencia_cierra = False
+                resistencia = _resistencia_efectiva(
+                    pseudo, origen, destino
+                )
+                if resistencia != _resistencia_efectiva(
+                    pseudo, destino, origen
+                ):
+                    resistencia_simetrica = False
+                conmutacion = valor + impactos[(destino, origen)]
+                producto = 2 * numero_aristas * resistencia
+                if conmutacion != producto:
+                    conmutacion_cierra = False
+                pares.append((origen, destino))
+                hitting.append(valor)
+                conmutaciones.append(conmutacion)
+                resistencias.append(resistencia)
+                faraday.append(producto)
+        for origen in componente:
+            total = sum(
+                (
+                    Fraction(grados[destino], 2 * numero_aristas)
+                    * impactos[(origen, destino)]
+                    for destino in componente
+                    if destino != origen
+                ),
+                Fraction(0),
+            )
+            if total != kemeny_valor:
+                kemeny_cierra = False
+    if not (
+        dos_vias_cierra
+        and recurrencia_cierra
+        and conmutacion_cierra
+        and kemeny_cierra
+        and resistencia_simetrica
+    ):
+        raise ValueError("los tiempos de impacto del anillo 40 no cierran")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "hitting_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "hitting_pares": [
+            [origen, destino] for origen, destino in pares
+        ],
+        "hitting_valores": [_par(valor) for valor in hitting],
+        "hitting_conmutaciones": [_par(valor) for valor in conmutaciones],
+        "hitting_resistencias": [_par(valor) for valor in resistencias],
+        "hitting_faraday": [_par(valor) for valor in faraday],
+        "hitting_kemenys": [_par(valor) for valor in kemenys],
+        "hitting_dos_vias_cierra": dos_vias_cierra,
+        "hitting_recurrencia_cierra": recurrencia_cierra,
+        "hitting_conmutacion_cierra": conmutacion_cierra,
+        "hitting_kemeny_cierra": kemeny_cierra,
+        "hitting_resistencia_simetrica": resistencia_simetrica,
+    }
+
+
+def _sturm_normalizado_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    kemenys: List[Fraction] = []
+    inferiores: List[Fraction] = []
+    superiores: List[Fraction] = []
+    raices_inferiores: List[int] = []
+    raices_entre: List[int] = []
+    igualdades: List[bool] = []
+    degenerados: List[bool] = []
+    enumeradas: List[bool] = []
+    conductancias: List[Fraction] = []
+    cheegers_inferiores: List[Fraction] = []
+    cheegers_superiores: List[Fraction] = []
+    raices_cheeger_inferiores: List[int] = []
+    raices_cheeger: List[int] = []
+    sandwich_cierra = True
+    cheeger_cierra = True
+    igualdad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        completo = len(locales) == tamano * (tamano - 1) // 2
+        reducido: Tuple[int, ...] = tuple()
+        if tamano <= 1:
+            kemeny = Fraction(0)
+            inferior = Fraction(0)
+            superior = Fraction(0)
+            antes_inferior = 0
+            entre = 0
+            igualdad = True
+            degenerado = True
+            enumerada = False
+            conductancia = Fraction(0)
+            cheeger_inferior = Fraction(0)
+            cheeger_superior = Fraction(0)
+            antes_cheeger = 0
+            entre_cheeger = 0
+        else:
+            kemeny, _constante = _kemeny_de_componente(
+                pseudo, grados, componente
+            )
+            reducido = _reducido_normalizado_dict(
+                laplaciano, [grados[vertice] for vertice in componente]
+            )
+            inferior = Fraction(1) / kemeny
+            superior = Fraction(tamano - 1) / kemeny
+            antes_inferior = _raices_hasta_dict(reducido, inferior)
+            entre = _raices_hasta_dict(reducido, superior) - antes_inferior
+            igualdad = (
+                _raices_estrictas_dict(reducido, superior) == 0
+                and _evaluar_polinomio_dict(
+                    [Fraction(valor) for valor in reducido], superior
+                )
+                == 0
+            )
+            degenerado = tamano == 2
+            enumerada = 2 <= tamano <= 12
+            if enumerada:
+                conductancia = _conductancia_de_componente_dict(
+                    locales, componente
+                )
+                cheeger_inferior = conductancia * conductancia / 2
+                cheeger_superior = 2 * conductancia
+                antes_cheeger = _raices_hasta_dict(reducido, cheeger_inferior)
+                entre_cheeger = (
+                    _raices_hasta_dict(reducido, cheeger_superior)
+                    - antes_cheeger
+                )
+            else:
+                conductancia = Fraction(0)
+                cheeger_inferior = Fraction(0)
+                cheeger_superior = Fraction(0)
+                antes_cheeger = 0
+                entre_cheeger = 0
+        if tamano >= 3:
+            if not (antes_inferior == 0 and entre >= 1):
+                sandwich_cierra = False
+        elif tamano == 2:
+            if not (
+                inferior == superior
+                and _evaluar_polinomio_dict(
+                    [Fraction(valor) for valor in reducido], inferior
+                )
+                == 0
+            ):
+                sandwich_cierra = False
+        if enumerada:
+            if not (antes_cheeger == 0 and entre_cheeger >= 1):
+                cheeger_cierra = False
+        if igualdad != completo:
+            igualdad_cierra = False
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        kemenys.append(kemeny)
+        inferiores.append(inferior)
+        superiores.append(superior)
+        raices_inferiores.append(antes_inferior)
+        raices_entre.append(entre)
+        igualdades.append(igualdad)
+        degenerados.append(degenerado)
+        enumeradas.append(enumerada)
+        conductancias.append(conductancia)
+        cheegers_inferiores.append(cheeger_inferior)
+        cheegers_superiores.append(cheeger_superior)
+        raices_cheeger_inferiores.append(antes_cheeger)
+        raices_cheeger.append(entre_cheeger)
+    if not (sandwich_cierra and cheeger_cierra and igualdad_cierra):
+        raise ValueError("el sandwich del laplaciano normalizado no cierra")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "normalizado_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "normalizado_vertices": vertices,
+        "normalizado_aristas": cardinalidades,
+        "normalizado_kemenys": [_par(valor) for valor in kemenys],
+        "normalizado_inferiores": [_par(valor) for valor in inferiores],
+        "normalizado_superiores": [_par(valor) for valor in superiores],
+        "normalizado_raices_inferiores": raices_inferiores,
+        "normalizado_raices_entre": raices_entre,
+        "normalizado_igualdades": igualdades,
+        "normalizado_degenerados": degenerados,
+        "normalizado_enumeradas": enumeradas,
+        "normalizado_conductancias": [
+            _par(valor) for valor in conductancias
+        ],
+        "normalizado_cheegers_inferiores": [
+            _par(valor) for valor in cheegers_inferiores
+        ],
+        "normalizado_cheegers_superiores": [
+            _par(valor) for valor in cheegers_superiores
+        ],
+        "normalizado_raices_cheeger_inferiores": (
+            raices_cheeger_inferiores
+        ),
+        "normalizado_raices_cheeger": raices_cheeger,
+        "normalizado_sandwich_cierra": sandwich_cierra,
+        "normalizado_cheeger_cierra": cheeger_cierra,
+        "normalizado_igualdad_cierra": igualdad_cierra,
+    }
+
+
+def _kemeny_platonicos_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    aristas_orden, componentes, grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    kemenys: List[Fraction] = []
+    trazas_inversas: List[Fraction] = []
+    regulares: List[bool] = []
+    espectrales: List[Fraction] = []
+    distancias: List[List[int]] = []
+    perfiles: List[List[Fraction]] = []
+    minimos: List[Fraction] = []
+    maximos: List[Fraction] = []
+    medias: List[Fraction] = []
+    uniformidades: List[bool] = []
+    simetrias: List[bool] = []
+    conmutacion_cierra = True
+    espectral_cierra = True
+    kemeny_cierra = True
+    simetria_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        if tamano <= 1:
+            kemenys.append(Fraction(0))
+            trazas_inversas.append(Fraction(0))
+            regulares.append(True)
+            espectrales.append(Fraction(0))
+            distancias.append([])
+            perfiles.append([])
+            minimos.append(Fraction(0))
+            maximos.append(Fraction(0))
+            medias.append(Fraction(0))
+            uniformidades.append(True)
+            simetrias.append(True)
+            continue
+        posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+        matriz = _distancias_de_componente_dict(locales, componente)
+        numero_aristas = (
+            sum(grados[vertice] for vertice in componente) // 2
+        )
+        kemeny_valor, constante = _kemeny_de_componente(
+            pseudo, grados, componente
+        )
+        if not constante:
+            kemeny_cierra = False
+        inversa = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        regular = all(
+            grados[vertice] == grados[componente[0]]
+            for vertice in componente
+        )
+        espectral = (
+            grados[componente[0]] * inversa if regular else Fraction(0)
+        )
+        if regular and espectral != kemeny_valor:
+            espectral_cierra = False
+        por_distancia: Dict[int, List[Fraction]] = {}
+        valores: List[Fraction] = []
+        simetrico = True
+        for origen in componente:
+            for destino in componente:
+                if origen == destino:
+                    continue
+                valor = _impacto_medio(
+                    pseudo, grados, componente, origen, destino
+                )
+                valores.append(valor)
+                distancia = matriz[posicion[origen]][posicion[destino]]
+                por_distancia.setdefault(distancia, []).append(valor)
+                if valor != _impacto_medio(
+                    pseudo, grados, componente, destino, origen
+                ):
+                    simetrico = False
+                resistencia = _resistencia_efectiva(
+                    pseudo, origen, destino
+                )
+                if valor + _impacto_medio(
+                    pseudo, grados, componente, destino, origen
+                ) != 2 * numero_aristas * resistencia:
+                    conmutacion_cierra = False
+        uniforme = all(
+            all(valor == valores_distancia[0] for valor in valores_distancia)
+            for valores_distancia in por_distancia.values()
+        )
+        claves = sorted(por_distancia)
+        perfil = [por_distancia[clave][0] for clave in claves]
+        for origen in componente:
+            total = sum(
+                (
+                    Fraction(grados[destino], 2 * numero_aristas)
+                    * _impacto_medio(
+                        pseudo, grados, componente, origen, destino
+                    )
+                    for destino in componente
+                    if destino != origen
+                ),
+                Fraction(0),
+            )
+            if total != kemeny_valor:
+                kemeny_cierra = False
+        kemenys.append(kemeny_valor)
+        trazas_inversas.append(inversa)
+        regulares.append(regular)
+        espectrales.append(espectral)
+        distancias.append(claves)
+        perfiles.append(perfil)
+        minimos.append(min(valores))
+        maximos.append(max(valores))
+        medias.append(sum(valores, Fraction(0)) / len(valores))
+        uniformidades.append(uniforme)
+        simetrias.append(simetrico)
+    simetria_cierra = conmutacion_cierra
+    if not (
+        conmutacion_cierra
+        and espectral_cierra
+        and kemeny_cierra
+        and simetria_cierra
+    ):
+        raise ValueError("la simetria impacto-resistencia no cierra")
+
+    def _par(valor: Fraction) -> List[int]:
+        return [valor.numerator, valor.denominator]
+
+    return {
+        "platonicos_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "platonicos_vertices": vertices,
+        "platonicos_aristas": cardinalidades,
+        "platonicos_kemenys": [_par(valor) for valor in kemenys],
+        "platonicos_trazas_inversas": [
+            _par(valor) for valor in trazas_inversas
+        ],
+        "platonicos_regulares": regulares,
+        "platonicos_espectrales": [_par(valor) for valor in espectrales],
+        "platonicos_distancias": [list(clave) for clave in distancias],
+        "platonicos_perfiles": [
+            [_par(valor) for valor in componente] for componente in perfiles
+        ],
+        "platonicos_minimos": [_par(valor) for valor in minimos],
+        "platonicos_maximos": [_par(valor) for valor in maximos],
+        "platonicos_medias": [_par(valor) for valor in medias],
+        "platonicos_uniformidades": uniformidades,
+        "platonicos_simetrias": simetrias,
+        "platonicos_conmutacion_cierra": conmutacion_cierra,
+        "platonicos_espectral_cierra": espectral_cierra,
+        "platonicos_kemeny_cierra": kemeny_cierra,
+        "platonicos_simetria_cierra": simetria_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -13565,6 +14143,9 @@ def _descomposicion_mobius_de_corte(
     con_shapley_resistivo: bool = False,
     con_sandwich_sturm: bool = False,
     con_thomson: bool = False,
+    con_kemeny_hitting: bool = False,
+    con_sturm_normalizado: bool = False,
+    con_kemeny_platonicos: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -13698,6 +14279,9 @@ def _descomposicion_mobius_de_corte(
     shapley = None
     sandwich = None
     thomson = None
+    kemeny_hitting = None
+    sturm_normalizado = None
+    kemeny_platonicos = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -14060,6 +14644,24 @@ def _descomposicion_mobius_de_corte(
                                                                                                                         aristas_nervio, k
                                                                                                                     )
                                                                                                                 )
+                                                                                                                if con_kemeny_hitting:
+                                                                                                                    kemeny_hitting = (
+                                                                                                                        _kemeny_hitting_dict(
+                                                                                                                            aristas_nervio, k
+                                                                                                                        )
+                                                                                                                    )
+                                                                                                                    if con_sturm_normalizado:
+                                                                                                                        sturm_normalizado = (
+                                                                                                                            _sturm_normalizado_dict(
+                                                                                                                                aristas_nervio, k
+                                                                                                                            )
+                                                                                                                        )
+                                                                                                                        if con_kemeny_platonicos:
+                                                                                                                            kemeny_platonicos = (
+                                                                                                                                _kemeny_platonicos_dict(
+                                                                                                                                    aristas_nervio, k
+                                                                                                                                )
+                                                                                                                            )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -14743,6 +15345,15 @@ def _descomposicion_mobius_de_corte(
     if thomson is not None:
         for clave, valor in thomson.items():
             cuerpo[clave] = valor
+    if kemeny_hitting is not None:
+        for clave, valor in kemeny_hitting.items():
+            cuerpo[clave] = valor
+    if sturm_normalizado is not None:
+        for clave, valor in sturm_normalizado.items():
+            cuerpo[clave] = valor
+    if kemeny_platonicos is not None:
+        for clave, valor in kemeny_platonicos.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -14848,6 +15459,9 @@ def _analisis_cortes_red(
     shapley_resistivo_foster: bool = False,
     sandwich_sturm_conectividad: bool = False,
     flujo_thomson_platonicos: bool = False,
+    kemeny_hitting_commute: bool = False,
+    sturm_normalizado_cheeger: bool = False,
+    kemeny_hitting_platonicos: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -15702,6 +16316,15 @@ def _analisis_cortes_red(
                             sandwich_sturm_conectividad
                         ),
                         con_thomson=flujo_thomson_platonicos,
+                        con_kemeny_hitting=(
+                            kemeny_hitting_commute
+                        ),
+                        con_sturm_normalizado=(
+                            sturm_normalizado_cheeger
+                        ),
+                        con_kemeny_platonicos=(
+                            kemeny_hitting_platonicos
+                        ),
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -16579,6 +17202,9 @@ def verificar_red(
             "shapley_resistivo_foster",
             "sandwich_sturm_conectividad",
             "flujo_thomson_platonicos",
+            "kemeny_hitting_commute",
+            "sturm_normalizado_cheeger",
+            "kemeny_hitting_platonicos",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -17749,6 +18375,48 @@ def verificar_red(
             raise ValueError(
                 "el flujo de Thomson exige el sandwich de Sturm"
             )
+        kemeny_hitting_commute_red = flujo_tipado.get(
+            "kemeny_hitting_commute", False
+        )
+        if not isinstance(kemeny_hitting_commute_red, bool):
+            raise ValueError(
+                "los tiempos de impacto no son un booleano"
+            )
+        if (
+            kemeny_hitting_commute_red
+            and not flujo_thomson_platonicos_red
+        ):
+            raise ValueError(
+                "los tiempos de impacto exigen el flujo de Thomson"
+            )
+        sturm_normalizado_cheeger_red = flujo_tipado.get(
+            "sturm_normalizado_cheeger", False
+        )
+        if not isinstance(sturm_normalizado_cheeger_red, bool):
+            raise ValueError(
+                "el sandwich normalizado no es un booleano"
+            )
+        if (
+            sturm_normalizado_cheeger_red
+            and not kemeny_hitting_commute_red
+        ):
+            raise ValueError(
+                "el sandwich normalizado exige los tiempos de impacto"
+            )
+        kemeny_hitting_platonicos_red = flujo_tipado.get(
+            "kemeny_hitting_platonicos", False
+        )
+        if not isinstance(kemeny_hitting_platonicos_red, bool):
+            raise ValueError(
+                "el Kemeny de las platonicas no es un booleano"
+            )
+        if (
+            kemeny_hitting_platonicos_red
+            and not sturm_normalizado_cheeger_red
+        ):
+            raise ValueError(
+                "el Kemeny de las platonicas exige el sandwich normalizado"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -18012,6 +18680,9 @@ def verificar_red(
             shapley_resistivo_foster_red,
             sandwich_sturm_conectividad_red,
             flujo_thomson_platonicos_red,
+            kemeny_hitting_commute_red,
+            sturm_normalizado_cheeger_red,
+            kemeny_hitting_platonicos_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

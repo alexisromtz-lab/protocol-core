@@ -3936,6 +3936,9 @@ def _red_de_prueba(
     shapley_resistivo_foster: bool = False,
     sandwich_sturm_conectividad: bool = False,
     flujo_thomson_platonicos: bool = False,
+    kemeny_hitting_commute: bool = False,
+    sturm_normalizado_cheeger: bool = False,
+    kemeny_hitting_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4041,6 +4044,9 @@ def _red_de_prueba(
             shapley_resistivo_foster,
             sandwich_sturm_conectividad,
             flujo_thomson_platonicos,
+            kemeny_hitting_commute,
+            sturm_normalizado_cheeger,
+            kemeny_hitting_platonicos,
         ),
     )
 
@@ -7533,6 +7539,185 @@ def _auto_test_anillo39(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo40(directorio: str) -> int:
+    """Ejercita impacto, sandwich normalizado y Kemeny platonico (40).
+
+    Sobre el mismo `K4` sintetico el anillo 40a resuelve los sistemas de
+    primer paso y obtiene `H(u, v) = 3` en las doce parejas ordenadas, con
+    conmutacion `H + H = 6 = 2 m R_eff` y constante de Kemeny `9/4`. El 40b
+    cierra `4/9 < mu_2 = 4/3 <= 4/3` con conductancia `phi = 2/3` y la cota de
+    Cheeger-Mohar. El 40c certifica que el perfil de impacto es constante por
+    distancia y que `K = d T_1 = 9/4`. La cascada rechaza una bandera sin su
+    dependencia y la red revalida por la puerta de atras.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+        tellegen_ortogonal_ciclo_corte=True,
+        cota_kirchhoff_conectividad=True,
+        wiener_kirchhoff_platonicos=True,
+        shapley_resistivo_foster=True,
+        sandwich_sturm_conectividad=True,
+        flujo_thomson_platonicos=True,
+        kemeny_hitting_commute=True,
+        sturm_normalizado_cheeger=True,
+        kemeny_hitting_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("hitting_kemenys") != [[9, 4]]
+        or datos.get("hitting_valores") != [[3, 1]] * 12
+        or datos.get("hitting_conmutaciones") != [[6, 1]] * 12
+        or datos.get("hitting_resistencias") != [[1, 2]] * 12
+        or datos.get("hitting_faraday") != [[6, 1]] * 12
+        or datos.get("hitting_dos_vias_cierra") is not True
+        or datos.get("hitting_recurrencia_cierra") is not True
+        or datos.get("hitting_conmutacion_cierra") is not True
+        or datos.get("hitting_kemeny_cierra") is not True
+        or datos.get("hitting_resistencia_simetrica") is not True
+        or datos.get("normalizado_vertices") != [4]
+        or datos.get("normalizado_aristas") != [6]
+        or datos.get("normalizado_kemenys") != [[9, 4]]
+        or datos.get("normalizado_inferiores") != [[4, 9]]
+        or datos.get("normalizado_superiores") != [[4, 3]]
+        or datos.get("normalizado_raices_inferiores") != [0]
+        or datos.get("normalizado_raices_entre") != [1]
+        or datos.get("normalizado_igualdades") != [True]
+        or datos.get("normalizado_degenerados") != [False]
+        or datos.get("normalizado_enumeradas") != [True]
+        or datos.get("normalizado_conductancias") != [[2, 3]]
+        or datos.get("normalizado_cheegers_inferiores") != [[2, 9]]
+        or datos.get("normalizado_cheegers_superiores") != [[4, 3]]
+        or datos.get("normalizado_raices_cheeger_inferiores") != [0]
+        or datos.get("normalizado_raices_cheeger") != [1]
+        or datos.get("normalizado_sandwich_cierra") is not True
+        or datos.get("normalizado_cheeger_cierra") is not True
+        or datos.get("normalizado_igualdad_cierra") is not True
+        or datos.get("platonicos_vertices") != [4]
+        or datos.get("platonicos_aristas") != [6]
+        or datos.get("platonicos_kemenys") != [[9, 4]]
+        or datos.get("platonicos_trazas_inversas") != [[3, 4]]
+        or datos.get("platonicos_regulares") != [True]
+        or datos.get("platonicos_espectrales") != [[9, 4]]
+        or datos.get("platonicos_distancias") != [[1]]
+        or datos.get("platonicos_perfiles") != [[[3, 1]]]
+        or datos.get("platonicos_minimos") != [[3, 1]]
+        or datos.get("platonicos_maximos") != [[3, 1]]
+        or datos.get("platonicos_medias") != [[3, 1]]
+        or datos.get("platonicos_uniformidades") != [True]
+        or datos.get("platonicos_simetrias") != [True]
+        or datos.get("platonicos_conmutacion_cierra") is not True
+        or datos.get("platonicos_espectral_cierra") is not True
+        or datos.get("platonicos_kemeny_cierra") is not True
+        or datos.get("platonicos_simetria_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 40 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 40 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("kemeny_hitting_commute", "flujo_thomson_platonicos"),
+        ("sturm_normalizado_cheeger", "kemeny_hitting_commute"),
+        ("kemeny_hitting_platonicos", "sturm_normalizado_cheeger"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 40 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -7713,7 +7898,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # y flujo de Thomson) pasan por el verificador.
         if _auto_test_anillo39(segundo) != 0:
             return 1
-        print("AUTOTEST | 38 comprobaciones | conforme")
+        # 39 · los casos sinteticos del anillo 40 (impacto, sandwich
+        # normalizado y Kemeny platonico) pasan por el verificador.
+        if _auto_test_anillo40(segundo) != 0:
+            return 1
+        print("AUTOTEST | 39 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

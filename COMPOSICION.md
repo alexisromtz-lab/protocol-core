@@ -2880,6 +2880,114 @@ un byte en cualquiera de ellos incluso después de rehashear el digest
 `59cadba4…`.
 
 
+### Tiempos de impacto, sandwich normalizado y Kemeny de las platónicas
+
+El anillo 40 apila tres lecturas nuevas sobre el 39: el tiempo medio de
+impacto con su identidad de conmutación, el sandwich de Sturm sobre el
+laplaciano **normalizado** con la cota isoperimétrica de Cheeger–Mohar, y la
+constante de Kemeny exacta de los cinco sólidos de Platón. Las tres siguen en
+`int` y `Fraction`, sin `float`, sin raíces y sin red. La cascada opt-in es
+`flujo_thomson_platonicos` → `kemeny_hitting_commute` (40a) →
+`sturm_normalizado_cheeger` (40b) → `kemeny_hitting_platonicos` (40c).
+
+**40a — el tiempo medio de impacto.** En una componente conexa `C` con `m`
+aristas y grados `d`, el tiempo medio de impacto `H(u, v)` se obtiene
+resolviendo el sistema reducido de las ecuaciones de primer paso
+
+    d_u h_u − Σ_{w ~ u} h_w = d_u,   h_v = 0,
+
+sobre `C ∖ {v}`, con eliminación de Gauss exacta. Esa vía es independiente de
+la fórmula de la pseudo-inversa que ya publicó el 33b; el certificado exige que
+ambas coincidan en cada par ordenado. Sobre la matriz resultante comprueba la
+recurrencia `(P H)_{uv} = H_{uv} − 1`, la conmutación de
+Chandra–Davis–Greenshtein
+
+    H(u, v) + H(v, u) = 2 m R_eff(u, v),
+
+y la constante de Kemeny
+
+    K = Σ_v (d_v / 2m) H(u, v),
+
+independiente del origen `u`. El impacto no es simétrico aunque la resistencia
+sí lo sea: en `P₄`, `H(0, 1) = 1` pero `H(1, 0) = 5`, mientras
+`R_eff(0, 1) = R_eff(1, 0)`.
+
+| grafo | `K` | impacto extremo |
+|---|---|---|
+| `K₄` | `9/4` | todos `3` |
+| `C₄` | `5/2` | `H(0, 2) = 4` |
+| `P₄` | `19/6` | `H(0, 3) = H(3, 0) = 9` |
+| pata `K₁,₃` más arista | `61/24` | `H(2, 3) = 9` |
+
+**40b — el sandwich normalizado y Cheeger–Mohar.** Con
+`L_norm = D^{−1/2} L D^{−1/2}` el laplaciano normalizado, sus autovalores
+`μ_i` son las raíces del polinomio generalizado entero `Q(t) = det(tD − L)`.
+El certificado lo evalúa por determinantes enteros en `t = 0, …, n`, interpola
+sobre `Fraction` y divide por `t` para obtener `Q̃(t) = Q(t)/t`, mónico y de
+coeficientes enteros, que conserva `μ₂, …, μ_n`. Como
+
+    K = Σ_{i=2}^n 1/μ_i
+
+y `μ₂` es el menor autovalor no nulo, se sigue el sandwich racional
+
+    1/K < μ₂ ≤ (n−1)/K,
+
+con igualdad superior solo en el grafo completo. La secuencia de Sturm de
+`Q̃` certifica cero raíces en `(0, 1/K]` y al menos una en `(1/K, (n−1)/K]`.
+La conductancia `φ = min_S corte(S)/vol(S)` cierra además
+
+    φ²/2 ≤ μ₂ ≤ 2φ,
+
+la desigualdad de Cheeger–Mohar; se enumera solo en componentes con `n ≤ 12`.
+El caso `n = 2` es degenerado y se relaja con `μ₂ = 1/K = (n−1)/K`.
+
+| grafo | `K` | `1/K` | `(n−1)/K` | `φ` |
+|---|---|---|---|---|
+| `K₄` | `9/4` | `4/9` | `4/3` (igualdad) | `2/3` |
+| `Q₃` | `29/4` | `4/29` | `28/29` | `1/3` |
+| `K₂,₂,₂` | `13/3` | `3/13` | `15/13` | `1/2` |
+| ICO | `35/3` | `3/35` | `33/35` | `1/3` |
+| DOD | `137/5` | `5/137` | `95/137` | no enumerada |
+
+En el dodecaedro el intervalo `(5/137, 95/137]` contiene dos raíces distintas,
+más de lo que el contrato exige, y la conductancia no se enumera porque
+`n = 20 > 12`.
+
+**40c — la simetría impacto–resistencia y el Kemeny de las platónicas.** En los
+cinco sólidos de Platón, que son distancia-regulares, el perfil de impacto
+depende solo de la distancia: todas las parejas ordenadas a una misma distancia
+comparten `H(u, v)`. Con `T₁ = Σ_i 1/λ_i` y grado constante `d`, la identidad
+espectral `μ_i = λ_i/d` da
+
+    K = Σ_{i=2}^n 1/μ_i = d T₁,
+
+de modo que la constante de Kemeny se cruza con la traza inversa del
+laplaciano combinatorio ya publicada por el 38b. La simetría
+impacto–resistencia es la conmutación `H(u, v) + H(v, u) = 2m R_eff`; la
+uniformidad por distancia y la simetría del perfil se publican como
+observaciones, sin imponerse a redes regulares arbitrarias.
+
+| sólido | `K` | `T₁` | perfil `H` por distancia |
+|---|---|---|---|
+| tetraedro | `9/4` | `3/4` | `(3)` |
+| cubo | `29/4` | `29/12` | `(7, 9, 10)` |
+| octaedro | `13/3` | `13/12` | `(5, 6)` |
+| icosaedro | `35/3` | `7/3` | `(11, 14, 15)` |
+| dodecaedro | `137/5` | `137/15` | `(19, 27, 32, 34, 35)` |
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 40 y los digests de los
+anillos 5 a 39 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38 y `59cadba4…` del 39 intactas
+(P-401j). La cascada rechaza una bandera sin su lectura previa (P-401h) y el
+verificador autónomo recalcula la matriz de impactos, los dos extremos del
+sandwich normalizado y la traza inversa de las platónicas, refutando la
+mutación de un byte en cualquiera de ellos incluso después de rehashear el
+digest (P-401i). Con las tres banderas encendidas la red de cuatro módulos
+firma `c8ec77bf…`.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada

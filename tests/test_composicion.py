@@ -174,6 +174,9 @@ from protocol.composicion import (  # noqa: E402
     _shapley_resistivo_foster,
     _sandwich_sturm_conectividad,
     _flujo_thomson_platonicos,
+    _kemeny_hitting_commute,
+    _sturm_normalizado_cheeger,
+    _kemeny_hitting_platonicos,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14446,6 +14449,9 @@ class TestRedAnillo31(_unittest.TestCase):
         shapley_resistivo_foster: bool = False,
         sandwich_sturm_conectividad: bool = False,
         flujo_thomson_platonicos: bool = False,
+        kemeny_hitting_commute: bool = False,
+        sturm_normalizado_cheeger: bool = False,
+        kemeny_hitting_platonicos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14560,6 +14566,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 shapley_resistivo_foster=shapley_resistivo_foster,
                 sandwich_sturm_conectividad=sandwich_sturm_conectividad,
                 flujo_thomson_platonicos=flujo_thomson_platonicos,
+                kemeny_hitting_commute=kemeny_hitting_commute,
+                sturm_normalizado_cheeger=sturm_normalizado_cheeger,
+                kemeny_hitting_platonicos=kemeny_hitting_platonicos,
             ),
         )
 
@@ -18675,4 +18684,543 @@ class TestRedAnillo39(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-391j | anillos 5-38 intactos byte a byte | "
             "5 digests\n"
+        )
+
+
+class TestRedAnillo40(_unittest.TestCase):
+    """Falsadores del anillo 40: impacto, sandwich normalizado y Kemeny."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K3 = TestRedAnillo36._K3
+    _K4 = TestRedAnillo36._K4
+    _C4 = TestRedAnillo36._C4
+    _P4 = TestRedAnillo36._P4
+    _P3 = TestRedAnillo36._P3
+    _K13 = TestRedAnillo36._K13
+    _PAW = TestRedAnillo36._PAW
+    _K2 = TestRedAnillo36._K2
+    _TET = TestRedAnillo36._TET
+    _CUBE = TestRedAnillo36._CUBE
+    _OCT = TestRedAnillo36._OCT
+    _ICO = TestRedAnillo36._ICO
+    _DOD = TestRedAnillo36._DOD
+
+    _SOLIDOS = (
+        ("tetraedro", _TET, 4, 6),
+        ("cubo", _CUBE, 8, 12),
+        ("octaedro", _OCT, 6, 12),
+        ("icosaedro", _ICO, 12, 30),
+        ("dodecaedro", _DOD, 20, 30),
+    )
+
+    _KEMENY = (
+        ("tetraedro", _TET, 4, _Fraction(9, 4), 1),
+        ("cubo", _CUBE, 8, _Fraction(29, 4), 1),
+        ("octaedro", _OCT, 6, _Fraction(13, 3), 1),
+        ("icosaedro", _ICO, 12, _Fraction(35, 3), 1),
+        ("dodecaedro", _DOD, 20, _Fraction(137, 5), 2),
+    )
+
+    _PLATONICOS = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            6,
+            _Fraction(9, 4),
+            _Fraction(3, 4),
+            (1,),
+            (_Fraction(3),),
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            12,
+            _Fraction(29, 4),
+            _Fraction(29, 12),
+            (1, 2, 3),
+            (_Fraction(7), _Fraction(9), _Fraction(10)),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            12,
+            _Fraction(13, 3),
+            _Fraction(13, 12),
+            (1, 2),
+            (_Fraction(5), _Fraction(6)),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            30,
+            _Fraction(35, 3),
+            _Fraction(7, 3),
+            (1, 2, 3),
+            (_Fraction(11), _Fraction(14), _Fraction(15)),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            30,
+            _Fraction(137, 5),
+            _Fraction(137, 15),
+            (1, 2, 3, 4, 5),
+            (
+                _Fraction(19),
+                _Fraction(27),
+                _Fraction(32),
+                _Fraction(34),
+                _Fraction(35),
+            ),
+        ),
+    )
+
+    _CHEEGER = (
+        ("K4", _K4, 4, _Fraction(2, 3), 1),
+        ("C4", _C4, 4, _Fraction(1, 2), 2),
+        ("P4", _P4, 4, _Fraction(1, 3), 1),
+        ("P3", _P3, 3, _Fraction(1), 2),
+        ("pata", _PAW, 4, _Fraction(1, 2), 1),
+        ("cubo", _CUBE, 8, _Fraction(1, 3), 3),
+        ("octaedro", _OCT, 6, _Fraction(1, 2), 2),
+        ("icosaedro", _ICO, 12, _Fraction(1, 3), 1),
+    )
+
+    def _completa(self):
+        return self._red(
+            4,
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+            arboles_generadores_kirchhoff=True,
+            invariantes_vieta_espectrales=True,
+            dualidad_resistiva_planar=True,
+            impedancia_transferencia_kirchhoff=True,
+            momentos_newton_girard=True,
+            euler_resistivo_platonicos=True,
+            tellegen_ortogonal_ciclo_corte=True,
+            cota_kirchhoff_conectividad=True,
+            wiener_kirchhoff_platonicos=True,
+            shapley_resistivo_foster=True,
+            sandwich_sturm_conectividad=True,
+            flujo_thomson_platonicos=True,
+            kemeny_hitting_commute=True,
+            sturm_normalizado_cheeger=True,
+            kemeny_hitting_platonicos=True,
+        )
+
+    def test_p401a_el_impacto_resuelve_los_sistemas_de_primer_paso(
+        self,
+    ) -> None:
+        hitting = _kemeny_hitting_commute(self._K4, 4)
+        self.assertEqual(
+            hitting.pares,
+            tuple(
+                (origen, destino)
+                for origen in range(4)
+                for destino in range(4)
+                if origen != destino
+            ),
+        )
+        self.assertEqual(hitting.hitting, (_Fraction(3),) * 12)
+        self.assertEqual(hitting.conmutaciones, (_Fraction(6),) * 12)
+        self.assertEqual(hitting.resistencias, (_Fraction(1, 2),) * 12)
+        self.assertEqual(hitting.faraday, (_Fraction(6),) * 12)
+        self.assertEqual(hitting.kemenys, (_Fraction(9, 4),))
+        self.assertTrue(hitting.dos_vias_cierra)
+        self.assertTrue(hitting.recurrencia_cierra)
+        self.assertTrue(hitting.conmutacion_cierra)
+        self.assertTrue(hitting.kemeny_cierra)
+        self.assertTrue(hitting.resistencia_simetrica)
+        _sys.stderr.write(
+            "MEDICION | P-401a | H=3, H+H=6=2mR_eff y K=9/4 en K4 | "
+            "Fraction\n"
+        )
+
+    def test_p401b_el_impacto_es_asimetrico_y_la_resistencia_simetrica(
+        self,
+    ) -> None:
+        for aristas, num_vertices, maximo in (
+            (self._P4, 4, _Fraction(9)),
+            (self._PAW, 4, _Fraction(9)),
+            (self._C4, 4, _Fraction(4)),
+            (self._K13, 4, _Fraction(6)),
+        ):
+            hitting = _kemeny_hitting_commute(aristas, num_vertices)
+            self.assertEqual(
+                max(hitting.hitting),
+                maximo,
+                aristas,
+            )
+            self.assertTrue(hitting.dos_vias_cierra, aristas)
+            self.assertTrue(hitting.recurrencia_cierra, aristas)
+            self.assertTrue(hitting.conmutacion_cierra, aristas)
+            self.assertTrue(hitting.kemeny_cierra, aristas)
+            self.assertTrue(hitting.resistencia_simetrica, aristas)
+            for (origen, destino), valor, conmutacion, resistencia in zip(
+                hitting.pares,
+                hitting.hitting,
+                hitting.conmutaciones,
+                hitting.resistencias,
+            ):
+                self.assertEqual(
+                    conmutacion,
+                    valor
+                    + hitting.hitting[
+                        hitting.pares.index((destino, origen))
+                    ],
+                )
+                self.assertGreater(valor, _Fraction(0))
+                self.assertEqual(
+                    conmutacion,
+                    2 * (len(aristas)) * resistencia,
+                )
+        camino = _kemeny_hitting_commute(self._P4, 4)
+        pares = dict(zip(camino.pares, camino.hitting))
+        self.assertEqual(pares[(0, 1)], _Fraction(1))
+        self.assertEqual(pares[(1, 0)], _Fraction(5))
+        self.assertEqual(pares[(0, 3)], _Fraction(9))
+        self.assertEqual(pares[(3, 0)], _Fraction(9))
+        self.assertNotEqual(pares[(0, 1)], pares[(1, 0)])
+        _sys.stderr.write(
+            "MEDICION | P-401b | H(0,1)=1 != H(1,0)=5 y R_eff simetrica | "
+            "Fraction\n"
+        )
+
+    def test_p401c_la_constante_de_kemeny_no_depende_del_origen(
+        self,
+    ) -> None:
+        for aristas, num_vertices, valor in (
+            (self._K4, 4, _Fraction(9, 4)),
+            (self._C4, 4, _Fraction(5, 2)),
+            (self._P4, 4, _Fraction(19, 6)),
+            (self._P3, 3, _Fraction(3, 2)),
+            (self._PAW, 4, _Fraction(61, 24)),
+            (self._K13, 4, _Fraction(5, 2)),
+            (self._K2, 2, _Fraction(1, 2)),
+        ):
+            hitting = _kemeny_hitting_commute(aristas, num_vertices)
+            self.assertEqual(hitting.kemenys, (valor,), aristas)
+            self.assertTrue(hitting.kemeny_cierra, aristas)
+        vacia = _kemeny_hitting_commute((), 3)
+        self.assertEqual(vacia.kemenys, (_Fraction(0),) * 3)
+        self.assertEqual(vacia.pares, ())
+        self.assertEqual(vacia.hitting, ())
+        _sys.stderr.write(
+            "MEDICION | P-401c | K4=9/4 C4=5/2 P4=19/6 pata=61/24 | "
+            "Fraction\n"
+        )
+
+    def test_p401d_el_sandwich_normalizado_es_racional_y_estricto(
+        self,
+    ) -> None:
+        for nombre, aristas, numero, kemeny, entre in self._KEMENY:
+            normalizado = _sturm_normalizado_cheeger(aristas, numero)
+            self.assertEqual(normalizado.kemenys, (kemeny,), nombre)
+            self.assertEqual(
+                normalizado.inferiores, (_Fraction(1) / kemeny,), nombre
+            )
+            self.assertEqual(
+                normalizado.superiores,
+                (_Fraction(numero - 1) / kemeny,),
+                nombre,
+            )
+            self.assertEqual(normalizado.vertices, (numero,), nombre)
+            self.assertEqual(normalizado.raices_inferiores, (0,), nombre)
+            self.assertEqual(normalizado.raices_entre, (entre,), nombre)
+            self.assertEqual(
+                normalizado.igualdades,
+                (numero == 4 and aristas == self._TET,),
+                nombre,
+            )
+            self.assertEqual(normalizado.degenerados, (False,), nombre)
+            self.assertTrue(normalizado.sandwich_cierra, nombre)
+            self.assertTrue(normalizado.igualdad_cierra, nombre)
+        for aristas, numero in (
+            (self._K4, 4),
+            (self._C4, 4),
+            (self._P4, 4),
+            (self._PAW, 4),
+            (self._P3, 3),
+        ):
+            normalizado = _sturm_normalizado_cheeger(aristas, numero)
+            self.assertLess(
+                normalizado.inferiores[0], normalizado.superiores[0]
+            )
+            self.assertEqual(normalizado.raices_inferiores, (0,))
+            self.assertGreaterEqual(normalizado.raices_entre[0], 1)
+        _sys.stderr.write(
+            "MEDICION | P-401d | 1/K < mu_2 <= (n-1)/K con igualdad solo "
+            "en K4 | Fraction\n"
+        )
+
+    def test_p401e_cheeger_mohar_encierra_el_autovalor_normalizado(
+        self,
+    ) -> None:
+        for nombre, aristas, numero, phi, entre in self._CHEEGER:
+            normalizado = _sturm_normalizado_cheeger(aristas, numero)
+            self.assertEqual(normalizado.conductancias, (phi,), nombre)
+            self.assertEqual(
+                normalizado.cheegers_inferiores,
+                (phi * phi / 2,),
+                nombre,
+            )
+            self.assertEqual(
+                normalizado.cheegers_superiores, (2 * phi,), nombre
+            )
+            self.assertEqual(
+                normalizado.raices_cheeger_inferiores, (0,), nombre
+            )
+            self.assertEqual(
+                normalizado.raices_cheeger, (entre,), nombre
+            )
+            self.assertEqual(normalizado.enumeradas, (True,), nombre)
+            self.assertLessEqual(phi, _Fraction(1), nombre)
+            self.assertTrue(normalizado.cheeger_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-401e | phi^2/2 <= mu_2 <= 2 phi con phi exacta | "
+            "Fraction\n"
+        )
+
+    def test_p401f_los_bordes_degenerados_y_las_redes_grandes_cierran(
+        self,
+    ) -> None:
+        borde = _sturm_normalizado_cheeger(self._K2, 2)
+        self.assertEqual(borde.inferiores, (_Fraction(2),))
+        self.assertEqual(borde.superiores, (_Fraction(2),))
+        self.assertEqual(borde.raices_inferiores, (1,))
+        self.assertEqual(borde.raices_entre, (0,))
+        self.assertEqual(borde.degenerados, (True,))
+        self.assertEqual(borde.igualdades, (True,))
+        self.assertTrue(borde.sandwich_cierra)
+        grande = _sturm_normalizado_cheeger(self._DOD, 20)
+        self.assertEqual(grande.enumeradas, (False,))
+        self.assertEqual(grande.conductancias, (_Fraction(0),))
+        self.assertEqual(grande.cheegers_inferiores, (_Fraction(0),))
+        self.assertEqual(grande.cheegers_superiores, (_Fraction(0),))
+        self.assertEqual(grande.raices_cheeger, (0,))
+        self.assertTrue(grande.sandwich_cierra)
+        self.assertTrue(grande.cheeger_cierra)
+        separada = _sturm_normalizado_cheeger(((0, 1), (2, 3)), 4)
+        self.assertEqual(
+            separada.kemenys, (_Fraction(1, 2), _Fraction(1, 2))
+        )
+        self.assertEqual(
+            separada.conductancias, (_Fraction(1), _Fraction(1))
+        )
+        self.assertTrue(separada.sandwich_cierra)
+        vacia = _sturm_normalizado_cheeger((), 3)
+        self.assertEqual(vacia.kemenys, (_Fraction(0),) * 3)
+        self.assertEqual(vacia.degenerados, (True, True, True))
+        self.assertEqual(vacia.enumeradas, (False, False, False))
+        self.assertTrue(vacia.sandwich_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-401f | n=2, n>12, red separada y vacia cierran | "
+            "int\n"
+        )
+
+    def test_p401g_los_platonicos_tienen_kemeny_exacto_y_perfil_uniforme(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            cantidad,
+            kemeny,
+            traza,
+            distancias,
+            perfil,
+        ) in self._PLATONICOS:
+            platonicos = _kemeny_hitting_platonicos(aristas, numero)
+            self.assertEqual(platonicos.vertices, (numero,), nombre)
+            self.assertEqual(platonicos.aristas, (cantidad,), nombre)
+            self.assertEqual(platonicos.kemenys, (kemeny,), nombre)
+            self.assertEqual(
+                platonicos.trazas_inversas, (traza,), nombre
+            )
+            self.assertEqual(platonicos.regulares, (True,), nombre)
+            self.assertEqual(platonicos.espectrales, (kemeny,), nombre)
+            self.assertEqual(platonicos.distancias, (distancias,), nombre)
+            self.assertEqual(platonicos.perfiles, (perfil,), nombre)
+            self.assertEqual(
+                platonicos.minimos, (min(perfil),), nombre
+            )
+            self.assertEqual(
+                platonicos.maximos, (max(perfil),), nombre
+            )
+            hitting = _kemeny_hitting_commute(aristas, numero)
+            self.assertEqual(
+                platonicos.medias,
+                (
+                    sum(hitting.hitting, _Fraction(0))
+                    / len(hitting.hitting),
+                ),
+                nombre,
+            )
+            self.assertEqual(platonicos.minimos, (min(hitting.hitting),))
+            self.assertEqual(platonicos.maximos, (max(hitting.hitting),))
+            self.assertEqual(platonicos.uniformidades, (True,), nombre)
+            self.assertEqual(platonicos.simetrias, (True,), nombre)
+            self.assertTrue(platonicos.conmutacion_cierra, nombre)
+            self.assertTrue(platonicos.espectral_cierra, nombre)
+            self.assertTrue(platonicos.kemeny_cierra, nombre)
+            self.assertTrue(platonicos.simetria_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-401g | K = d T_1 y perfil por distancia en las "
+            "cinco platonicas | Fraction\n"
+        )
+
+    def test_p401h_la_cascada_de_indicadores_es_estricta(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, kemeny_hitting_commute=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, sturm_normalizado_cheeger=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, kemeny_hitting_platonicos=True)
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "kemeny_hitting_commute",
+            "sturm_normalizado_cheeger",
+            "kemeny_hitting_platonicos",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for prefijo in ("hitting_", "normalizado_", "platonicos_"):
+            self.assertTrue(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-401h | cascada 40a -> 40b -> 40c estricta | "
+            "ContratoViolado\n"
+        )
+
+    def test_p401i_el_verificador_refuta_mutaciones_de_un_byte(
+        self,
+    ) -> None:
+        red = self._completa()
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        objetivos = (
+            ("hitting_valores", 0, 0),
+            ("normalizado_superiores", 0, 0),
+            ("platonicos_kemenys", 0, 0),
+        )
+        for clave, indice, posicion in objetivos:
+            alterado = _json.loads(_json.dumps(datos))
+            descomposicion = alterado["descomposiciones_mobius"][0]
+            descomposicion[clave][indice][posicion] += 1
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        _sys.stderr.write(
+            "MEDICION | P-401i | mutacion de H, mu_2 y K platonicos "
+            "rehasheada | ContratoViolado\n"
+        )
+
+    def test_p401j_la_no_regresion_de_los_anillos_5_a_39(self) -> None:
+        base_34 = dict(
+            distribucion_contingencia_lodf=True,
+            metrica_biarmonica_red=True,
+            amortiguamiento_capacitivo_red=True,
+            contingencia_doble_woodbury=True,
+            curvatura_resistencia_devriendt=True,
+            momentos_espectrales_superiores=True,
+            metrica_resistencia_foster=True,
+            tiempos_impacto_kemeny=True,
+            sensibilidad_kirchhoff_braess=True,
+            atribucion_energia_kirchhoff=True,
+            impedancia_multiterminal=True,
+            cheeger_resistivo_corte=True,
+        )
+        self.assertEqual(
+            self._red(4).digest(),
+            "7e0efde114b8b34daf5e48be8fe994939a8ad5224b609f943ed9a56239651b04",
+        )
+        self.assertEqual(
+            self._red(4, **base_34).digest(),
+            "44e8ca6c4075788d5538ce2e5a4ce60745cab6bb46f1a7b60a46ba332152b89a",
+        )
+        anillo_35 = self._red(
+            4,
+            **base_34,
+            participacion_biarmonica=True,
+            divergencia_foster_kirchhoff=True,
+            dualidad_platonicas=True,
+        )
+        self.assertEqual(
+            anillo_35.digest(),
+            "4082107052100eb66adbae1bdf1b4422471e3004123cdc0d68b62466ee6a1dea",
+        )
+        self.assertEqual(
+            TestRedAnillo36._completa(self).digest(),
+            "05e2c231c62b61daf006f7b02bb05b0f0757df4df92dfd8e1858b57b0ba79790",
+        )
+        self.assertEqual(
+            TestRedAnillo37._completa(self).digest(),
+            "65f46cc715946e440452371c2161ec40656125553699c592b51c448a85b0b215",
+        )
+        self.assertEqual(
+            TestRedAnillo38._completa(self).digest(),
+            "a8a71e74b0b46e1101a66c8a6dfb92d4f70b70cc649c327b21013d3bccd32c59",
+        )
+        self.assertEqual(
+            TestRedAnillo39._completa(self).digest(),
+            "59cadba4d7a27a61eab634dab37a2a00452a6078961649e5f315e148754acbbb",
+        )
+        completa = self._completa()
+        self.assertEqual(
+            completa.digest(),
+            "c8ec77bf57327220d31411d8adeaf451b3e5c6776a46ef2f2e8aba91e9b50cd7",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(completa)).digest(),
+            completa.digest(),
+        )
+        plantilla = self._plantilla()
+        plantilla.verificar_red(a_dict_red(completa), self._procedencia(completa))
+        _sys.stderr.write(
+            "MEDICION | P-401j | anillos 5-39 intactos y anillo 40 exacto | "
+            "8 digests\n"
         )
