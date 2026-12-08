@@ -183,6 +183,9 @@ from protocol.composicion import (  # noqa: E402
     _kirchhoff_menor_forests,
     _energia_dirichlet_armonicas,
     _arboles_generadores_platonicos,
+    _reduccion_kron_schur,
+    _foster_ciclos_ortogonalidad,
+    _antipodal_espectral_platonicos,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14464,6 +14467,9 @@ class TestRedAnillo31(_unittest.TestCase):
         kirchhoff_menor_forests: bool = False,
         energia_dirichlet_armonicas: bool = False,
         arboles_generadores_platonicos: bool = False,
+        reduccion_kron_schur: bool = False,
+        foster_ciclos_ortogonalidad: bool = False,
+        antipodal_espectral_platonicos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14589,6 +14595,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 arboles_generadores_platonicos=(
                     arboles_generadores_platonicos
                 ),
+                reduccion_kron_schur=reduccion_kron_schur,
+                foster_ciclos_ortogonalidad=foster_ciclos_ortogonalidad,
+                antipodal_espectral_platonicos=antipodal_espectral_platonicos,
             ),
         )
 
@@ -20447,5 +20456,761 @@ class TestRedAnillo42(_unittest.TestCase):
         plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
         _sys.stderr.write(
             "MEDICION | P-421i | mutaciones rehasheadas y anillos 5-41 "
+            "intactos | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo43(_unittest.TestCase):
+    """Falsadores del anillo 43: Kron-Schur, Foster y espectro antipodal."""
+
+    _red = TestRedAnillo31._red
+    _etapa = TestRedAnillo31._etapa
+    _plantilla = TestRedAnillo31._plantilla
+    _procedencia = TestRedAnillo31._procedencia
+
+    _K2 = TestRedAnillo36._K2
+    _K4 = TestRedAnillo36._K4
+    _C4 = TestRedAnillo36._C4
+    _TET = TestRedAnillo36._TET
+    _CUBE = TestRedAnillo36._CUBE
+    _OCT = TestRedAnillo36._OCT
+    _ICO = TestRedAnillo36._ICO
+    _DOD = TestRedAnillo36._DOD
+
+    _SOLIDOS = TestRedAnillo42._SOLIDOS
+    _BIARMONICO = TestRedAnillo42._BIARMONICO
+
+    _KRON = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            16,
+            _Fraction(8),
+            _Fraction(2),
+            _Fraction(3),
+            _Fraction(16, 3),
+            (_Fraction(1, 2), _Fraction(1, 2), _Fraction(1, 2)),
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            384,
+            _Fraction(224),
+            _Fraction(12, 7),
+            _Fraction(114),
+            _Fraction(64, 19),
+            (_Fraction(7, 12), _Fraction(7, 12), _Fraction(3, 4)),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            384,
+            _Fraction(192),
+            _Fraction(2),
+            _Fraction(56),
+            _Fraction(48, 7),
+            (_Fraction(1, 2), _Fraction(5, 12), _Fraction(5, 12)),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            5184000,
+            _Fraction(1900800),
+            _Fraction(30, 11),
+            _Fraction(522720),
+            _Fraction(1200, 121),
+            (_Fraction(11, 30), _Fraction(11, 30), _Fraction(11, 30)),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            5184000,
+            _Fraction(3283200),
+            _Fraction(30, 19),
+            _Fraction(1905120),
+            _Fraction(400, 147),
+            (_Fraction(19, 30), _Fraction(9, 10), _Fraction(19, 30)),
+        ),
+    )
+
+    _FOSTER = (
+        ("tetraedro", _TET, 4, 3, 3),
+        ("cubo", _CUBE, 8, 5, 7),
+        ("octaedro", _OCT, 6, 7, 5),
+        ("icosaedro", _ICO, 12, 19, 11),
+        ("dodecaedro", _DOD, 20, 11, 19),
+    )
+
+    _POLINOMIOS = (
+        ("tetraedro", _TET, 4, 16, (((0, 1), 1), ((-4, 1), 3))),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            384,
+            (((0, 1), 1), ((-2, 1), 3), ((-4, 1), 3), ((-6, 1), 1)),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            384,
+            (((0, 1), 1), ((-4, 1), 3), ((-6, 1), 2)),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            5184000,
+            (((0, 1), 1), ((20, -10, 1), 3), ((-6, 1), 5)),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            5184000,
+            (
+                ((0, 1), 1),
+                ((4, -6, 1), 3),
+                ((-2, 1), 5),
+                ((-3, 1), 4),
+                ((-5, 1), 4),
+            ),
+        ),
+    )
+
+    _ANTIPODAL = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            (1, 3),
+            (0, 3),
+            (_Fraction(0), _Fraction(3, 2)),
+            _Fraction(3, 2),
+            _Fraction(3, 4),
+            (_Fraction(1, 2), _Fraction(1, 2), _Fraction(1, 2)),
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            (1, 3, 3, 1),
+            (0, 3, 3, 1),
+            (
+                _Fraction(0),
+                _Fraction(7, 4),
+                _Fraction(9, 4),
+                _Fraction(5, 6),
+            ),
+            _Fraction(29, 6),
+            _Fraction(29, 12),
+            (_Fraction(5, 6),),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            (1, 4, 1),
+            (0, 4, 1),
+            (_Fraction(0), _Fraction(5, 3), _Fraction(1, 2)),
+            _Fraction(13, 6),
+            _Fraction(13, 12),
+            (_Fraction(1, 2),),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            (1, 5, 5, 1),
+            (0, 5, 5, 1),
+            (
+                _Fraction(0),
+                _Fraction(11, 6),
+                _Fraction(7, 3),
+                _Fraction(1, 2),
+            ),
+            _Fraction(14, 3),
+            _Fraction(7, 3),
+            (_Fraction(1, 2),),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            (1, 3, 6, 6, 3, 1),
+            (0, 3, 6, 6, 3, 1),
+            (
+                _Fraction(0),
+                _Fraction(19, 10),
+                _Fraction(27, 5),
+                _Fraction(32, 5),
+                _Fraction(17, 5),
+                _Fraction(7, 6),
+            ),
+            _Fraction(274, 15),
+            _Fraction(137, 15),
+            (_Fraction(7, 6),),
+        ),
+    )
+
+    _BASE = {
+        "distribucion_contingencia_lodf": True,
+        "metrica_biarmonica_red": True,
+        "amortiguamiento_capacitivo_red": True,
+        "contingencia_doble_woodbury": True,
+        "curvatura_resistencia_devriendt": True,
+        "momentos_espectrales_superiores": True,
+        "metrica_resistencia_foster": True,
+        "tiempos_impacto_kemeny": True,
+        "sensibilidad_kirchhoff_braess": True,
+        "atribucion_energia_kirchhoff": True,
+        "impedancia_multiterminal": True,
+        "cheeger_resistivo_corte": True,
+        "participacion_biarmonica": True,
+        "divergencia_foster_kirchhoff": True,
+        "dualidad_platonicas": True,
+        "arboles_generadores_kirchhoff": True,
+        "invariantes_vieta_espectrales": True,
+        "dualidad_resistiva_planar": True,
+        "impedancia_transferencia_kirchhoff": True,
+        "momentos_newton_girard": True,
+        "euler_resistivo_platonicos": True,
+        "tellegen_ortogonal_ciclo_corte": True,
+        "cota_kirchhoff_conectividad": True,
+        "wiener_kirchhoff_platonicos": True,
+        "shapley_resistivo_foster": True,
+        "sandwich_sturm_conectividad": True,
+        "flujo_thomson_platonicos": True,
+        "kemeny_hitting_commute": True,
+        "sturm_normalizado_cheeger": True,
+        "kemeny_hitting_platonicos": True,
+        "rayleigh_arboles_generadores": True,
+        "tetali_biarmonico": True,
+        "distancia_regular_platonicos": True,
+        "kirchhoff_menor_forests": True,
+        "energia_dirichlet_armonicas": True,
+        "arboles_generadores_platonicos": True,
+        "reduccion_kron_schur": True,
+        "foster_ciclos_ortogonalidad": True,
+        "antipodal_espectral_platonicos": True,
+    }
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE))
+
+    def _incidencia_y_corte(self, aristas, numero):
+        orden, _componentes, grados, pseudo = _pseudo_de_la_red(
+            aristas, numero
+        )
+        incidencia = _matriz_incidencia_1(orden, numero)
+        traspuesta = [
+            [incidencia[vertice][arista] for vertice in range(numero)]
+            for arista in range(len(orden))
+        ]
+        corte = [
+            [
+                sum(
+                    traspuesta[primera][vertice]
+                    * pseudo[vertice][otro]
+                    * incidencia[otro][segunda]
+                    for vertice in range(numero)
+                    for otro in range(numero)
+                )
+                for segunda in range(len(orden))
+            ]
+            for primera in range(len(orden))
+        ]
+        nodal = [
+            [
+                sum(
+                    incidencia[vertice][primera]
+                    * corte[primera][segunda]
+                    * traspuesta[segunda][otro]
+                    for primera in range(len(orden))
+                    for segunda in range(len(orden))
+                )
+                for otro in range(numero)
+            ]
+            for vertice in range(numero)
+        ]
+        return incidencia, corte, nodal, orden, grados
+
+    def test_p431a_la_reduccion_de_kron_es_exacta_en_k4(self) -> None:
+        klein = _reduccion_kron_schur(self._K4, 4)
+        self.assertEqual(klein.componentes, ((0, 1, 2, 3),))
+        self.assertEqual(klein.vertices, (4,))
+        self.assertEqual(klein.aristas, (6,))
+        self.assertEqual(klein.terminales, ((0, 1),))
+        self.assertEqual(klein.terminales_tres, ((0, 1, 2),))
+        self.assertEqual(
+            klein.reducidos,
+            (
+                (
+                    (_Fraction(2), _Fraction(-2)),
+                    (_Fraction(-2), _Fraction(2)),
+                ),
+            ),
+        )
+        self.assertEqual(
+            klein.reducidos_tres,
+            (
+                (
+                    (
+                        _Fraction(8, 3),
+                        _Fraction(-4, 3),
+                        _Fraction(-4, 3),
+                    ),
+                    (
+                        _Fraction(-4, 3),
+                        _Fraction(8, 3),
+                        _Fraction(-4, 3),
+                    ),
+                    (
+                        _Fraction(-4, 3),
+                        _Fraction(-4, 3),
+                        _Fraction(8, 3),
+                    ),
+                ),
+            ),
+        )
+        self.assertEqual(klein.resistencias, ((_Fraction(1, 2),),))
+        self.assertEqual(
+            klein.resistencias_tres,
+            ((_Fraction(1, 2), _Fraction(1, 2), _Fraction(1, 2)),),
+        )
+        self.assertEqual(klein.determinantes, (_Fraction(8),))
+        self.assertEqual(klein.determinantes_tres, (_Fraction(3),))
+        self.assertEqual(klein.forestales, (16,))
+        self.assertEqual(klein.tau_reducido, (_Fraction(2),))
+        self.assertEqual(klein.tau_reducido_tres, (_Fraction(16, 3),))
+        for posicion, fila in enumerate(klein.reducidos[0]):
+            self.assertEqual(sum(fila), 0)
+            self.assertGreater(fila[posicion], 0)
+        self.assertLess(klein.reducidos[0][0][1], 0)
+        for cierra in (
+            klein.simetria_cierra,
+            klein.anulacion_cierra,
+            klein.negatividad_cierra,
+            klein.resistencia_cierra,
+            klein.forestal_cierra,
+        ):
+            self.assertTrue(cierra)
+        _sys.stderr.write(
+            "MEDICION | P-431a | Kron-Schur sobre los terminales de K4: "
+            "R = 1/2, det = 8 y tau = 16 | Fraction\n"
+        )
+
+    def test_p431b_las_platonicas_conservan_tau_al_reducir(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            tau,
+            determinante,
+            tau_red,
+            determinante_tres,
+            tau_red_tres,
+            resistencias_tres,
+        ) in self._KRON:
+            klein = _reduccion_kron_schur(aristas, numero)
+            self.assertEqual(klein.forestales, (tau,), nombre)
+            self.assertEqual(klein.determinantes, (determinante,), nombre)
+            self.assertEqual(klein.tau_reducido, (tau_red,), nombre)
+            self.assertEqual(
+                klein.determinantes_tres, (determinante_tres,), nombre
+            )
+            self.assertEqual(
+                klein.tau_reducido_tres, (tau_red_tres,), nombre
+            )
+            self.assertEqual(
+                klein.resistencias_tres, (resistencias_tres,), nombre
+            )
+            self.assertEqual(
+                klein.determinantes[0] * klein.tau_reducido[0], tau, nombre
+            )
+            self.assertEqual(
+                klein.determinantes_tres[0] * klein.tau_reducido_tres[0],
+                tau,
+                nombre,
+            )
+            self.assertEqual(len(klein.terminales[0]), 2, nombre)
+            self.assertEqual(len(klein.terminales_tres[0]), 3, nombre)
+            for posicion, fila in enumerate(klein.reducidos[0]):
+                self.assertEqual(sum(fila), 0, nombre)
+                for indice, valor in enumerate(fila):
+                    if indice == posicion:
+                        self.assertGreater(valor, 0, nombre)
+                    else:
+                        self.assertLessEqual(valor, 0, nombre)
+            for posicion in range(len(klein.reducidos[0])):
+                for otra in range(len(klein.reducidos[0])):
+                    self.assertEqual(
+                        klein.reducidos[0][posicion][otra],
+                        klein.reducidos[0][otra][posicion],
+                        nombre,
+                    )
+            for cierra in (
+                klein.simetria_cierra,
+                klein.anulacion_cierra,
+                klein.negatividad_cierra,
+                klein.resistencia_cierra,
+                klein.forestal_cierra,
+            ):
+                self.assertTrue(cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-431b | tau = tau(L_red) det(L_II) en las cinco "
+            "platonicas | Fraction\n"
+        )
+
+    def test_p431c_los_terminales_cortos_y_las_islas_son_exactos(self) -> None:
+        borde = _reduccion_kron_schur(self._K2, 2)
+        self.assertEqual(
+            borde.reducidos,
+            (
+                (
+                    (_Fraction(1), _Fraction(-1)),
+                    (_Fraction(-1), _Fraction(1)),
+                ),
+            ),
+        )
+        self.assertEqual(borde.resistencias, ((_Fraction(1),),))
+        self.assertEqual(borde.terminales_tres, ((),))
+        self.assertEqual(borde.reducidos_tres, ((),))
+        self.assertEqual(borde.resistencias_tres, ((),))
+        self.assertEqual(borde.determinantes_tres, (_Fraction(1),))
+        self.assertEqual(borde.tau_reducido_tres, (_Fraction(1),))
+        ciclo = _reduccion_kron_schur(self._C4, 4)
+        self.assertEqual(
+            ciclo.reducidos,
+            (
+                (
+                    (_Fraction(4, 3), _Fraction(-4, 3)),
+                    (_Fraction(-4, 3), _Fraction(4, 3)),
+                ),
+            ),
+        )
+        self.assertEqual(ciclo.resistencias, ((_Fraction(3, 4),),))
+        self.assertEqual(
+            ciclo.resistencias_tres,
+            ((_Fraction(3, 4), _Fraction(1), _Fraction(3, 4)),),
+        )
+        self.assertEqual(ciclo.determinantes, (_Fraction(3),))
+        self.assertEqual(ciclo.determinantes_tres, (_Fraction(2),))
+        self.assertEqual(ciclo.tau_reducido, (_Fraction(4, 3),))
+        self.assertEqual(ciclo.tau_reducido_tres, (_Fraction(2),))
+        self.assertEqual(
+            ciclo.determinantes[0] * ciclo.tau_reducido[0], 4
+        )
+        self.assertEqual(
+            ciclo.determinantes_tres[0] * ciclo.tau_reducido_tres[0], 4
+        )
+        partida = _reduccion_kron_schur(((0, 1), (2, 3)), 5)
+        self.assertEqual(partida.componentes, ((0, 1), (2, 3), (4,)))
+        self.assertEqual(partida.terminales, ((0, 1), (0, 1), (0,)))
+        self.assertEqual(partida.terminales_tres, ((), (), ()))
+        self.assertEqual(partida.resistencias, ((_Fraction(1),),
+                                                (_Fraction(1),), ()))
+        self.assertEqual(partida.reducidos_tres, ((), (), ()))
+        self.assertEqual(partida.forestales, (1, 1, 1))
+        for cierra in (
+            partida.simetria_cierra,
+            partida.anulacion_cierra,
+            partida.negatividad_cierra,
+            partida.resistencia_cierra,
+            partida.forestal_cierra,
+        ):
+            self.assertTrue(cierra)
+        _sys.stderr.write(
+            "MEDICION | P-431c | terminales incompletos, bucles e islas en "
+            "Kron-Schur | Fraction\n"
+        )
+
+    def test_p431d_el_corte_nodal_conserva_los_grados(self) -> None:
+        incidencia, corte, nodal, orden, grados = self._incidencia_y_corte(
+            self._K4, 4
+        )
+        self.assertEqual(len(orden), 6)
+        self.assertEqual(
+            tuple(nodal[vertice][vertice] for vertice in range(4)), grados
+        )
+        self.assertEqual(sum(corte[arista][arista] for arista in range(6)), 3)
+        klein = _foster_ciclos_ortogonalidad(self._K4, 4)
+        self.assertEqual(klein.betti_1, (3,))
+        self.assertEqual(klein.bosques, (0,))
+        self.assertEqual(klein.trazas_corte, (3,))
+        self.assertEqual(klein.conservaciones, (True,))
+        for nombre, aristas, numero, betti, traza in self._FOSTER:
+            foster = _foster_ciclos_ortogonalidad(aristas, numero)
+            self.assertEqual(foster.betti_1, (betti,), nombre)
+            self.assertEqual(foster.bosques, (0,), nombre)
+            self.assertEqual(foster.trazas_corte, (traza,), nombre)
+            self.assertEqual(foster.conservaciones, (True,), nombre)
+            self.assertEqual(traza, numero - 1, nombre)
+            self.assertTrue(foster.conservacion_cierra, nombre)
+            self.assertTrue(foster.foster_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-431d | (B P_corte B^T)_vv = d_v y tr P_corte = n-1 "
+            "en K4 y las platonicas | Fraction\n"
+        )
+
+    def test_p431e_los_ciclos_fundamentales_son_ortogonales_al_corte(
+        self,
+    ) -> None:
+        incidencia, corte, _nodal, orden, _grados = self._incidencia_y_corte(
+            self._K4, 4
+        )
+        klein = _foster_ciclos_ortogonalidad(self._K4, 4)
+        self.assertEqual(klein.cuerdas, ((3, 4, 5),))
+        self.assertEqual(
+            klein.soportes,
+            (
+                (
+                    ((0, -1), (1, 1), (3, -1)),
+                    ((0, -1), (2, 1), (4, -1)),
+                    ((1, -1), (2, 1), (5, -1)),
+                ),
+            ),
+        )
+        for soporte in klein.soportes[0]:
+            vector = [0] * len(orden)
+            for posicion, signo in soporte:
+                vector[posicion] = signo
+            for fila in range(4):
+                self.assertEqual(
+                    sum(
+                        incidencia[fila][columna] * vector[columna]
+                        for columna in range(len(orden))
+                    ),
+                    0,
+                )
+            for fila in range(len(orden)):
+                self.assertEqual(
+                    sum(
+                        corte[fila][columna] * vector[columna]
+                        for columna in range(len(orden))
+                    ),
+                    0,
+                )
+            for fila in range(len(orden)):
+                self.assertEqual(
+                    sum(
+                        (
+                            (1 if fila == columna else 0)
+                            - corte[fila][columna]
+                        )
+                        * vector[columna]
+                        for columna in range(len(orden))
+                    ),
+                    vector[fila],
+                )
+        self.assertEqual(klein.cierres, (True, True, True))
+        self.assertEqual(klein.anulaciones, (True, True, True))
+        self.assertEqual(klein.fijaciones, (True, True, True))
+        for nombre, aristas, numero, betti, _traza in self._FOSTER:
+            foster = _foster_ciclos_ortogonalidad(aristas, numero)
+            self.assertEqual(len(foster.cuerdas[0]), betti, nombre)
+            self.assertEqual(len(foster.soportes[0]), betti, nombre)
+            self.assertEqual(foster.cierres, (True,) * betti, nombre)
+            self.assertEqual(foster.anulaciones, (True,) * betti, nombre)
+            self.assertEqual(foster.fijaciones, (True,) * betti, nombre)
+            for indice, soporte in enumerate(foster.soportes[0]):
+                for vertice, coeficiente in soporte:
+                    self.assertIn(vertice, range(len(aristas)), nombre)
+                    self.assertNotEqual(coeficiente, 0)
+            self.assertTrue(foster.cierre_cierra, nombre)
+            self.assertTrue(foster.anulacion_cierra, nombre)
+            self.assertTrue(foster.fijacion_cierra, nombre)
+            self.assertTrue(foster.ortogonalidad_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-431e | B c_f = 0, P_corte c_f = 0 y P_ciclo c_f = "
+            "c_f en K4 y las platonicas | Fraction\n"
+        )
+
+    def test_p431f_el_polinomio_caracteristico_factoriza_exacto(self) -> None:
+        def multiplicar(izquierda, derecha):
+            resultado = [0] * (len(izquierda) + len(derecha) - 1)
+            for indice, coeficiente in enumerate(izquierda):
+                for posicion, factor in enumerate(derecha):
+                    resultado[indice + posicion] += coeficiente * factor
+            return resultado
+
+        for nombre, aristas, numero, tau, factores in self._POLINOMIOS:
+            anti = _antipodal_espectral_platonicos(aristas, numero)
+            esperado = [1]
+            for coeficientes, exponente in factores:
+                for _repeticion in range(exponente):
+                    esperado = multiplicar(esperado, list(coeficientes))
+            self.assertEqual(anti.grados, (numero,), nombre)
+            self.assertEqual(list(anti.polinomios[0]), esperado, nombre)
+            self.assertEqual(anti.derivadas, (numero * tau,), nombre)
+            self.assertEqual(abs(anti.polinomios[0][1]), numero * tau, nombre)
+            self.assertEqual(anti.forestales, (tau,), nombre)
+            self.assertTrue(anti.espectro_cierra, nombre)
+            self.assertTrue(anti.derivada_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-431f | factorizacion entera del polinomio "
+            "caracteristico y |P'(0)| = n tau | int\n"
+        )
+
+    def test_p431g_la_suma_de_foster_radial_es_exacta(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            _capas,
+            _pares,
+            _resistencias,
+            radial,
+            traza,
+            _antipodales,
+        ) in self._ANTIPODAL:
+            anti = _antipodal_espectral_platonicos(aristas, numero)
+            self.assertEqual(anti.trazas, (traza,), nombre)
+            self.assertEqual(anti.foster_radial, (radial,), nombre)
+            self.assertEqual(anti.foster_radial[0], 2 * traza, nombre)
+            self.assertTrue(anti.foster_cierra, nombre)
+        for nombre, aristas, numero, traza, _cuadrado in self._BIARMONICO:
+            anti = _antipodal_espectral_platonicos(aristas, numero)
+            self.assertEqual(anti.trazas, (traza,), nombre)
+        _sys.stderr.write(
+            "MEDICION | P-431g | suma de Foster radial = n L+_00 + tr L+ = "
+            "2 tr L+ en las platonicas | Fraction\n"
+        )
+
+    def test_p431h_las_antipodales_reproducen_la_resistencia_radial(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            capas,
+            pares,
+            resistencias,
+            _radial,
+            _traza,
+            antipodales,
+        ) in self._ANTIPODAL:
+            anti = _antipodal_espectral_platonicos(aristas, numero)
+            self.assertEqual(anti.clases, (nombre,), nombre)
+            self.assertEqual(anti.capas, (capas,), nombre)
+            self.assertEqual(anti.pares_capa, (pares,), nombre)
+            self.assertEqual(
+                anti.resistencias_capa, (resistencias,), nombre
+            )
+            self.assertEqual(
+                anti.uniformidades_capa,
+                ((True,) * len(capas),),
+                nombre,
+            )
+            self.assertEqual(anti.antipodales, (antipodales,), nombre)
+            self.assertEqual(anti.antipodal_uniforme, (True,), nombre)
+            self.assertTrue(anti.antipodal_cierra, nombre)
+            self.assertEqual(len(resistencias), len(capas), nombre)
+        _sys.stderr.write(
+            "MEDICION | P-431h | resistencia antipodal por capa radial en las "
+            "cinco platonicas | Fraction\n"
+        )
+
+    def test_p431i_la_cascada_y_los_prefijos_del_anillo_son_estrictos(
+        self,
+    ) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, reduccion_kron_schur=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, foster_ciclos_ortogonalidad=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, antipodal_espectral_platonicos=True)
+        for clave, previa in (
+            ("reduccion_kron_schur", "arboles_generadores_platonicos"),
+            ("foster_ciclos_ortogonalidad", "reduccion_kron_schur"),
+            ("antipodal_espectral_platonicos", "foster_ciclos_ortogonalidad"),
+        ):
+            rota = dict(self._BASE)
+            rota[clave] = True
+            rota[previa] = False
+            with self.assertRaises(ContratoViolado):
+                self._red(4, **rota)
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "reduccion_kron_schur",
+            "foster_ciclos_ortogonalidad",
+            "antipodal_espectral_platonicos",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for prefijo in ("kron_", "foster_", "antipodal_"):
+            self.assertTrue(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-431i | cascada 43a -> 43b -> 43c estricta | "
+            "ContratoViolado\n"
+        )
+
+    def test_p431j_el_verificador_refuta_mutaciones_y_no_regresan_los_anillos(
+        self,
+    ) -> None:
+        red = self._completa()
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        objetivos = (
+            "kron_resistencias",
+            "foster_trazas_corte",
+            "antipodal_forestales",
+        )
+        for clave in objetivos:
+            alterado = _json.loads(_json.dumps(datos))
+            descomposicion = alterado["descomposiciones_mobius"][0]
+            if isinstance(descomposicion[clave][0], int):
+                descomposicion[clave][0] += 1
+            elif isinstance(descomposicion[clave][0][0], list):
+                descomposicion[clave][0][0][0] += 1
+            else:
+                descomposicion[clave][0][0] += 1
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(desde_dict_red(datos).digest(), red.digest())
+        self.assertEqual(
+            TestRedAnillo42._completa(self).digest(),
+            "b309f445cebdf0750cab77498222a956cf350cb251fa40409c2902629191a74c",
+        )
+        self.assertEqual(
+            red.digest(),
+            "7ca3202772e7ee9b07dc874e67234e3393a899e8d2ed7ff96f054ed97cfea14e",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(),
+            red.digest(),
+        )
+        plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-431j | mutaciones rehasheadas y anillos 5-42 "
             "intactos | ContratoViolado\n"
         )

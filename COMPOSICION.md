@@ -3191,6 +3191,117 @@ en cualquiera de ellos incluso después de rehashear el digest (P-421i). Con
 las tres banderas encendidas la red de cuatro módulos firma `b309f445…`.
 
 
+### Reducción de Kron–Schur, ciclos de Foster y espectro antipodal
+
+El anillo 43 apila tres lecturas nuevas sobre el 42, todas en `int` y
+`Fraction`, sin `float`, sin red y sin resolver sistemas lineales nuevos: la
+reducción de Kron en forma de complemento de Schur sobre los terminales, la
+conservación nodal de Foster con los ciclos fundamentales ortogonales al
+corte, y el espectro antipodal con el polinomio característico factorizado
+sobre los enteros. La cascada opt-in es `arboles_generadores_platonicos` →
+`reduccion_kron_schur` (43a) → `foster_ciclos_ortogonalidad` (43b) →
+`antipodal_espectral_platonicos` (43c).
+
+**43a — reducción de Kron y complemento de Schur.** En una componente conexa
+`C` con matriz laplaciana `L`, se parte el índice en terminales `T` e
+interiores `I`. El complemento de Schur
+
+    L_red = L_TT − L_TI · L_II⁻¹ · L_IT
+
+es otra vez un laplaciano, de filas que suman cero y con la diagonal
+estrictamente positiva y fuera de ella no positiva. Su virtud es que preserva
+la resistencia efectiva entre terminales,
+
+    (L_red⁺)_{uu} + (L_red⁺)_{vv} − 2 (L_red⁺)_{uv} = R_eff(u, v),
+
+y, por la fórmula de det-∎ de Schur, multiplica el árbol generador por el
+determinante del bloque interior:
+
+    τ(C) = τ(L_red) · det(L_II).
+
+El certificado toma dos familias de terminales en cada componente: `T₂`, un
+par cualquiera `{0, 1}`, y `T₃ = {0, 1, 2}` cuando la componente tiene al menos
+tres vértices. La reducción se publica como matriz racional, se recalcula
+`R_eff` sobre ella y se contrasta con el valor original, y se exige
+`det(L_red) · τ_red = τ(C)` en ambas familias. Para componentes de uno o dos
+vértices `T₃` queda vacío con los centinelas `det = τ_red = 1`.
+
+| sólido | `τ` | `T₂`: `det` | `T₂`: `τ_red` | `T₂`: `R` | `T₃`: `det` | `T₃`: `τ_red` | `T₃`: `R` |
+|---|---|---|---|---|---|---|---|
+| tetraedro | `16` | `8` | `2` | `1/2` | `3` | `16/3` | `(1/2, 1/2, 1/2)` |
+| cubo | `384` | `224` | `12/7` | `7/12` | `114` | `64/19` | `(7/12, 7/12, 3/4)` |
+| octaedro | `384` | `192` | `2` | `1/2` | `56` | `48/7` | `(1/2, 5/12, 5/12)` |
+| icosaedro | `5184000` | `1900800` | `30/11` | `11/30` | `522720` | `1200/121` | `(11/30, 11/30, 11/30)` |
+| dodecaedro | `5184000` | `3283200` | `30/19` | `19/30` | `1905120` | `400/147` | `(19/30, 9/10, 19/30)` |
+
+**43b — conservación nodal de Foster y ciclos ortogonales.** Con la matriz de
+incidencia orientada `B` (`m × n`) y la pseudoinversa `L⁺` se construye el
+proyector de corte
+
+    P_cut = Bᵀ L⁺ B,   P_cyc = I − P_cut,
+
+que separa el espacio de aristas en el subespacio de cortes y el de ciclos. El
+certificado comprueba cuatro hechos exactos: la diagonal nodal recupera los
+grados, `(B P_cut Bᵀ)_{vv} = d_v`; la traza cuenta los vértices menos uno,
+`tr P_cut = n − 1`; y, para cada ciclo fundamental `c_f` de un árbol de
+expansión, `B c_f = 0`, `P_cut c_f = 0` y `P_cyc c_f = c_f`. El número de
+ciclos es el primer número de Betti `β₁ = m − n + 1`, cada soporte se publica
+como lista de pares `(arista, ±1)` sobre las cuerdas del árbol, y el indicador
+`bosques` vale `1` solo cuando la componente no tiene cuerdas, es decir, cuando
+es un árbol.
+
+| sólido | `n` | `m` | `β₁` | `bosques` | `tr P_cut` | `B c_f = 0` |
+|---|---|---|---|---|---|---|
+| tetraedro | `4` | `6` | `3` | `0` | `3` | sí |
+| cubo | `8` | `12` | `5` | `0` | `7` | sí |
+| octaedro | `6` | `12` | `7` | `0` | `5` | sí |
+| icosaedro | `12` | `30` | `19` | `0` | `11` | sí |
+| dodecaedro | `20` | `30` | `11` | `0` | `19` | sí |
+
+**43c — polinomio característico factorizado y espectro antipodal.** El
+polinomio `P_L(t) = det(t I − L)` se calcula sobre los enteros y se factoriza
+en sus raíces enteras y en los factores cuadráticos irreducibles, de modo que
+la verificación no depende de ninguna raíz flotante:
+
+| sólido | `P_L(t)` |
+|---|---|
+| tetraedro | `t (t − 4)³` |
+| cubo | `t (t − 2)³ (t − 4)³ (t − 6)` |
+| octaedro | `t (t − 4)³ (t − 6)²` |
+| icosaedro | `t (t² − 10 t + 20)³ (t − 6)⁵` |
+| dodecaedro | `t (t² − 6 t + 4)³ (t − 2)⁵ (t − 3)⁴ (t − 5)⁴` |
+
+El coeficiente lineal recupera el árbol generador, `|P'_L(0)| = n · τ`, de modo
+que la factorización vuelve a certificar `τ` por una vía espectral
+independiente: `64`, `3072`, `2304`, `62208000` y `103680000`. La suma de
+Foster radial, `n · L⁺_{v₀v₀} + tr(L⁺)`, se contrasta con `2 · tr(L⁺)`, que solo
+coincide cuando el sólido es vértice-transitivo; la uniformidad se publica como
+observación y solo se refuta en las clases platónicas. Las capas se ordenan por
+distancia de BFS desde `v₀`: se publica el número de vértices por capa, la
+resistencia efectiva de la capa y los pares antipodales (los que alcanzan el
+diámetro).
+
+| sólido | capas | pares por capa | `R` por capa | Foster radial | `tr L⁺` | antipodal |
+|---|---|---|---|---|---|---|
+| tetraedro | `(1, 3)` | `(0, 3)` | `(0, 3/2)` | `3/2` | `3/4` | `(1/2, 1/2, 1/2)` |
+| cubo | `(1, 3, 3, 1)` | `(0, 3, 3, 1)` | `(0, 7/4, 9/4, 5/6)` | `29/6` | `29/12` | `(5/6)` |
+| octaedro | `(1, 4, 1)` | `(0, 4, 1)` | `(0, 5/3, 1/2)` | `13/6` | `13/12` | `(1/2)` |
+| icosaedro | `(1, 5, 5, 1)` | `(0, 5, 5, 1)` | `(0, 11/6, 7/3, 1/2)` | `14/3` | `7/3` | `(1/2)` |
+| dodecaedro | `(1, 3, 6, 6, 3, 1)` | `(0, 3, 6, 6, 3, 1)` | `(0, 19/10, 27/5, 32/5, 17/5, 7/6)` | `274/15` | `137/15` | `(7/6)` |
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 43 y los digests de los
+anillos 5 a 42 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38, `59cadba4…` del 39, `c8ec77bf…` del
+40, `27b7de23…` del 41 y `b309f445…` del 42 intactas (P-431j). La cascada
+rechaza una bandera sin su lectura previa (P-431i) y el verificador autónomo
+recalcula la reducción de Kron, la conservación de Foster y el espectro
+antipodal, refutando la mutación de un byte en cualquiera de ellos incluso
+después de rehashear el digest (P-431j). Con las tres banderas encendidas la
+red de cuatro módulos firma `7ca32027…`.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada

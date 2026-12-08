@@ -2365,6 +2365,16 @@ class FlujoTipado:
     #: Anillo 42c: publica el perfil forestal radial y la dualidad planar de
     #: las platonicas. Exige `energia_dirichlet_armonicas`.
     arboles_generadores_platonicos: bool = False
+    #: Anillo 43a: publica la reduccion de Kron y el complemento de Schur
+    #: exacto sobre terminales. Exige `arboles_generadores_platonicos`.
+    reduccion_kron_schur: bool = False
+    #: Anillo 43b: publica la conservacion nodal de Foster y la ortogonalidad
+    #: de los ciclos fundamentales. Exige `reduccion_kron_schur`.
+    foster_ciclos_ortogonalidad: bool = False
+    #: Anillo 43c: publica el polinomio caracteristico entero, el perfil
+    #: radial de Foster y la resistencia antipodal. Exige
+    #: `foster_ciclos_ortogonalidad`.
+    antipodal_espectral_platonicos: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2862,6 +2872,21 @@ class FlujoTipado:
                 "arboles_generadores_platonicos",
                 self.arboles_generadores_platonicos,
                 self.energia_dirichlet_armonicas,
+            ),
+            (
+                "reduccion_kron_schur",
+                self.reduccion_kron_schur,
+                self.arboles_generadores_platonicos,
+            ),
+            (
+                "foster_ciclos_ortogonalidad",
+                self.foster_ciclos_ortogonalidad,
+                self.reduccion_kron_schur,
+            ),
+            (
+                "antipodal_espectral_platonicos",
+                self.antipodal_espectral_platonicos,
+                self.foster_ciclos_ortogonalidad,
             ),
         ):
             if not isinstance(valor, bool):
@@ -6099,6 +6124,137 @@ class ArbolesGeneradoresPlatonicos:
 
 
 @dataclass(frozen=True)
+class ReduccionKronSchur:
+    """Reduccion de Kron y complemento de Schur exacto (43a).
+
+    Sobre cada componente conexa se elige un conjunto de terminales `T`,
+    siempre los primeros vertices del orden canonico de la componente:
+    `T = {v0, v1}` y, cuando hay interior (`n >= 4`), `T = {v0, v1, v2}`.
+    Eliminar el interior `I = V - T` por complemento de Schur da el
+    laplaciano reducido
+
+        L_red = L_TT - L_TI (L_II)^{-1} L_IT.
+
+    `L_II` es un laplaciano con conexion a tierra, estrictamente dominante en
+    diagonal, de modo que siempre es inversible. El recibo publica `L_red`
+    con entradas racionales exactas y certifica que es un laplaciano valido
+    (simetrico, filas de suma cero y fuera de la diagonal estrictamente
+    negativa), que las resistencias efectivas entre terminales no cambian y
+    que el conteo de arboles se factoriza como
+
+        tau(C) = tau(L_red) * det(L_II),
+
+    con `tau(L_red)` el cofactor `(s-1) x (s-1)` del reducido. Un componente
+    de dos vertices no tiene interior: `L_red = L`, `det(L_II) = 1`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    terminales_tres: Tuple[Tuple[int, ...], ...] = ()
+    reducidos: Tuple[Tuple[Tuple[Fraction, ...], ...], ...] = ()
+    reducidos_tres: Tuple[Tuple[Tuple[Fraction, ...], ...], ...] = ()
+    resistencias: Tuple[Tuple[Fraction, ...], ...] = ()
+    resistencias_tres: Tuple[Tuple[Fraction, ...], ...] = ()
+    determinantes: Tuple[Fraction, ...] = ()
+    determinantes_tres: Tuple[Fraction, ...] = ()
+    forestales: Tuple[int, ...] = ()
+    tau_reducido: Tuple[Fraction, ...] = ()
+    tau_reducido_tres: Tuple[Fraction, ...] = ()
+    simetria_cierra: bool = True
+    anulacion_cierra: bool = True
+    negatividad_cierra: bool = True
+    resistencia_cierra: bool = True
+    forestal_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class FosterCiclosOrtogonalidad:
+    """Conservacion nodal de Foster y ciclos fundamentales exactos (43b).
+
+    Sobre cada componente conexa, con `B` la incidencia nodo-arista y `L^+`
+    la pseudoinversa laplaciana, el proyector de corte es
+
+        P_cut = B^T L^+ B,        P_cyc = I_m - P_cut,
+
+    y `B P_cut B^T = L`. El recibo certifica la conservacion nodal
+    `(B P_cut B^T)_{vv} = d_v`, la traza `tr(P_cut) = n - 1` (teorema de
+    Foster para `R_eff`), y la ortogonalidad de Kirchhoff: para cada ciclo
+    fundamental `c_f` de la base determinista de expansion se cumple
+
+        B c_f = 0,        P_cut c_f = 0,        P_cyc c_f = c_f.
+
+    Hay `beta_1 = m - n + 1` cuerdas y otros tantos ciclos. Los ciclos se
+    publican como listas de `(arista, signo)` con `signo` en `{-1, +1}`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    betti_1: Tuple[int, ...] = ()
+    bosques: Tuple[int, ...] = ()
+    cuerdas: Tuple[Tuple[int, ...], ...] = ()
+    soportes: Tuple[
+        Tuple[Tuple[Tuple[int, int], ...], ...], ...
+    ] = ()
+    trazas_corte: Tuple[int, ...] = ()
+    conservaciones: Tuple[bool, ...] = ()
+    cierres: Tuple[bool, ...] = ()
+    anulaciones: Tuple[bool, ...] = ()
+    fijaciones: Tuple[bool, ...] = ()
+    conservacion_cierra: bool = True
+    cierre_cierra: bool = True
+    anulacion_cierra: bool = True
+    fijacion_cierra: bool = True
+    foster_cierra: bool = True
+    ortogonalidad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class AntipodalEspectralPlatonicos:
+    """Polinomio caracteristico entero, Foster radial y antipodal (43c).
+
+    Sobre cada componente se calcula el polinomio caracteristico entero
+    `P_L(t) = det(t I - L)` con coeficientes ascendentes. Su derivada en cero
+    cumple la identidad de Matrix-Tree
+
+        |P'_L(0)| = n * tau(C),
+
+    y en los cinco solidos de Plato el polinomio se factoriza exactamente en
+    enteros. Se publica el perfil radial `sum_{v != v0} R_eff(v0, v)` por
+    capas de distancia, que coincide con
+
+        sum_v R_eff(v0, v) = n L^+_{v0 v0} + tr(L^+) = 2 tr(L^+),
+
+    y la resistencia antipodal `R_eff(v0, w)` para los `w` a distancia
+    maxima. En las platonicas es uniforme y vale `1/2` (tetraedro, octaedro,
+    icosaedro), `5/6` (cubo) y `7/6` (dodecaedro).
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    clases: Tuple[str, ...] = ()
+    polinomios: Tuple[Tuple[int, ...], ...] = ()
+    grados: Tuple[int, ...] = ()
+    derivadas: Tuple[int, ...] = ()
+    forestales: Tuple[int, ...] = ()
+    capas: Tuple[Tuple[int, ...], ...] = ()
+    pares_capa: Tuple[Tuple[int, ...], ...] = ()
+    resistencias_capa: Tuple[Tuple[Fraction, ...], ...] = ()
+    uniformidades_capa: Tuple[Tuple[bool, ...], ...] = ()
+    foster_radial: Tuple[Fraction, ...] = ()
+    trazas: Tuple[Fraction, ...] = ()
+    antipodales: Tuple[Tuple[Fraction, ...], ...] = ()
+    antipodal_uniforme: Tuple[bool, ...] = ()
+    espectro_cierra: bool = True
+    derivada_cierra: bool = True
+    foster_cierra: bool = True
+    antipodal_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -6362,6 +6518,20 @@ class DescomposicionMobius:
     #: `energia_dirichlet_armonicas`.
     arboles_generadores_platonicos: Optional[
         ArbolesGeneradoresPlatonicos
+    ] = None
+    #: Anillo 43a: reduccion de Kron y complemento de Schur exacto sobre
+    #: terminales. Exige `arboles_generadores_platonicos`.
+    reduccion_kron_schur: Optional[ReduccionKronSchur] = None
+    #: Anillo 43b: conservacion nodal de Foster y ortogonalidad de los ciclos
+    #: fundamentales. Exige `reduccion_kron_schur`.
+    foster_ciclos_ortogonalidad: Optional[
+        FosterCiclosOrtogonalidad
+    ] = None
+    #: Anillo 43c: polinomio caracteristico entero, Foster radial y
+    #: resistencia antipodal de las platonicas. Exige
+    #: `foster_ciclos_ortogonalidad`.
+    antipodal_espectral_platonicos: Optional[
+        AntipodalEspectralPlatonicos
     ] = None
 
 
@@ -21458,6 +21628,695 @@ def _arboles_generadores_platonicos(
     )
 
 
+def _determinante_racional(
+    matriz: Sequence[Sequence[Fraction]],
+) -> Fraction:
+    """Determinante exacto de una matriz racional (43a)."""
+
+    n = len(matriz)
+    if n == 0:
+        return Fraction(1)
+    if any(len(fila) != n for fila in matriz):
+        raise ContratoViolado(
+            "la matriz del determinante racional no es cuadrada"
+        )
+    trabajo = [[Fraction(valor) for valor in fila] for fila in matriz]
+    determinante = Fraction(1)
+    for columna in range(n):
+        pivote = None
+        for fila in range(columna, n):
+            if trabajo[fila][columna] != 0:
+                pivote = fila
+                break
+        if pivote is None:
+            return Fraction(0)
+        if pivote != columna:
+            trabajo[columna], trabajo[pivote] = (
+                trabajo[pivote],
+                trabajo[columna],
+            )
+            determinante = -determinante
+        pivote_valor = trabajo[columna][columna]
+        determinante *= pivote_valor
+        for fila in range(columna + 1, n):
+            if trabajo[fila][columna] != 0:
+                factor = trabajo[fila][columna] / pivote_valor
+                for columna_actual in range(columna, n):
+                    trabajo[fila][columna_actual] -= (
+                        factor * trabajo[columna][columna_actual]
+                    )
+    return determinante
+
+
+def _cofactor_de_laplaciano(
+    matriz: Sequence[Sequence[Fraction]],
+) -> Fraction:
+    """Cofactor `(s-1) x (s-1)` de un laplaciano reducido (43a)."""
+
+    tamano = len(matriz)
+    if tamano <= 1:
+        return Fraction(1)
+    menor = [
+        [matriz[fila][columna] for columna in range(tamano - 1)]
+        for fila in range(tamano - 1)
+    ]
+    return _determinante_racional(menor)
+
+
+def _resistencias_del_reducido(
+    matriz: Sequence[Sequence[Fraction]],
+) -> Tuple[Fraction, ...]:
+    """`R_eff` exactas entre todos los pares de terminales (43a).
+
+    Sobre el laplaciano reducido vale `R_eff(i, j) = det L^{ij} / tau(L)`,
+    con `L^{ij}` el menor que borra las filas y columnas `i, j`.
+    """
+
+    tamano = len(matriz)
+    if tamano <= 1:
+        return tuple()
+    tau = _cofactor_de_laplaciano(matriz)
+    valores: List[Fraction] = []
+    for primero in range(tamano):
+        for segundo in range(primero + 1, tamano):
+            conservadas = [
+                indice
+                for indice in range(tamano)
+                if indice not in (primero, segundo)
+            ]
+            menor = [
+                [matriz[fila][columna] for columna in conservadas]
+                for fila in conservadas
+            ]
+            valores.append(_determinante_racional(menor) / tau)
+    return tuple(valores)
+
+
+def _schur_de_componente(
+    laplaciano: Sequence[Sequence[int]], terminales: Sequence[int]
+) -> Tuple[List[List[Fraction]], Fraction]:
+    """Complemento de Schur exacto sobre las terminales (43a)."""
+
+    tamano = len(laplaciano)
+    interior = [
+        indice for indice in range(tamano) if indice not in terminales
+    ]
+    terminales_tabla = [
+        [Fraction(laplaciano[i][j]) for j in terminales] for i in terminales
+    ]
+    if not interior:
+        return [list(fila) for fila in terminales_tabla], Fraction(1)
+    matriz_ii = [
+        [Fraction(laplaciano[i][j]) for j in interior] for i in interior
+    ]
+    matriz_ti = [
+        [Fraction(laplaciano[i][j]) for j in interior] for i in terminales
+    ]
+    matriz_it = [
+        [Fraction(laplaciano[i][j]) for j in terminales] for i in interior
+    ]
+    inversa = _inversa_racional(matriz_ii)
+    ajuste = _producto_racional(
+        _producto_racional(matriz_ti, inversa), matriz_it
+    )
+    reducido = [
+        [
+            terminales_tabla[i][j] - ajuste[i][j]
+            for j in range(len(terminales))
+        ]
+        for i in range(len(terminales))
+    ]
+    determinante = Fraction(
+        _determinante_entero(
+            [[laplaciano[i][j] for j in interior] for i in interior]
+        )
+    )
+    return reducido, determinante
+
+
+def _reduccion_kron_schur(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> ReduccionKronSchur:
+    """Reduccion de Kron y complemento de Schur exacto (43a)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    terminales: List[Tuple[int, ...]] = []
+    terminales_tres: List[Tuple[int, ...]] = []
+    reducidos: List[Tuple[Tuple[Fraction, ...], ...]] = []
+    reducidos_tres: List[Tuple[Tuple[Fraction, ...], ...]] = []
+    resistencias: List[Tuple[Fraction, ...]] = []
+    resistencias_tres: List[Tuple[Fraction, ...]] = []
+    determinantes: List[Fraction] = []
+    determinantes_tres: List[Fraction] = []
+    forestales: List[int] = []
+    tau_reducido: List[Fraction] = []
+    tau_reducido_tres: List[Fraction] = []
+    simetria_cierra = True
+    anulacion_cierra = True
+    negatividad_cierra = True
+    resistencia_cierra = True
+    forestal_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        arbol = _arboles_de_componente(locales, componente)
+        forestales.append(arbol)
+        if tamano >= 2:
+            elegidas: Tuple[int, ...] = (0, 1)
+        elif tamano == 1:
+            elegidas = (0,)
+        else:
+            elegidas = tuple()
+        if tamano >= 3:
+            elegidas_tres: Tuple[int, ...] = (0, 1, 2)
+        else:
+            elegidas_tres = tuple()
+        reducido, determinante = _schur_de_componente(laplaciano, elegidas)
+        tau = _cofactor_de_laplaciano(reducido)
+        valores = _resistencias_del_reducido(reducido)
+        directoras: List[Fraction] = []
+        for primero in range(len(elegidas)):
+            for segundo in range(primero + 1, len(elegidas)):
+                directoras.append(
+                    _resistencia_efectiva(
+                        pseudo,
+                        componente[elegidas[primero]],
+                        componente[elegidas[segundo]],
+                    )
+                )
+        if tuple(directoras) != valores:
+            resistencia_cierra = False
+        if Fraction(arbol) != tau * determinante:
+            forestal_cierra = False
+        if any(
+            reducido[i][j] != reducido[j][i]
+            for i in range(len(reducido))
+            for j in range(len(reducido))
+        ):
+            simetria_cierra = False
+        if any(
+            sum(fila) != 0 for fila in reducido
+        ):
+            anulacion_cierra = False
+        if any(
+            reducido[i][j] > 0
+            for i in range(len(reducido))
+            for j in range(len(reducido))
+            if i != j
+        ):
+            negatividad_cierra = False
+        terminales.append(elegidas)
+        reducidos.append(tuple(tuple(fila) for fila in reducido))
+        resistencias.append(valores)
+        determinantes.append(determinante)
+        tau_reducido.append(tau)
+        if elegidas_tres:
+            reducido_tres, determinante_tres = _schur_de_componente(
+                laplaciano, elegidas_tres
+            )
+            tau_tres = _cofactor_de_laplaciano(reducido_tres)
+            valores_tres = _resistencias_del_reducido(reducido_tres)
+            directoras_tres: List[Fraction] = []
+            for primero in range(len(elegidas_tres)):
+                for segundo in range(primero + 1, len(elegidas_tres)):
+                    directoras_tres.append(
+                        _resistencia_efectiva(
+                            pseudo,
+                            componente[elegidas_tres[primero]],
+                            componente[elegidas_tres[segundo]],
+                        )
+                    )
+            if tuple(directoras_tres) != valores_tres:
+                resistencia_cierra = False
+            if Fraction(arbol) != tau_tres * determinante_tres:
+                forestal_cierra = False
+            if any(
+                reducido_tres[i][j] != reducido_tres[j][i]
+                for i in range(len(reducido_tres))
+                for j in range(len(reducido_tres))
+            ):
+                simetria_cierra = False
+            if any(sum(fila) != 0 for fila in reducido_tres):
+                anulacion_cierra = False
+            if any(
+                reducido_tres[i][j] > 0
+                for i in range(len(reducido_tres))
+                for j in range(len(reducido_tres))
+                if i != j
+            ):
+                negatividad_cierra = False
+            terminales_tres.append(elegidas_tres)
+            reducidos_tres.append(
+                tuple(tuple(fila) for fila in reducido_tres)
+            )
+            resistencias_tres.append(valores_tres)
+            determinantes_tres.append(determinante_tres)
+            tau_reducido_tres.append(tau_tres)
+        else:
+            terminales_tres.append(tuple())
+            reducidos_tres.append(tuple())
+            resistencias_tres.append(tuple())
+            determinantes_tres.append(Fraction(1))
+            tau_reducido_tres.append(Fraction(1))
+    if not (
+        simetria_cierra
+        and anulacion_cierra
+        and negatividad_cierra
+        and resistencia_cierra
+        and forestal_cierra
+    ):
+        raise ContratoViolado(
+            "la reduccion de Kron no cierra",
+            simetria=simetria_cierra,
+            anulacion=anulacion_cierra,
+            negatividad=negatividad_cierra,
+            resistencia=resistencia_cierra,
+            forestal=forestal_cierra,
+        )
+    return ReduccionKronSchur(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        terminales=tuple(terminales),
+        terminales_tres=tuple(terminales_tres),
+        reducidos=tuple(reducidos),
+        reducidos_tres=tuple(reducidos_tres),
+        resistencias=tuple(resistencias),
+        resistencias_tres=tuple(resistencias_tres),
+        determinantes=tuple(determinantes),
+        determinantes_tres=tuple(determinantes_tres),
+        forestales=tuple(forestales),
+        tau_reducido=tuple(tau_reducido),
+        tau_reducido_tres=tuple(tau_reducido_tres),
+        simetria_cierra=simetria_cierra,
+        anulacion_cierra=anulacion_cierra,
+        negatividad_cierra=negatividad_cierra,
+        resistencia_cierra=resistencia_cierra,
+        forestal_cierra=forestal_cierra,
+    )
+
+
+def _cuerdas_de_componente(
+    locales: Sequence[Tuple[int, int]], componente: Sequence[int]
+) -> Tuple[int, ...]:
+    """Aristas fuera del arbol de expansion por anchura (43b)."""
+
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    adyacencia: List[List[Tuple[int, int]]] = [[] for _ in range(tamano)]
+    for indice, (primero, segundo) in enumerate(locales):
+        adyacencia[posicion[primero]].append((posicion[segundo], indice))
+        adyacencia[posicion[segundo]].append((posicion[primero], indice))
+    if tamano == 0:
+        return tuple()
+    arbol: set = set()
+    cola = [0]
+    visto = {0}
+    while cola:
+        actual = cola.pop(0)
+        for vecino, indice in adyacencia[actual]:
+            if vecino in visto:
+                continue
+            visto.add(vecino)
+            arbol.add(indice)
+            cola.append(vecino)
+    return tuple(
+        indice for indice in range(len(locales)) if indice not in arbol
+    )
+
+
+def _foster_ciclos_ortogonalidad(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> FosterCiclosOrtogonalidad:
+    """Conservacion nodal de Foster y ciclos fundamentales (43b)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    betti_1: List[int] = []
+    bosques: List[int] = []
+    cuerdas: List[Tuple[int, ...]] = []
+    soportes: List[Tuple[Tuple[Tuple[int, int], ...], ...]] = []
+    trazas_corte: List[int] = []
+    conservaciones: List[bool] = []
+    cierres: List[bool] = []
+    anulaciones: List[bool] = []
+    fijaciones: List[bool] = []
+    conservacion_cierra = True
+    cierre_cierra = True
+    anulacion_cierra = True
+    fijacion_cierra = True
+    foster_cierra = True
+    ortogonalidad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        cuerdas_componente = _cuerdas_de_componente(locales, componente)
+        cuerdas.append(cuerdas_componente)
+        betti_1.append(len(locales) - tamano + 1)
+        bosques.append(1 if len(cuerdas_componente) == 0 else 0)
+        incidencia = _matriz_incidencia_1(locales, num_vertices)
+        traspuesta = _traspuesta(incidencia)
+        corte = _producto_racional(
+            traspuesta, _producto_racional(pseudo, incidencia)
+        )
+        ciclo = [
+            [
+                (Fraction(1 if i == j else 0) - corte[i][j])
+                for j in range(len(locales))
+            ]
+            for i in range(len(locales))
+        ]
+        producto = _producto_racional(incidencia, corte)
+        nodal = _producto_racional(producto, traspuesta)
+        grados_locales: List[int] = []
+        for vertice in componente:
+            grados_locales.append(
+                sum(
+                    1
+                    for primero, segundo in locales
+                    if primero == vertice or segundo == vertice
+                )
+            )
+        conserva = (
+            all(
+                nodal[vertice][vertice] == grados_locales[posicion]
+                for posicion, vertice in enumerate(componente)
+            )
+            if locales
+            else all(grado == 0 for grado in grados_locales)
+        )
+        conservaciones.append(conserva)
+        if not conserva:
+            conservacion_cierra = False
+        traza_corte = sum(
+            (corte[i][i] for i in range(len(locales))), Fraction(0)
+        )
+        if traza_corte != tamano - 1:
+            foster_cierra = False
+        trazas_corte.append(int(traza_corte))
+        ciclos = _ciclos_fundamentales_de_componente(locales, componente)
+        cierres_componente: List[bool] = []
+        anulaciones_componente: List[bool] = []
+        fijaciones_componente: List[bool] = []
+        soportes_componente: List[Tuple[int, int]] = []
+        for ciclo_fundamental in ciclos:
+            vector = [0] * len(locales)
+            for posicion, signo in ciclo_fundamental:
+                vector[posicion] = signo
+            imagen = [
+                sum(
+                    (
+                        incidencia[fila][columna] * vector[columna]
+                        for columna in range(len(locales))
+                    ),
+                    0,
+                )
+                for fila in range(num_vertices)
+            ]
+            corte_imagen = [
+                sum(
+                    (
+                        corte[fila][columna] * vector[columna]
+                        for columna in range(len(locales))
+                    ),
+                    Fraction(0),
+                )
+                for fila in range(len(locales))
+            ]
+            ciclo_imagen = [
+                sum(
+                    (
+                        ciclo[fila][columna] * vector[columna]
+                        for columna in range(len(locales))
+                    ),
+                    Fraction(0),
+                )
+                for fila in range(len(locales))
+            ]
+            cierra = all(valor == 0 for valor in imagen)
+            anula = all(valor == 0 for valor in corte_imagen)
+            fija = all(
+                ciclo_imagen[fila] == vector[fila]
+                for fila in range(len(locales))
+            )
+            cierres_componente.append(cierra)
+            anulaciones_componente.append(anula)
+            fijaciones_componente.append(fija)
+            if not cierra:
+                cierre_cierra = False
+            if not anula:
+                anulacion_cierra = False
+            if not fija:
+                fijacion_cierra = False
+            soportes_componente.append(
+                tuple(
+                    (posicion, signo)
+                    for posicion, signo in ciclo_fundamental
+                )
+            )
+        if len(ciclos) != len(cuerdas_componente):
+            ortogonalidad_cierra = False
+        soportes.append(tuple(soportes_componente))
+        cierres.extend(cierres_componente)
+        anulaciones.extend(anulaciones_componente)
+        fijaciones.extend(fijaciones_componente)
+    if not (
+        conservacion_cierra
+        and cierre_cierra
+        and anulacion_cierra
+        and fijacion_cierra
+        and foster_cierra
+        and ortogonalidad_cierra
+    ):
+        raise ContratoViolado(
+            "la ortogonalidad de Foster no cierra",
+            conservacion=conservacion_cierra,
+            cierre=cierre_cierra,
+            anulacion=anulacion_cierra,
+            fijacion=fijacion_cierra,
+            foster=foster_cierra,
+            ortogonalidad=ortogonalidad_cierra,
+        )
+    return FosterCiclosOrtogonalidad(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        betti_1=tuple(betti_1),
+        bosques=tuple(bosques),
+        cuerdas=tuple(cuerdas),
+        soportes=tuple(soportes),
+        trazas_corte=tuple(trazas_corte),
+        conservaciones=tuple(conservaciones),
+        cierres=tuple(cierres),
+        anulaciones=tuple(anulaciones),
+        fijaciones=tuple(fijaciones),
+        conservacion_cierra=conservacion_cierra,
+        cierre_cierra=cierre_cierra,
+        anulacion_cierra=anulacion_cierra,
+        fijacion_cierra=fijacion_cierra,
+        foster_cierra=foster_cierra,
+        ortogonalidad_cierra=ortogonalidad_cierra,
+    )
+
+
+def _antipodal_espectral_platonicos(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> AntipodalEspectralPlatonicos:
+    """Polinomio caracteristico, Foster radial y antipodal (43c)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    clases: List[str] = []
+    polinomios: List[Tuple[int, ...]] = []
+    grados: List[int] = []
+    derivadas: List[int] = []
+    forestales: List[int] = []
+    capas: List[Tuple[int, ...]] = []
+    pares_capa: List[Tuple[int, ...]] = []
+    resistencias_capa: List[Tuple[Fraction, ...]] = []
+    uniformidades_capa: List[Tuple[bool, ...]] = []
+    foster_radial: List[Fraction] = []
+    trazas: List[Fraction] = []
+    antipodales: List[Tuple[Fraction, ...]] = []
+    antipodal_uniforme: List[bool] = []
+    espectro_cierra = True
+    derivada_cierra = True
+    foster_cierra = True
+    antipodal_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        matriz: List[List[Tuple[int, ...]]] = []
+        for fila in range(tamano):
+            actual: List[Tuple[int, ...]] = []
+            for columna in range(tamano):
+                if fila == columna:
+                    actual.append((-laplaciano[fila][columna], 1))
+                else:
+                    actual.append((-laplaciano[fila][columna],))
+            matriz.append(actual)
+        polinomio = _determinante_polinomio(matriz)
+        arbol = _arboles_de_componente(locales, componente)
+        clase = _CLASES_PLATONICAS.get(
+            (tamano, len(locales), arbol), "otro"
+        )
+        clases.append(clase)
+        forestales.append(arbol)
+        polinomios.append(tuple(polinomio))
+        grado = len(polinomio) - 1
+        grados.append(grado)
+        derivada = abs(polinomio[1]) if len(polinomio) > 1 else 0
+        derivadas.append(derivada)
+        if grado != tamano or polinomio[0] != 0:
+            espectro_cierra = False
+        if derivada != tamano * arbol:
+            derivada_cierra = False
+        matriz_distancias = _distancias_de_componente(locales, componente)
+        diametro = max(max(fila) for fila in matriz_distancias)
+        conteo_capa = [0] * (diametro + 1)
+        valores_capa: List[List[Fraction]] = [
+            [] for _ in range(diametro + 1)
+        ]
+        for posicion, vertice in enumerate(componente):
+            distancia = matriz_distancias[0][posicion]
+            conteo_capa[distancia] += 1
+            if posicion != 0:
+                valores_capa[distancia].append(
+                    _resistencia_efectiva(pseudo, componente[0], vertice)
+                )
+        conteo_capa[0] = 1
+        sumas = [
+            sum(valores, Fraction(0)) for valores in valores_capa
+        ]
+        uniformes = tuple(
+            len(set(valores)) <= 1 for valores in valores_capa
+        )
+        radial = sum(
+            (
+                _resistencia_efectiva(pseudo, componente[0], vertice)
+                for vertice in componente
+            ),
+            Fraction(0),
+        )
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        capas.append(tuple(conteo_capa))
+        pares_capa.append(
+            tuple(
+                len(valores_capa[nivel]) for nivel in range(diametro + 1)
+            )
+        )
+        resistencias_capa.append(tuple(sumas))
+        uniformidades_capa.append(uniformes)
+        foster_radial.append(radial)
+        trazas.append(traza)
+        if radial != tamano * pseudo[componente[0]][componente[0]] + traza:
+            foster_cierra = False
+        if clase in _DUAL_PLATONICO:
+            if radial != 2 * traza:
+                foster_cierra = False
+            if not all(uniformes):
+                antipodal_cierra = False
+        far_vertices = [
+            vertice
+            for posicion, vertice in enumerate(componente)
+            if matriz_distancias[0][posicion] == diametro and posicion != 0
+        ]
+        valores_antipodales = tuple(
+            _resistencia_efectiva(pseudo, componente[0], vertice)
+            for vertice in far_vertices
+        )
+        antipodales.append(valores_antipodales)
+        uniforme = len(set(valores_antipodales)) <= 1
+        antipodal_uniforme.append(uniforme)
+        if clase in _DUAL_PLATONICO and not uniforme:
+            antipodal_cierra = False
+        if any(valor <= 0 for valor in valores_antipodales):
+            antipodal_cierra = False
+    if not (
+        espectro_cierra
+        and derivada_cierra
+        and foster_cierra
+        and antipodal_cierra
+    ):
+        raise ContratoViolado(
+            "el espectro antipodal no cierra",
+            espectro=espectro_cierra,
+            derivada=derivada_cierra,
+            foster=foster_cierra,
+            antipodal=antipodal_cierra,
+        )
+    return AntipodalEspectralPlatonicos(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        clases=tuple(clases),
+        polinomios=tuple(polinomios),
+        grados=tuple(grados),
+        derivadas=tuple(derivadas),
+        forestales=tuple(forestales),
+        capas=tuple(capas),
+        pares_capa=tuple(pares_capa),
+        resistencias_capa=tuple(resistencias_capa),
+        uniformidades_capa=tuple(uniformidades_capa),
+        foster_radial=tuple(foster_radial),
+        trazas=tuple(trazas),
+        antipodales=tuple(antipodales),
+        antipodal_uniforme=tuple(antipodal_uniforme),
+        espectro_cierra=espectro_cierra,
+        derivada_cierra=derivada_cierra,
+        foster_cierra=foster_cierra,
+        antipodal_cierra=antipodal_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -21534,6 +22393,9 @@ def _descomposicion_mobius_de_corte(
     con_kirchhoff_menor: bool = False,
     con_dirichlet_armonicas: bool = False,
     con_arboles_platonicos: bool = False,
+    con_kron_schur: bool = False,
+    con_foster_ciclos: bool = False,
+    con_antipodal_espectral: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -21689,6 +22551,9 @@ def _descomposicion_mobius_de_corte(
     kirchhoff_menor = None
     dirichlet_armonicas = None
     arboles_platonicos = None
+    kron_schur = None
+    foster_ciclos = None
+    antipodal_espectral = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -22101,6 +22966,14 @@ def _descomposicion_mobius_de_corte(
                                                                                                                                                 aristas_nervio, k
                                                                                                                                             )
                                                                                                                                         )
+    if con_kron_schur:
+        kron_schur = _reduccion_kron_schur(aristas_nervio, k)
+    if con_foster_ciclos:
+        foster_ciclos = _foster_ciclos_ortogonalidad(aristas_nervio, k)
+    if con_antipodal_espectral:
+        antipodal_espectral = _antipodal_espectral_platonicos(
+            aristas_nervio, k
+        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -22201,6 +23074,9 @@ def _descomposicion_mobius_de_corte(
         kirchhoff_menor_forests=kirchhoff_menor,
         energia_dirichlet_armonicas=dirichlet_armonicas,
         arboles_generadores_platonicos=arboles_platonicos,
+        reduccion_kron_schur=kron_schur,
+        foster_ciclos_ortogonalidad=foster_ciclos,
+        antipodal_espectral_platonicos=antipodal_espectral,
     )
 
 
@@ -23287,6 +24163,9 @@ def _descomposicion_mobius_dict(
     kirchhoff_menor_forests: bool = False,
     energia_dirichlet_armonicas: bool = False,
     arboles_generadores_platonicos: bool = False,
+    reduccion_kron_schur: bool = False,
+    foster_ciclos_ortogonalidad: bool = False,
+    antipodal_espectral_platonicos: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -25438,6 +26317,141 @@ def _descomposicion_mobius_dict(
         cuerpo["forestal_tau_dual_cierra"] = forestal.tau_dual_cierra
         cuerpo["forestal_borde_dual_cierra"] = forestal.borde_dual_cierra
         cuerpo["forestal_arbol_dual_cierra"] = forestal.arbol_dual_cierra
+    kron = descomposicion.reduccion_kron_schur
+    if reduccion_kron_schur and kron is not None:
+        cuerpo["kron_componentes"] = [
+            list(componente) for componente in kron.componentes
+        ]
+        cuerpo["kron_vertices"] = list(kron.vertices)
+        cuerpo["kron_aristas"] = list(kron.aristas)
+        cuerpo["kron_terminales"] = [
+            list(terminales) for terminales in kron.terminales
+        ]
+        cuerpo["kron_terminales_tres"] = [
+            list(terminales) for terminales in kron.terminales_tres
+        ]
+        cuerpo["kron_reducidos"] = [
+            [
+                [[valor.numerator, valor.denominator] for valor in fila]
+                for fila in matriz
+            ]
+            for matriz in kron.reducidos
+        ]
+        cuerpo["kron_reducidos_tres"] = [
+            [
+                [[valor.numerator, valor.denominator] for valor in fila]
+                for fila in matriz
+            ]
+            for matriz in kron.reducidos_tres
+        ]
+        cuerpo["kron_resistencias"] = [
+            [[valor.numerator, valor.denominator] for valor in pares]
+            for pares in kron.resistencias
+        ]
+        cuerpo["kron_resistencias_tres"] = [
+            [[valor.numerator, valor.denominator] for valor in pares]
+            for pares in kron.resistencias_tres
+        ]
+        cuerpo["kron_determinantes"] = [
+            [valor.numerator, valor.denominator]
+            for valor in kron.determinantes
+        ]
+        cuerpo["kron_determinantes_tres"] = [
+            [valor.numerator, valor.denominator]
+            for valor in kron.determinantes_tres
+        ]
+        cuerpo["kron_forestales"] = list(kron.forestales)
+        cuerpo["kron_tau_reducido"] = [
+            [valor.numerator, valor.denominator]
+            for valor in kron.tau_reducido
+        ]
+        cuerpo["kron_tau_reducido_tres"] = [
+            [valor.numerator, valor.denominator]
+            for valor in kron.tau_reducido_tres
+        ]
+        cuerpo["kron_simetria_cierra"] = kron.simetria_cierra
+        cuerpo["kron_anulacion_cierra"] = kron.anulacion_cierra
+        cuerpo["kron_negatividad_cierra"] = kron.negatividad_cierra
+        cuerpo["kron_resistencia_cierra"] = kron.resistencia_cierra
+        cuerpo["kron_forestal_cierra"] = kron.forestal_cierra
+    foster = descomposicion.foster_ciclos_ortogonalidad
+    if foster_ciclos_ortogonalidad and foster is not None:
+        cuerpo["foster_componentes"] = [
+            list(componente) for componente in foster.componentes
+        ]
+        cuerpo["foster_vertices"] = list(foster.vertices)
+        cuerpo["foster_aristas"] = list(foster.aristas)
+        cuerpo["foster_betti_1"] = list(foster.betti_1)
+        cuerpo["foster_bosques"] = list(foster.bosques)
+        cuerpo["foster_cuerdas"] = [
+            list(cuerdas) for cuerdas in foster.cuerdas
+        ]
+        cuerpo["foster_soportes"] = [
+            [
+                [[arista, signo] for arista, signo in ciclo]
+                for ciclo in componente
+            ]
+            for componente in foster.soportes
+        ]
+        cuerpo["foster_trazas_corte"] = list(foster.trazas_corte)
+        cuerpo["foster_conservaciones"] = list(foster.conservaciones)
+        cuerpo["foster_cierres"] = list(foster.cierres)
+        cuerpo["foster_anulaciones"] = list(foster.anulaciones)
+        cuerpo["foster_fijaciones"] = list(foster.fijaciones)
+        cuerpo["foster_conservacion_cierra"] = foster.conservacion_cierra
+        cuerpo["foster_cierre_cierra"] = foster.cierre_cierra
+        cuerpo["foster_anulacion_cierra"] = foster.anulacion_cierra
+        cuerpo["foster_fijacion_cierra"] = foster.fijacion_cierra
+        cuerpo["foster_foster_cierra"] = foster.foster_cierra
+        cuerpo["foster_ortogonalidad_cierra"] = (
+            foster.ortogonalidad_cierra
+        )
+    antipodal = descomposicion.antipodal_espectral_platonicos
+    if antipodal_espectral_platonicos and antipodal is not None:
+        cuerpo["antipodal_componentes"] = [
+            list(componente) for componente in antipodal.componentes
+        ]
+        cuerpo["antipodal_vertices"] = list(antipodal.vertices)
+        cuerpo["antipodal_aristas"] = list(antipodal.aristas)
+        cuerpo["antipodal_clases"] = list(antipodal.clases)
+        cuerpo["antipodal_polinomios"] = [
+            list(polinomio) for polinomio in antipodal.polinomios
+        ]
+        cuerpo["antipodal_grados"] = list(antipodal.grados)
+        cuerpo["antipodal_derivadas"] = list(antipodal.derivadas)
+        cuerpo["antipodal_forestales"] = list(antipodal.forestales)
+        cuerpo["antipodal_capas"] = [
+            list(capa) for capa in antipodal.capas
+        ]
+        cuerpo["antipodal_pares_capa"] = [
+            list(capa) for capa in antipodal.pares_capa
+        ]
+        cuerpo["antipodal_resistencias_capa"] = [
+            [[valor.numerator, valor.denominator] for valor in capa]
+            for capa in antipodal.resistencias_capa
+        ]
+        cuerpo["antipodal_uniformidades_capa"] = [
+            list(capa) for capa in antipodal.uniformidades_capa
+        ]
+        cuerpo["antipodal_foster_radial"] = [
+            [valor.numerator, valor.denominator]
+            for valor in antipodal.foster_radial
+        ]
+        cuerpo["antipodal_trazas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in antipodal.trazas
+        ]
+        cuerpo["antipodal_antipodales"] = [
+            [[valor.numerator, valor.denominator] for valor in capa]
+            for capa in antipodal.antipodales
+        ]
+        cuerpo["antipodal_antipodal_uniforme"] = list(
+            antipodal.antipodal_uniforme
+        )
+        cuerpo["antipodal_espectro_cierra"] = antipodal.espectro_cierra
+        cuerpo["antipodal_derivada_cierra"] = antipodal.derivada_cierra
+        cuerpo["antipodal_foster_cierra"] = antipodal.foster_cierra
+        cuerpo["antipodal_antipodal_cierra"] = antipodal.antipodal_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -26524,6 +27538,15 @@ def _analisis_cortes(
                         ),
                         con_arboles_platonicos=(
                             flujo_tipado.arboles_generadores_platonicos
+                        ),
+                        con_kron_schur=(
+                            flujo_tipado.reduccion_kron_schur
+                        ),
+                        con_foster_ciclos=(
+                            flujo_tipado.foster_ciclos_ortogonalidad
+                        ),
+                        con_antipodal_espectral=(
+                            flujo_tipado.antipodal_espectral_platonicos
                         ),
                     )
                     if descomposicion is not None:
@@ -28224,6 +29247,14 @@ class ReciboRed:
                 cuerpo["flujo_tipado"]["energia_dirichlet_armonicas"] = True
             if self.flujo_tipado.arboles_generadores_platonicos:
                 cuerpo["flujo_tipado"]["arboles_generadores_platonicos"] = True
+            if self.flujo_tipado.reduccion_kron_schur:
+                cuerpo["flujo_tipado"]["reduccion_kron_schur"] = True
+            if self.flujo_tipado.foster_ciclos_ortogonalidad:
+                cuerpo["flujo_tipado"]["foster_ciclos_ortogonalidad"] = True
+            if self.flujo_tipado.antipodal_espectral_platonicos:
+                cuerpo["flujo_tipado"][
+                    "antipodal_espectral_platonicos"
+                ] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -28608,6 +29639,15 @@ class ReciboRed:
                         ),
                         arboles_generadores_platonicos=(
                             self.flujo_tipado.arboles_generadores_platonicos
+                        ),
+                        reduccion_kron_schur=(
+                            self.flujo_tipado.reduccion_kron_schur
+                        ),
+                        foster_ciclos_ortogonalidad=(
+                            self.flujo_tipado.foster_ciclos_ortogonalidad
+                        ),
+                        antipodal_espectral_platonicos=(
+                            self.flujo_tipado.antipodal_espectral_platonicos
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -29484,6 +30524,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "los arboles generadores del caudal no son un booleano"
             )
+        crudo_reduccion_kron_schur = crudo_tipado.get(
+            "reduccion_kron_schur", False
+        )
+        if not isinstance(crudo_reduccion_kron_schur, bool):
+            raise ContratoViolado(
+                "la reduccion de Kron no es un booleano"
+            )
+        crudo_foster_ciclos_ortogonalidad = crudo_tipado.get(
+            "foster_ciclos_ortogonalidad", False
+        )
+        if not isinstance(crudo_foster_ciclos_ortogonalidad, bool):
+            raise ContratoViolado(
+                "la conservacion de Foster no es un booleano"
+            )
+        crudo_antipodal_espectral_platonicos = crudo_tipado.get(
+            "antipodal_espectral_platonicos", False
+        )
+        if not isinstance(crudo_antipodal_espectral_platonicos, bool):
+            raise ContratoViolado(
+                "el espectro antipodal no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -29624,6 +30685,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_kirchhoff_menor_forests,
             crudo_energia_dirichlet_armonicas,
             crudo_arboles_generadores_platonicos,
+            crudo_reduccion_kron_schur,
+            crudo_foster_ciclos_ortogonalidad,
+            crudo_antipodal_espectral_platonicos,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

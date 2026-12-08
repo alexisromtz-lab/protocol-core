@@ -3945,6 +3945,9 @@ def _red_de_prueba(
     kirchhoff_menor_forests: bool = False,
     energia_dirichlet_armonicas: bool = False,
     arboles_generadores_platonicos: bool = False,
+    reduccion_kron_schur: bool = False,
+    foster_ciclos_ortogonalidad: bool = False,
+    antipodal_espectral_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4059,6 +4062,9 @@ def _red_de_prueba(
             kirchhoff_menor_forests,
             energia_dirichlet_armonicas,
             arboles_generadores_platonicos,
+            reduccion_kron_schur,
+            foster_ciclos_ortogonalidad,
+            antipodal_espectral_platonicos,
         ),
     )
 
@@ -8147,6 +8153,226 @@ def _auto_test_anillo42(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo43(directorio: str) -> int:
+    """Ejercita Kron-Schur, Foster ortogonal y antipodal (43).
+
+    Sobre el mismo `K4` sintetico el anillo 43a reduce a dos terminales con
+    `L_red = [[2, -2], [-2, 2]]`, `R_eff = 1/2`, `det L_II = 8` y
+    `tau = 16`; la variante de tres terminales deja `tau_red = 16/3` y
+    conserva `det L_II = 3`, de modo que `tau_red * det = 16` en ambas. El
+    43b publica `beta_1 = 3`, `tr P_corte = 3`, las tres cuerdas y los
+    tres ciclos fundamentales anulados por el corte. El 43c clasifica la
+    red como tetraedro, factoriza `t (t - 4)^3`, deriva `64 = 4 tau`, suma
+    Foster radial `3/2 = 2 tr L+` y resistencia antipodal `1/2`. La cascada
+    rechaza una bandera sin su dependencia.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+        tellegen_ortogonal_ciclo_corte=True,
+        cota_kirchhoff_conectividad=True,
+        wiener_kirchhoff_platonicos=True,
+        shapley_resistivo_foster=True,
+        sandwich_sturm_conectividad=True,
+        flujo_thomson_platonicos=True,
+        kemeny_hitting_commute=True,
+        sturm_normalizado_cheeger=True,
+        kemeny_hitting_platonicos=True,
+        rayleigh_arboles_generadores=True,
+        tetali_biarmonico=True,
+        distancia_regular_platonicos=True,
+        kirchhoff_menor_forests=True,
+        energia_dirichlet_armonicas=True,
+        arboles_generadores_platonicos=True,
+        reduccion_kron_schur=True,
+        foster_ciclos_ortogonalidad=True,
+        antipodal_espectral_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("kron_componentes") != [[0, 1, 2, 3]]
+        or datos.get("kron_vertices") != [4]
+        or datos.get("kron_aristas") != [6]
+        or datos.get("kron_terminales") != [[0, 1]]
+        or datos.get("kron_terminales_tres") != [[0, 1, 2]]
+        or datos.get("kron_reducidos")
+        != [[[[2, 1], [-2, 1]], [[-2, 1], [2, 1]]]]
+        or datos.get("kron_reducidos_tres")
+        != [
+            [
+                [[8, 3], [-4, 3], [-4, 3]],
+                [[-4, 3], [8, 3], [-4, 3]],
+                [[-4, 3], [-4, 3], [8, 3]],
+            ]
+        ]
+        or datos.get("kron_resistencias") != [[[1, 2]]]
+        or datos.get("kron_resistencias_tres")
+        != [[[1, 2], [1, 2], [1, 2]]]
+        or datos.get("kron_determinantes") != [[8, 1]]
+        or datos.get("kron_determinantes_tres") != [[3, 1]]
+        or datos.get("kron_forestales") != [16]
+        or datos.get("kron_tau_reducido") != [[2, 1]]
+        or datos.get("kron_tau_reducido_tres") != [[16, 3]]
+        or datos.get("kron_simetria_cierra") is not True
+        or datos.get("kron_anulacion_cierra") is not True
+        or datos.get("kron_negatividad_cierra") is not True
+        or datos.get("kron_resistencia_cierra") is not True
+        or datos.get("kron_forestal_cierra") is not True
+        or datos.get("foster_componentes") != [[0, 1, 2, 3]]
+        or datos.get("foster_vertices") != [4]
+        or datos.get("foster_aristas") != [6]
+        or datos.get("foster_betti_1") != [3]
+        or datos.get("foster_bosques") != [0]
+        or datos.get("foster_cuerdas") != [[3, 4, 5]]
+        or datos.get("foster_soportes")
+        != [
+            [
+                [[0, -1], [1, 1], [3, -1]],
+                [[0, -1], [2, 1], [4, -1]],
+                [[1, -1], [2, 1], [5, -1]],
+            ]
+        ]
+        or datos.get("foster_trazas_corte") != [3]
+        or datos.get("foster_conservaciones") != [True]
+        or datos.get("foster_cierres") != [True, True, True]
+        or datos.get("foster_anulaciones") != [True, True, True]
+        or datos.get("foster_fijaciones") != [True, True, True]
+        or datos.get("foster_conservacion_cierra") is not True
+        or datos.get("foster_cierre_cierra") is not True
+        or datos.get("foster_anulacion_cierra") is not True
+        or datos.get("foster_fijacion_cierra") is not True
+        or datos.get("foster_foster_cierra") is not True
+        or datos.get("foster_ortogonalidad_cierra") is not True
+        or datos.get("antipodal_componentes") != [[0, 1, 2, 3]]
+        or datos.get("antipodal_vertices") != [4]
+        or datos.get("antipodal_aristas") != [6]
+        or datos.get("antipodal_clases") != ["tetraedro"]
+        or datos.get("antipodal_polinomios") != [[0, -64, 48, -12, 1]]
+        or datos.get("antipodal_grados") != [4]
+        or datos.get("antipodal_derivadas") != [64]
+        or datos.get("antipodal_forestales") != [16]
+        or datos.get("antipodal_capas") != [[1, 3]]
+        or datos.get("antipodal_pares_capa") != [[0, 3]]
+        or datos.get("antipodal_resistencias_capa")
+        != [[[0, 1], [3, 2]]]
+        or datos.get("antipodal_uniformidades_capa") != [[True, True]]
+        or datos.get("antipodal_foster_radial") != [[3, 2]]
+        or datos.get("antipodal_trazas") != [[3, 4]]
+        or datos.get("antipodal_antipodales")
+        != [[[1, 2], [1, 2], [1, 2]]]
+        or datos.get("antipodal_antipodal_uniforme") != [True]
+        or datos.get("antipodal_espectro_cierra") is not True
+        or datos.get("antipodal_derivada_cierra") is not True
+        or datos.get("antipodal_foster_cierra") is not True
+        or datos.get("antipodal_antipodal_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 43 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 43 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("reduccion_kron_schur", "arboles_generadores_platonicos"),
+        ("foster_ciclos_ortogonalidad", "reduccion_kron_schur"),
+        ("antipodal_espectral_platonicos", "foster_ciclos_ortogonalidad"),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 43 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -8339,7 +8565,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # perfil forestal) pasan por el verificador.
         if _auto_test_anillo42(segundo) != 0:
             return 1
-        print("AUTOTEST | 41 comprobaciones | conforme")
+        # 42 · los casos sinteticos del anillo 43 (Kron-Schur, Foster
+        # ortogonal y espectro antipodal) pasan por el verificador.
+        if _auto_test_anillo43(segundo) != 0:
+            return 1
+        print("AUTOTEST | 42 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)
