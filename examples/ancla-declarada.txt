@@ -215,3 +215,12 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=f6de63c
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07, septimo acto: el anillo 45 anade la seccion canonica de Kron sin
+# interiores con la no-inyectividad n > |T|, los testigos Y-Delta y del camino
+# oculto con sus resistencias exactas, y el rango jacobiano con los grados de
+# libertad topologicos dof = m - rango(J); la pagina del censo cambia de digest
+# (866af22b… -> d670dd0c…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=640f8bb
+ruta=examples/predicado-censo.json
