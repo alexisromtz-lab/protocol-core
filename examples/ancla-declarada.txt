@@ -255,3 +255,14 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=9983bab971e1db2358e3b44410038bd80c7d9921
 ruta=examples/predicado-censo.json
+#
+# 2026-12-08: el anillo 49 enumera todos los circuitos del matroide y confirma
+# que la particion intrinseca coincide con la fundamental, publica los lotes
+# primos A/B y la degeneracion unitaria (27 componentes con n=5), escribe la
+# ley exacta estrella-Delta con su inversa terminal a terminal y su separacion
+# hiperdual, y certifica el sandwich de Cheeger-Steklov de lambda_2 con las
+# cuentas de Sturm; la pagina del censo cambia de digest (1a6a4d2e… ->
+# 54747ac3…). Se reancla en el commit que publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=0fd9b2778e1a7ea965fef0d9c04bfcd4f41a7066
+ruta=examples/predicado-censo.json
