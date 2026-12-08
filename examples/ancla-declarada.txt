@@ -204,3 +204,14 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=b05589d
 ruta=examples/predicado-censo.json
+#
+# 2026-12-07, sexto acto: el anillo 44 anade la desigualdad triangular de la
+# resistencia efectiva en la reduccion de Kron con la separacion por puentes y
+# la aditividad en arboles, la energia Dirichlet-a-Neumann con la sensibilidad
+# exacta de Rayleigh-Foster y la monotonia resistiva, y el polinomio de bosques
+# enraizados con el discriminante dorado de las cinco platonicas; la pagina del
+# censo cambia de digest (96842b5a… -> 866af22b…). Se reancla en el commit que
+# publica la pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=f6de63c
+ruta=examples/predicado-censo.json
