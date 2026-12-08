@@ -3948,6 +3948,9 @@ def _red_de_prueba(
     reduccion_kron_schur: bool = False,
     foster_ciclos_ortogonalidad: bool = False,
     antipodal_espectral_platonicos: bool = False,
+    ley_triangulo_kron_arboles: bool = False,
+    dirichlet_neumann_rayleigh: bool = False,
+    polinomio_bosques_platonicos: bool = False,
 ) -> ReciboRed:
     """La red de dos etapas que el autotest usa para ejercitar las banderas."""
 
@@ -4065,6 +4068,9 @@ def _red_de_prueba(
             reduccion_kron_schur,
             foster_ciclos_ortogonalidad,
             antipodal_espectral_platonicos,
+            ley_triangulo_kron_arboles,
+            dirichlet_neumann_rayleigh,
+            polinomio_bosques_platonicos,
         ),
     )
 
@@ -8373,6 +8379,210 @@ def _auto_test_anillo43(directorio: str) -> int:
     return 0
 
 
+def _auto_test_anillo44(directorio: str) -> int:
+    """Ejercita la ley del triangulo, Rayleigh-Foster y los bosques (44).
+
+    Sobre el mismo `K4` sintetico el anillo 44a publica `24` ternas, todas
+    positivas y ninguna separada, con la terna canonica `(0, 1, 2)`, las tres
+    conductancias `4/3` y el exceso `1/2`. El 44b elige los terminales
+    `(0, 1, 2)`, obtiene la energia armonica `8/3` igual a la entrada
+    `L_red[0][0]`, perturba la arista `(0, 1)` con `delta = 1` y verifica
+    `R' = 1/3`, `tau' = 24 = 16 (1 + 1/2)`. El 44c clasifica `K4` como
+    tetraedro con polinomio `F = 64 + 48x + 12x^2 + x^3`, `f_0 = 4 tau`,
+    `F(1) = 125` y `f_1 = f_0 tr L+`. La cascada rechaza una bandera sin su
+    dependencia.
+    """
+
+    p1 = PerturbacionDeclarada("v", 1)
+    p2 = PerturbacionDeclarada("v", 2)
+    p3 = PerturbacionDeclarada("v", 3)
+    p4 = PerturbacionDeclarada("v", 4)
+    completo = (
+        PerturbacionBidireccional(p1, p2),
+        PerturbacionBidireccional(p1, p3),
+        PerturbacionBidireccional(p1, p4),
+        PerturbacionBidireccional(p2, p3),
+        PerturbacionBidireccional(p2, p4),
+        PerturbacionBidireccional(p3, p4),
+    )
+    empaques = (
+        EmpaqueDeArista("a->v", "SKU-1", "pieza", 2),
+        EmpaqueDeArista("u->v", "SKU-1", "pieza", 3),
+    )
+    capacidades = (
+        CapacidadDeArista("a->v", "SKU-1", "pieza", 3),
+        CapacidadDeArista("u->v", "SKU-1", "pieza", 2),
+    )
+    base = dict(
+        gram_ciclos=True,
+        gram_orientado=True,
+        hodge_ciclos=True,
+        cotas_espectrales_gram=True,
+        hodge_helmholtz=True,
+        proyector_hodge_foster=True,
+        cotas_potencia_gram=True,
+        laplaciano_foster_global=True,
+        cirugia_kirchhoff=True,
+        dualidad_matrix_tree=True,
+        zeta_espectral_laplaciano=True,
+        zeta_ihara_bass=True,
+        curvatura_ricci_forman=True,
+        operador_hashimoto=True,
+        formula_explicita_ihara=True,
+        gauss_bonnet_2d=True,
+        geodesicas_primas_ihara=True,
+        ecuacion_funcional_ihara=True,
+        hodge_simplicial_2d=True,
+        energia_dirichlet_tellegen=True,
+        capacidad_corte_energia=True,
+        autonomia_cheeger_modular=True,
+        sensibilidad_energetica_enlace=True,
+        centralidad_informacion_red=True,
+        particion_autonomia_dual=True,
+        distribucion_contingencia_lodf=True,
+        metrica_biarmonica_red=True,
+        amortiguamiento_capacitivo_red=True,
+        contingencia_doble_woodbury=True,
+        curvatura_resistencia_devriendt=True,
+        momentos_espectrales_superiores=True,
+        metrica_resistencia_foster=True,
+        tiempos_impacto_kemeny=True,
+        sensibilidad_kirchhoff_braess=True,
+        atribucion_energia_kirchhoff=True,
+        impedancia_multiterminal=True,
+        cheeger_resistivo_corte=True,
+        participacion_biarmonica=True,
+        divergencia_foster_kirchhoff=True,
+        dualidad_platonicas=True,
+        arboles_generadores_kirchhoff=True,
+        invariantes_vieta_espectrales=True,
+        dualidad_resistiva_planar=True,
+        impedancia_transferencia_kirchhoff=True,
+        momentos_newton_girard=True,
+        euler_resistivo_platonicos=True,
+        tellegen_ortogonal_ciclo_corte=True,
+        cota_kirchhoff_conectividad=True,
+        wiener_kirchhoff_platonicos=True,
+        shapley_resistivo_foster=True,
+        sandwich_sturm_conectividad=True,
+        flujo_thomson_platonicos=True,
+        kemeny_hitting_commute=True,
+        sturm_normalizado_cheeger=True,
+        kemeny_hitting_platonicos=True,
+        rayleigh_arboles_generadores=True,
+        tetali_biarmonico=True,
+        distancia_regular_platonicos=True,
+        kirchhoff_menor_forests=True,
+        energia_dirichlet_armonicas=True,
+        arboles_generadores_platonicos=True,
+        reduccion_kron_schur=True,
+        foster_ciclos_ortogonalidad=True,
+        antipodal_espectral_platonicos=True,
+        ley_triangulo_kron_arboles=True,
+        dirichlet_neumann_rayleigh=True,
+        polinomio_bosques_platonicos=True,
+    )
+    red = _red_de_prueba(
+        6,
+        empaques,
+        capacidades,
+        perturbaciones=(p1, p2, p3, p4),
+        acopladas=completo,
+        descomposicion_mobius=True,
+        **base,
+    )
+    datos = a_dict_red(red)["descomposiciones_mobius"][0]
+    if (
+        datos.get("ley_componentes") != [[0, 1, 2, 3]]
+        or datos.get("ley_vertices") != [4]
+        or datos.get("ley_aristas") != [6]
+        or datos.get("ley_ternas") != [24]
+        or datos.get("ley_separaciones") != [0]
+        or datos.get("ley_positivas") != [24]
+        or datos.get("ley_anulaciones") != [0]
+        or datos.get("ley_canonicas") != [[0, 1, 2]]
+        or datos.get("ley_conductancias")
+        != [[[4, 3], [4, 3], [4, 3]]]
+        or datos.get("ley_deltas") != [[1, 2]]
+        or datos.get("ley_separa_canonica") != [False]
+        or datos.get("ley_reconstruccion_cierra") is not True
+        or datos.get("ley_triangulo_cierra") is not True
+        or datos.get("ley_separacion_cierra") is not True
+        or datos.get("ley_puente_cierra") is not True
+        or datos.get("ley_aditividad_cierra") is not True
+        or datos.get("neumann_componentes") != [[0, 1, 2, 3]]
+        or datos.get("neumann_vertices") != [4]
+        or datos.get("neumann_aristas") != [6]
+        or datos.get("neumann_terminales") != [[0, 1, 2]]
+        or datos.get("neumann_energias") != [[8, 3]]
+        or datos.get("neumann_fronteras") != [[8, 3]]
+        or datos.get("neumann_aristas_perturbadas") != [[0, 1]]
+        or datos.get("neumann_resistencias") != [[1, 2]]
+        or datos.get("neumann_resistencias_perturbadas") != [[1, 3]]
+        or datos.get("neumann_forestales") != [16]
+        or datos.get("neumann_forestales_perturbados") != [24]
+        or datos.get("neumann_energia_cierra") is not True
+        or datos.get("neumann_rayleigh_cierra") is not True
+        or datos.get("neumann_forestal_cierra") is not True
+        or datos.get("neumann_monotonia_cierra") is not True
+        or datos.get("polinomio_bosques_componentes") != [[0, 1, 2, 3]]
+        or datos.get("polinomio_bosques_vertices") != [4]
+        or datos.get("polinomio_bosques_aristas") != [6]
+        or datos.get("polinomio_bosques_clases") != ["tetraedro"]
+        or datos.get("polinomio_bosques_polinomios")
+        != [[64, 48, 12, 1]]
+        or datos.get("polinomio_bosques_grados") != [3]
+        or datos.get("polinomio_bosques_forestales") != [16]
+        or datos.get("polinomio_bosques_primeros") != [64]
+        or datos.get("polinomio_bosques_totales") != [125]
+        or datos.get("polinomio_bosques_derivadas") != [48]
+        or datos.get("polinomio_bosques_trazas") != [[3, 4]]
+        or datos.get("polinomio_bosques_cuadraticas") != [[]]
+        or datos.get("polinomio_bosques_multiplicidades") != [0]
+        or datos.get("polinomio_bosques_discriminantes") != [0]
+        or datos.get("polinomio_bosques_cocientes") != [[]]
+        or datos.get("polinomio_bosques_bosque_cierra") is not True
+        or datos.get("polinomio_bosques_derivada_cierra") is not True
+        or datos.get("polinomio_bosques_total_cierra") is not True
+        or datos.get("polinomio_bosques_cuadratica_cierra") is not True
+        or datos.get("polinomio_bosques_discriminante_cierra") is not True
+    ):
+        print("AUTOTEST | fallo | el anillo 44 no es exacto en K4")
+        return 1
+    if desde_dict_red(a_dict_red(red)).digest() != red.digest():
+        print("AUTOTEST | fallo | la red del anillo 44 no revalida")
+        return 1
+    for rota_clave, rota_previa in (
+        ("ley_triangulo_kron_arboles", "antipodal_espectral_platonicos"),
+        ("dirichlet_neumann_rayleigh", "ley_triangulo_kron_arboles"),
+        (
+            "polinomio_bosques_platonicos",
+            "dirichlet_neumann_rayleigh",
+        ),
+    ):
+        rota = dict(base)
+        rota[rota_previa] = False
+        try:
+            _red_de_prueba(
+                6,
+                empaques,
+                capacidades,
+                perturbaciones=(p1, p2, p3, p4),
+                acopladas=completo,
+                descomposicion_mobius=True,
+                **rota,
+            )
+        except ContratoViolado:
+            pass
+        else:
+            print(
+                "AUTOTEST | fallo | la cascada del anillo 44 no refuta %s"
+                % rota_clave
+            )
+            return 1
+    return 0
+
+
 def _auto_test_red(caso: Dict[str, object]) -> int:
     primero = tempfile.mkdtemp(prefix="dictamen-red-a-")
     segundo = tempfile.mkdtemp(prefix="dictamen-red-b-")
@@ -8569,7 +8779,11 @@ def _auto_test_red(caso: Dict[str, object]) -> int:
         # ortogonal y espectro antipodal) pasan por el verificador.
         if _auto_test_anillo43(segundo) != 0:
             return 1
-        print("AUTOTEST | 42 comprobaciones | conforme")
+        # 43 · los casos sinteticos del anillo 44 (ley del triangulo,
+        # Rayleigh-Foster y polinomio de bosques) pasan por el verificador.
+        if _auto_test_anillo44(segundo) != 0:
+            return 1
+        print("AUTOTEST | 43 comprobaciones | conforme")
         return 0
     finally:
         shutil.rmtree(primero, ignore_errors=True)

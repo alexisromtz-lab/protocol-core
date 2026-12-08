@@ -2375,6 +2375,17 @@ class FlujoTipado:
     #: radial de Foster y la resistencia antipodal. Exige
     #: `foster_ciclos_ortogonalidad`.
     antipodal_espectral_platonicos: bool = False
+    #: Anillo 44a: publica el exceso triangular de la resistencia efectiva y
+    #: su lectura en conductancias de Kron. Exige
+    #: `antipodal_espectral_platonicos`.
+    ley_triangulo_kron_arboles: bool = False
+    #: Anillo 44b: publica la energia Dirichlet-a-Neumann y la sensibilidad
+    #: de Rayleigh-Foster exacta. Exige `ley_triangulo_kron_arboles`.
+    dirichlet_neumann_rayleigh: bool = False
+    #: Anillo 44c: publica el polinomio de bosques enraizados y el
+    #: discriminante dorado de las platonicas. Exige
+    #: `dirichlet_neumann_rayleigh`.
+    polinomio_bosques_platonicos: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2887,6 +2898,21 @@ class FlujoTipado:
                 "antipodal_espectral_platonicos",
                 self.antipodal_espectral_platonicos,
                 self.foster_ciclos_ortogonalidad,
+            ),
+            (
+                "ley_triangulo_kron_arboles",
+                self.ley_triangulo_kron_arboles,
+                self.antipodal_espectral_platonicos,
+            ),
+            (
+                "dirichlet_neumann_rayleigh",
+                self.dirichlet_neumann_rayleigh,
+                self.ley_triangulo_kron_arboles,
+            ),
+            (
+                "polinomio_bosques_platonicos",
+                self.polinomio_bosques_platonicos,
+                self.dirichlet_neumann_rayleigh,
             ),
         ):
             if not isinstance(valor, bool):
@@ -6255,6 +6281,135 @@ class AntipodalEspectralPlatonicos:
 
 
 @dataclass(frozen=True)
+class LeyTrianguloKronArboles:
+    """Exceso triangular exacto y su lectura en conductancias de Kron (44a).
+
+    Para cada terna ordenada de vertices distintos `(u, v, w)` de una misma
+    componente la resistencia efectiva cumple la desigualdad triangular
+
+        R(u, w) <= R(u, v) + R(v, w),
+
+    con igualdad si y solo si `v` separa `u` de `w` (todo camino `u -> w`
+    pasa por `v`). El exceso `Delta(u, v, w) = R(u, v) + R(v, w) - R(u, w)`
+    se lee en el triangulo (red `Delta`) que deja la reduccion de Kron sobre
+    los tres terminales: con conductancias `c_uv, c_vw, c_uw` y
+    `S = c_uv c_vw + c_vw c_uw + c_uw c_uv` vale
+
+        Delta = 2 c_uw / S.
+
+    Por eso `Delta = 0` si y solo si `c_uw = 0`, es decir, si el terminal `v`
+    es el unico puente entre `u` y `w`. En un arbol toda arista es puente
+    (`R_eff(e) = 1`) y la resistencia es aditiva a lo largo del unico camino.
+    Se publican los conteos exactos por componente y la terna canonica
+    `(v0, v1, v2)` con sus conductancias y su exceso; la reconstruccion
+    contrasta esas conductancias contra el complemento de Schur directo.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    ternas: Tuple[int, ...] = ()
+    separaciones: Tuple[int, ...] = ()
+    positivas: Tuple[int, ...] = ()
+    anulaciones: Tuple[int, ...] = ()
+    canonicas: Tuple[Tuple[int, ...], ...] = ()
+    conductancias: Tuple[Tuple[Fraction, ...], ...] = ()
+    deltas: Tuple[Fraction, ...] = ()
+    separa_canonica: Tuple[bool, ...] = ()
+    reconstruccion_cierra: bool = True
+    triangulo_cierra: bool = True
+    separacion_cierra: bool = True
+    puente_cierra: bool = True
+    aditividad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class DirichletNeumannRayleigh:
+    """Energia Dirichlet-a-Neumann y sensibilidad de Rayleigh-Foster (44b).
+
+    Sobre cada componente se eligen hasta tres terminales (los primeros del
+    orden canonico) y se resuelve el problema armonico con dato `phi` en el
+    borde: `phi = e_0`, uno en el primer terminal y cero en los demas. La
+    extension armonica minimiza la energia de Dirichlet y su valor nodal
+    coincide con la forma de borde
+
+        E(phi) = phi^T L_red phi = (L_red)_{00},
+
+    que es la entrada `Dirichlet-a-Neumann` del operador reducido.
+
+    En la misma componente se perturba la primera arista con `delta = 1`.
+    La identidad de Rayleigh-Foster exacta para el peso de una arista es
+
+        R' = R / (1 + R),        tau' = tau (1 + R),
+
+    con `R` la resistencia efectiva entre los extremos de la arista
+    perturbada. Ademas toda resistencia efectiva no aumenta: `R' <= R` en
+    cada par. Las cinco platonicas y los arboles sinteticos se comprueban en
+    enteros y racionales exactos.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    energias: Tuple[Fraction, ...] = ()
+    fronteras: Tuple[Fraction, ...] = ()
+    aristas_perturbadas: Tuple[Tuple[int, int], ...] = ()
+    resistencias: Tuple[Fraction, ...] = ()
+    resistencias_perturbadas: Tuple[Fraction, ...] = ()
+    forestales: Tuple[int, ...] = ()
+    forestales_perturbados: Tuple[int, ...] = ()
+    energia_cierra: bool = True
+    rayleigh_cierra: bool = True
+    forestal_cierra: bool = True
+    monotonia_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class PolinomioBosquesPlatonicos:
+    """Polinomio de bosques enraizados y discriminante dorado (44c).
+
+    Con `L` el laplaciano de la componente, el polinomio de bosques
+    enraizados es
+
+        F(x) = det(x I + L) / x = sum_k f_k x^k,      0 <= k <= n - 1,
+
+    con coeficientes enteros ascendentes. Sus identidades son
+
+        f_0 = F(0) = n * tau,       F(1) = det(I + L),
+        f_1 = f_0 * tr(L^+).
+
+    En las cinco platonicas `F` se factoriza en enteros. El icosaedro aporta
+    el factor cuadratico monico `x^2 + 10 x + 20` con multiplicidad tres y el
+    dodecaedro `x^2 + 6 x + 4` con multiplicidad tres; ambos tienen
+    discriminante `20`. El recibo publica el polinomio completo, el cociente
+    exacto por `q^3` y el discriminante, y deja vacios los factores que no
+    aplican.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    clases: Tuple[str, ...] = ()
+    polinomios: Tuple[Tuple[int, ...], ...] = ()
+    grados: Tuple[int, ...] = ()
+    forestales: Tuple[int, ...] = ()
+    primeros: Tuple[int, ...] = ()
+    totales: Tuple[int, ...] = ()
+    derivadas: Tuple[int, ...] = ()
+    trazas: Tuple[Fraction, ...] = ()
+    cuadraticas: Tuple[Tuple[int, ...], ...] = ()
+    multiplicidades: Tuple[int, ...] = ()
+    discriminantes: Tuple[int, ...] = ()
+    cocientes: Tuple[Tuple[int, ...], ...] = ()
+    bosque_cierra: bool = True
+    derivada_cierra: bool = True
+    total_cierra: bool = True
+    cuadratica_cierra: bool = True
+    discriminante_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -6532,6 +6687,21 @@ class DescomposicionMobius:
     #: `foster_ciclos_ortogonalidad`.
     antipodal_espectral_platonicos: Optional[
         AntipodalEspectralPlatonicos
+    ] = None
+    #: Anillo 44a: exceso triangular de la resistencia efectiva y lectura en
+    #: conductancias de Kron. Exige `antipodal_espectral_platonicos`.
+    ley_triangulo_kron_arboles: Optional[
+        LeyTrianguloKronArboles
+    ] = None
+    #: Anillo 44b: energia Dirichlet-a-Neumann y sensibilidad de
+    #: Rayleigh-Foster. Exige `ley_triangulo_kron_arboles`.
+    dirichlet_neumann_rayleigh: Optional[
+        DirichletNeumannRayleigh
+    ] = None
+    #: Anillo 44c: polinomio de bosques enraizados y discriminante dorado.
+    #: Exige `dirichlet_neumann_rayleigh`.
+    polinomio_bosques_platonicos: Optional[
+        PolinomioBosquesPlatonicos
     ] = None
 
 
@@ -22317,6 +22487,693 @@ def _antipodal_espectral_platonicos(
     )
 
 
+def _alcanzables_sin(
+    locales: Sequence[Tuple[int, int]],
+    componente: Sequence[int],
+    origen: int,
+    prohibido: int,
+) -> set:
+    """Vertices locales alcanzables desde `origen` sin pasar por `prohibido`."""
+
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    if origen not in posicion or prohibido not in posicion:
+        raise ContratoViolado(
+            "el vertice de la terna sale de la componente",
+            valor=(origen, prohibido),
+        )
+    adyacencia: List[List[int]] = [[] for _ in range(len(componente))]
+    for primero, segundo in locales:
+        adyacencia[posicion[primero]].append(posicion[segundo])
+        adyacencia[posicion[segundo]].append(posicion[primero])
+    inicio = posicion[origen]
+    bloqueo = posicion[prohibido]
+    visto = {inicio}
+    pila = [inicio]
+    while pila:
+        actual = pila.pop()
+        if actual == bloqueo:
+            continue
+        for vecino in adyacencia[actual]:
+            if vecino not in visto:
+                visto.add(vecino)
+                pila.append(vecino)
+    return visto
+
+
+def _sendero_bfs(
+    locales: Sequence[Tuple[int, int]],
+    componente: Sequence[int],
+    origen: int,
+    destino: int,
+) -> Tuple[int, ...]:
+    """El unico camino de un arbol entre dos vertices, en vertices globales."""
+
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    adyacencia: List[List[int]] = [[] for _ in range(len(componente))]
+    for primero, segundo in locales:
+        adyacencia[posicion[primero]].append(posicion[segundo])
+        adyacencia[posicion[segundo]].append(posicion[primero])
+    previo = {posicion[origen]: -1}
+    cola = [posicion[origen]]
+    while cola:
+        actual = cola.pop(0)
+        if actual == posicion[destino]:
+            break
+        for vecino in adyacencia[actual]:
+            if vecino not in previo:
+                previo[vecino] = actual
+                cola.append(vecino)
+    if posicion[destino] not in previo:
+        raise ContratoViolado("el arbol no conecta la terna", valor=(origen, destino))
+    camino = [posicion[destino]]
+    while camino[-1] != posicion[origen]:
+        camino.append(previo[camino[-1]])
+    return tuple(componente[indice] for indice in reversed(camino))
+
+
+def _conductancias_desde_resistencias(
+    resistencia_uv: Fraction,
+    resistencia_vw: Fraction,
+    resistencia_uw: Fraction,
+) -> Optional[Tuple[Fraction, Fraction, Fraction, Fraction]]:
+    """Recupera `(c_uv, c_vw, c_uw, S)` del triangulo a partir de `R_eff` (44a).
+
+    Con `A = R(u, v)`, `B = R(v, w)`, `C = R(u, w)`, el triangulo reducido
+    tiene conductancias `p = c_uv`, `q = c_vw`, `r = c_uw`. Escribiendo
+    `X = B + C - A`, `Y = A + C - B`, `Z = A + B - C` y `D = XY + YZ + ZX`
+    se obtiene `p = 2X/D`, `q = 2Y/D`, `r = 2Z/D` y `S = 4/D`.
+    """
+
+    x = resistencia_vw + resistencia_uw - resistencia_uv
+    y = resistencia_uv + resistencia_uw - resistencia_vw
+    z = resistencia_uv + resistencia_vw - resistencia_uw
+    d = x * y + y * z + z * x
+    if d == 0:
+        return None
+    return (
+        Fraction(2) * x / d,
+        Fraction(2) * y / d,
+        Fraction(2) * z / d,
+        Fraction(4) / d,
+    )
+
+
+def _multiplicar_polinomios(
+    izquierda: Sequence[int], derecha: Sequence[int]
+) -> Tuple[int, ...]:
+    """Producto exacto de polinomios con coeficientes ascendentes (44c)."""
+
+    producto = [0] * (len(izquierda) + len(derecha) - 1)
+    for indice, valor in enumerate(izquierda):
+        for orden, otro in enumerate(derecha):
+            producto[indice + orden] += valor * otro
+    while len(producto) > 1 and producto[-1] == 0:
+        producto.pop()
+    return tuple(producto)
+
+
+def _dividir_polinomios(
+    dividendo: Sequence[int], divisor: Sequence[int]
+) -> Tuple[Tuple[int, ...], Tuple[int, ...]]:
+    """Division exacta de polinomios enteros con coeficientes ascendentes."""
+
+    resto = list(dividendo)
+    while len(resto) > 1 and resto[-1] == 0:
+        resto.pop()
+    base = list(divisor)
+    while len(base) > 1 and base[-1] == 0:
+        base.pop()
+    if not base or (len(base) == 1 and base[0] == 0):
+        raise ContratoViolado("el divisor polinomico es nulo")
+    grado = len(base) - 1
+    if grado == 0:
+        if any(valor % base[0] != 0 for valor in resto):
+            return tuple(), tuple(resto)
+        return tuple(valor // base[0] for valor in resto), tuple()
+    cociente = [0] * max(1, len(resto) - grado)
+    while len(resto) > grado and resto:
+        while resto and resto[-1] == 0:
+            resto.pop()
+        if len(resto) <= grado:
+            break
+        if resto[-1] % base[-1] != 0:
+            break
+        coeficiente = resto[-1] // base[-1]
+        desplazamiento = len(resto) - len(base)
+        cociente[desplazamiento] = coeficiente
+        for orden in range(len(base)):
+            resto[desplazamiento + orden] -= coeficiente * base[orden]
+        while resto and resto[-1] == 0:
+            resto.pop()
+    while len(cociente) > 1 and cociente[-1] == 0:
+        cociente.pop()
+    return tuple(cociente), tuple(resto)
+
+
+def _ley_triangulo_kron_arboles(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> LeyTrianguloKronArboles:
+    """Exceso triangular de `R_eff` y conductancias de Kron exactas (44a)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    ternas: List[int] = []
+    separaciones: List[int] = []
+    positivas: List[int] = []
+    anulaciones: List[int] = []
+    canonicas: List[Tuple[int, ...]] = []
+    conductancias: List[Tuple[Fraction, ...]] = []
+    deltas: List[Fraction] = []
+    separa_canonica: List[bool] = []
+    reconstruccion_cierra = True
+    triangulo_cierra = True
+    separacion_cierra = True
+    puente_cierra = True
+    aditividad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        posicion = {
+            vertice: orden for orden, vertice in enumerate(componente)
+        }
+        resistencias = [[Fraction(0)] * tamano for _ in range(tamano)]
+        for primero in range(tamano):
+            for segundo in range(primero + 1, tamano):
+                valor = _resistencia_efectiva(
+                    pseudo, componente[primero], componente[segundo]
+                )
+                resistencias[primero][segundo] = valor
+                resistencias[segundo][primero] = valor
+        conteo_ternas = tamano * (tamano - 1) * (tamano - 2)
+        conteo_separaciones = 0
+        conteo_positivas = 0
+        for primero in range(tamano):
+            for segundo in range(tamano):
+                if segundo == primero:
+                    continue
+                alcanzables = _alcanzables_sin(
+                    locales,
+                    componente,
+                    componente[primero],
+                    componente[segundo],
+                )
+                for tercero in range(tamano):
+                    if tercero == primero or tercero == segundo:
+                        continue
+                    exceso = (
+                        resistencias[primero][segundo]
+                        + resistencias[segundo][tercero]
+                        - resistencias[primero][tercero]
+                    )
+                    separa = tercero not in alcanzables
+                    if exceso < 0:
+                        triangulo_cierra = False
+                    if (exceso == 0) != separa:
+                        separacion_cierra = False
+                    if separa:
+                        conteo_separaciones += 1
+                    if exceso > 0:
+                        conteo_positivas += 1
+        ternas.append(conteo_ternas)
+        separaciones.append(conteo_separaciones)
+        positivas.append(conteo_positivas)
+        anulaciones.append(conteo_separaciones)
+        if conteo_positivas + conteo_separaciones != conteo_ternas:
+            separacion_cierra = False
+        es_arbol = len(locales) == tamano - 1
+        todos_puente = all(
+            resistencias[posicion[primero]][posicion[segundo]] == 1
+            for primero, segundo in locales
+        )
+        if es_arbol != todos_puente:
+            puente_cierra = False
+        if es_arbol:
+            for primero in range(tamano):
+                for segundo in range(primero + 1, tamano):
+                    sendero = _sendero_bfs(
+                        locales,
+                        componente,
+                        componente[primero],
+                        componente[segundo],
+                    )
+                    suma = sum(
+                        (
+                            resistencias[posicion[sendero[orden]]][
+                                posicion[sendero[orden + 1]]
+                            ]
+                            for orden in range(len(sendero) - 1)
+                        ),
+                        Fraction(0),
+                    )
+                    if suma != resistencias[primero][segundo]:
+                        aditividad_cierra = False
+        if tamano >= 3:
+            laplaciano = _laplaciano_de_componente(locales, componente)
+            reducido, _determinante = _schur_de_componente(
+                laplaciano, (0, 1, 2)
+            )
+            c_uv = -reducido[0][1]
+            c_vw = -reducido[1][2]
+            c_uw = -reducido[0][2]
+            suma_conductancias = (
+                c_uv * c_vw + c_vw * c_uw + c_uw * c_uv
+            )
+            exceso = (
+                resistencias[0][1]
+                + resistencias[1][2]
+                - resistencias[0][2]
+            )
+            recuperado = _conductancias_desde_resistencias(
+                resistencias[0][1],
+                resistencias[1][2],
+                resistencias[0][2],
+            )
+            if recuperado is None:
+                reconstruccion_cierra = False
+            else:
+                if (
+                    recuperado[0] != c_uv
+                    or recuperado[1] != c_vw
+                    or recuperado[2] != c_uw
+                    or recuperado[3] != suma_conductancias
+                ):
+                    reconstruccion_cierra = False
+            if suma_conductancias == 0:
+                reconstruccion_cierra = False
+            elif exceso != 2 * c_uw / suma_conductancias:
+                reconstruccion_cierra = False
+            canonicas.append(
+                (componente[0], componente[1], componente[2])
+            )
+            conductancias.append((c_uv, c_vw, c_uw))
+            deltas.append(exceso)
+            separa_canonica.append(exceso == 0)
+        else:
+            canonicas.append(tuple())
+            conductancias.append(tuple())
+            deltas.append(Fraction(0))
+            separa_canonica.append(False)
+    if not (
+        reconstruccion_cierra
+        and triangulo_cierra
+        and separacion_cierra
+        and puente_cierra
+        and aditividad_cierra
+    ):
+        raise ContratoViolado(
+            "la ley del triangulo no cierra",
+            reconstruccion=reconstruccion_cierra,
+            triangulo=triangulo_cierra,
+            separacion=separacion_cierra,
+            puente=puente_cierra,
+            aditividad=aditividad_cierra,
+        )
+    return LeyTrianguloKronArboles(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        ternas=tuple(ternas),
+        separaciones=tuple(separaciones),
+        positivas=tuple(positivas),
+        anulaciones=tuple(anulaciones),
+        canonicas=tuple(canonicas),
+        conductancias=tuple(conductancias),
+        deltas=tuple(deltas),
+        separa_canonica=tuple(separa_canonica),
+        reconstruccion_cierra=reconstruccion_cierra,
+        triangulo_cierra=triangulo_cierra,
+        separacion_cierra=separacion_cierra,
+        puente_cierra=puente_cierra,
+        aditividad_cierra=aditividad_cierra,
+    )
+
+
+def _dirichlet_neumann_rayleigh(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> DirichletNeumannRayleigh:
+    """Energia armonica de borde y sensibilidad de Rayleigh-Foster (44b)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    terminales: List[Tuple[int, ...]] = []
+    energias: List[Fraction] = []
+    fronteras: List[Fraction] = []
+    aristas_perturbadas: List[Tuple[int, ...]] = []
+    resistencias: List[Fraction] = []
+    resistencias_perturbadas: List[Fraction] = []
+    forestales: List[int] = []
+    forestales_perturbados: List[int] = []
+    energia_cierra = True
+    rayleigh_cierra = True
+    forestal_cierra = True
+    monotonia_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        posicion = {
+            vertice: orden for orden, vertice in enumerate(componente)
+        }
+        elegidos = tuple(range(min(3, tamano)))
+        terminales.append(elegidos)
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        reducido, _determinante = _schur_de_componente(
+            laplaciano, elegidos
+        )
+        frontera = reducido[0][0]
+        fronteras.append(frontera)
+        dato = [
+            Fraction(1 if orden == 0 else 0)
+            for orden in range(len(elegidos))
+        ]
+        extension = [Fraction(0)] * tamano
+        for orden, terminal in enumerate(elegidos):
+            extension[terminal] = dato[orden]
+        interior = [
+            vertice for vertice in range(tamano) if vertice not in elegidos
+        ]
+        if interior:
+            matriz_ii = [
+                [Fraction(laplaciano[i][j]) for j in interior]
+                for i in interior
+            ]
+            matriz_it = [
+                [Fraction(laplaciano[i][j]) for j in elegidos]
+                for i in interior
+            ]
+            inversa = _inversa_racional(matriz_ii)
+            producto = _producto_racional(inversa, matriz_it)
+            for orden, vertice in enumerate(interior):
+                extension[vertice] = -sum(
+                    (
+                        producto[orden][columna] * dato[columna]
+                        for columna in range(len(elegidos))
+                    ),
+                    Fraction(0),
+                )
+        energia = Fraction(0)
+        for i in range(tamano):
+            corriente = sum(
+                (
+                    Fraction(laplaciano[i][j]) * extension[j]
+                    for j in range(tamano)
+                ),
+                Fraction(0),
+            )
+            energia += extension[i] * corriente
+        borde = sum(
+            (
+                dato[i] * reducido[i][j] * dato[j]
+                for i in range(len(elegidos))
+                for j in range(len(elegidos))
+            ),
+            Fraction(0),
+        )
+        energias.append(energia)
+        if energia != frontera or borde != frontera:
+            energia_cierra = False
+        arbol = _arboles_de_componente(locales, componente)
+        if tamano >= 2 and locales:
+            primera = locales[0]
+            izquierda = posicion[primera[0]]
+            derecha = posicion[primera[1]]
+            perturbado = [fila[:] for fila in laplaciano]
+            perturbado[izquierda][izquierda] += 1
+            perturbado[derecha][derecha] += 1
+            perturbado[izquierda][derecha] -= 1
+            perturbado[derecha][izquierda] -= 1
+            tau = int(
+                _cofactor_de_laplaciano(
+                    [[Fraction(valor) for valor in fila] for fila in laplaciano]
+                )
+            )
+            tau_perturbado = int(
+                _cofactor_de_laplaciano(
+                    [[Fraction(valor) for valor in fila] for fila in perturbado]
+                )
+            )
+            if tau != arbol:
+                forestal_cierra = False
+            base = _resistencia_efectiva(
+                pseudo,
+                componente[izquierda],
+                componente[derecha],
+            )
+            pseudo_perturbado = _pseudoinversa_laplaciana(
+                perturbado, [tuple(range(tamano))]
+            )
+            despues = _resistencia_efectiva(
+                pseudo_perturbado, izquierda, derecha
+            )
+            if despues != base / (1 + base):
+                rayleigh_cierra = False
+            if tau_perturbado != tau * (1 + base):
+                forestal_cierra = False
+            for primero in range(tamano):
+                for segundo in range(primero + 1, tamano):
+                    antes_par = _resistencia_efectiva(
+                        pseudo, componente[primero], componente[segundo]
+                    )
+                    despues_par = _resistencia_efectiva(
+                        pseudo_perturbado, primero, segundo
+                    )
+                    if despues_par > antes_par:
+                        monotonia_cierra = False
+            aristas_perturbadas.append(
+                (componente[izquierda], componente[derecha])
+            )
+            resistencias.append(base)
+            resistencias_perturbadas.append(despues)
+            forestales.append(tau)
+            forestales_perturbados.append(tau_perturbado)
+        else:
+            aristas_perturbadas.append(tuple())
+            resistencias.append(Fraction(0))
+            resistencias_perturbadas.append(Fraction(0))
+            forestales.append(arbol)
+            forestales_perturbados.append(arbol)
+    if not (
+        energia_cierra
+        and rayleigh_cierra
+        and forestal_cierra
+        and monotonia_cierra
+    ):
+        raise ContratoViolado(
+            "la sensibilidad de Rayleigh-Foster no cierra",
+            energia=energia_cierra,
+            rayleigh=rayleigh_cierra,
+            forestal=forestal_cierra,
+            monotonia=monotonia_cierra,
+        )
+    return DirichletNeumannRayleigh(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        terminales=tuple(terminales),
+        energias=tuple(energias),
+        fronteras=tuple(fronteras),
+        aristas_perturbadas=tuple(aristas_perturbadas),
+        resistencias=tuple(resistencias),
+        resistencias_perturbadas=tuple(resistencias_perturbadas),
+        forestales=tuple(forestales),
+        forestales_perturbados=tuple(forestales_perturbados),
+        energia_cierra=energia_cierra,
+        rayleigh_cierra=rayleigh_cierra,
+        forestal_cierra=forestal_cierra,
+        monotonia_cierra=monotonia_cierra,
+    )
+
+
+def _polinomio_bosques_platonicos(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> PolinomioBosquesPlatonicos:
+    """Polinomio de bosques enraizados y discriminante dorado (44c)."""
+
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    clases: List[str] = []
+    polinomios: List[Tuple[int, ...]] = []
+    grados: List[int] = []
+    forestales: List[int] = []
+    primeros: List[int] = []
+    totales: List[int] = []
+    derivadas: List[int] = []
+    trazas: List[Fraction] = []
+    cuadraticas: List[Tuple[int, ...]] = []
+    multiplicidades: List[int] = []
+    discriminantes: List[int] = []
+    cocientes: List[Tuple[int, ...]] = []
+    bosque_cierra = True
+    derivada_cierra = True
+    total_cierra = True
+    cuadratica_cierra = True
+    discriminante_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        matriz: List[List[Tuple[int, ...]]] = []
+        for fila in range(tamano):
+            actual: List[Tuple[int, ...]] = []
+            for columna in range(tamano):
+                if fila == columna:
+                    actual.append((-laplaciano[fila][columna], 1))
+                else:
+                    actual.append((-laplaciano[fila][columna],))
+            matriz.append(actual)
+        caracteristico = _determinante_polinomio(matriz)
+        desplazado = tuple(
+            coeficiente * ((-1) ** orden)
+            for orden, coeficiente in enumerate(caracteristico)
+        )
+        bosques = tuple(
+            coeficiente * ((-1) ** tamano) for coeficiente in desplazado
+        )
+        if not bosques or bosques[0] != 0:
+            bosque_cierra = False
+            polinomio: Tuple[int, ...] = tuple()
+        else:
+            polinomio = bosques[1:]
+        arbol = _arboles_de_componente(locales, componente)
+        clase = _CLASES_PLATONICAS.get(
+            (tamano, len(locales), arbol), "otro"
+        )
+        clases.append(clase)
+        forestales.append(arbol)
+        polinomios.append(polinomio)
+        grados.append(len(polinomio) - 1 if polinomio else 0)
+        primero = polinomio[0] if polinomio else 0
+        primeros.append(primero)
+        if primero != tamano * arbol:
+            bosque_cierra = False
+        mayor = [
+            [(1 if i == j else 0) + laplaciano[i][j] for j in range(tamano)]
+            for i in range(tamano)
+        ]
+        total = _determinante_entero(mayor)
+        totales.append(total)
+        if sum(polinomio, 0) != total:
+            total_cierra = False
+        traza = sum(
+            (pseudo[vertice][vertice] for vertice in componente),
+            Fraction(0),
+        )
+        trazas.append(traza)
+        derivada = polinomio[1] if len(polinomio) > 1 else 0
+        derivadas.append(derivada)
+        if Fraction(derivada) != Fraction(primero) * traza:
+            derivada_cierra = False
+        if clase == "icosaedro":
+            factor: Tuple[int, ...] = (20, 10, 1)
+        elif clase == "dodecaedro":
+            factor = (4, 6, 1)
+        else:
+            factor = tuple()
+        if factor:
+            potencia = _multiplicar_polinomios(
+                _multiplicar_polinomios(factor, factor), factor
+            )
+            cociente, resto = _dividir_polinomios(polinomio, potencia)
+            if resto:
+                cuadratica_cierra = False
+            elif (
+                _multiplicar_polinomios(cociente, potencia) != polinomio
+            ):
+                cuadratica_cierra = False
+            discriminante = (
+                factor[1] * factor[1] - 4 * factor[0] * factor[2]
+            )
+            if discriminante != 20:
+                discriminante_cierra = False
+            cuadraticas.append(factor)
+            multiplicidades.append(3)
+            discriminantes.append(discriminante)
+            cocientes.append(cociente)
+        else:
+            cuadraticas.append(tuple())
+            multiplicidades.append(0)
+            discriminantes.append(0)
+            cocientes.append(tuple())
+    if not (
+        bosque_cierra
+        and derivada_cierra
+        and total_cierra
+        and cuadratica_cierra
+        and discriminante_cierra
+    ):
+        raise ContratoViolado(
+            "el polinomio de bosques no cierra",
+            bosque=bosque_cierra,
+            derivada=derivada_cierra,
+            total=total_cierra,
+            cuadratica=cuadratica_cierra,
+            discriminante=discriminante_cierra,
+        )
+    return PolinomioBosquesPlatonicos(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        clases=tuple(clases),
+        polinomios=tuple(polinomios),
+        grados=tuple(grados),
+        forestales=tuple(forestales),
+        primeros=tuple(primeros),
+        totales=tuple(totales),
+        derivadas=tuple(derivadas),
+        trazas=tuple(trazas),
+        cuadraticas=tuple(cuadraticas),
+        multiplicidades=tuple(multiplicidades),
+        discriminantes=tuple(discriminantes),
+        cocientes=tuple(cocientes),
+        bosque_cierra=bosque_cierra,
+        derivada_cierra=derivada_cierra,
+        total_cierra=total_cierra,
+        cuadratica_cierra=cuadratica_cierra,
+        discriminante_cierra=discriminante_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -22396,6 +23253,9 @@ def _descomposicion_mobius_de_corte(
     con_kron_schur: bool = False,
     con_foster_ciclos: bool = False,
     con_antipodal_espectral: bool = False,
+    con_ley_triangulo: bool = False,
+    con_dirichlet_neumann: bool = False,
+    con_polinomio_bosques: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -22554,6 +23414,9 @@ def _descomposicion_mobius_de_corte(
     kron_schur = None
     foster_ciclos = None
     antipodal_espectral = None
+    ley_triangulo = None
+    dirichlet_neumann = None
+    polinomio_bosques = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -22974,6 +23837,14 @@ def _descomposicion_mobius_de_corte(
         antipodal_espectral = _antipodal_espectral_platonicos(
             aristas_nervio, k
         )
+    if con_ley_triangulo:
+        ley_triangulo = _ley_triangulo_kron_arboles(aristas_nervio, k)
+    if con_dirichlet_neumann:
+        dirichlet_neumann = _dirichlet_neumann_rayleigh(aristas_nervio, k)
+    if con_polinomio_bosques:
+        polinomio_bosques = _polinomio_bosques_platonicos(
+            aristas_nervio, k
+        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -23077,6 +23948,9 @@ def _descomposicion_mobius_de_corte(
         reduccion_kron_schur=kron_schur,
         foster_ciclos_ortogonalidad=foster_ciclos,
         antipodal_espectral_platonicos=antipodal_espectral,
+        ley_triangulo_kron_arboles=ley_triangulo,
+        dirichlet_neumann_rayleigh=dirichlet_neumann,
+        polinomio_bosques_platonicos=polinomio_bosques,
     )
 
 
@@ -24166,6 +25040,9 @@ def _descomposicion_mobius_dict(
     reduccion_kron_schur: bool = False,
     foster_ciclos_ortogonalidad: bool = False,
     antipodal_espectral_platonicos: bool = False,
+    ley_triangulo_kron_arboles: bool = False,
+    dirichlet_neumann_rayleigh: bool = False,
+    polinomio_bosques_platonicos: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -26452,6 +27329,110 @@ def _descomposicion_mobius_dict(
         cuerpo["antipodal_derivada_cierra"] = antipodal.derivada_cierra
         cuerpo["antipodal_foster_cierra"] = antipodal.foster_cierra
         cuerpo["antipodal_antipodal_cierra"] = antipodal.antipodal_cierra
+    triangulo = descomposicion.ley_triangulo_kron_arboles
+    if ley_triangulo_kron_arboles and triangulo is not None:
+        cuerpo["ley_componentes"] = [
+            list(componente) for componente in triangulo.componentes
+        ]
+        cuerpo["ley_vertices"] = list(triangulo.vertices)
+        cuerpo["ley_aristas"] = list(triangulo.aristas)
+        cuerpo["ley_ternas"] = list(triangulo.ternas)
+        cuerpo["ley_separaciones"] = list(triangulo.separaciones)
+        cuerpo["ley_positivas"] = list(triangulo.positivas)
+        cuerpo["ley_anulaciones"] = list(triangulo.anulaciones)
+        cuerpo["ley_canonicas"] = [
+            list(terna) for terna in triangulo.canonicas
+        ]
+        cuerpo["ley_conductancias"] = [
+            [
+                [valor.numerator, valor.denominator] for valor in conductancias
+            ]
+            for conductancias in triangulo.conductancias
+        ]
+        cuerpo["ley_deltas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in triangulo.deltas
+        ]
+        cuerpo["ley_separa_canonica"] = list(triangulo.separa_canonica)
+        cuerpo["ley_reconstruccion_cierra"] = (
+            triangulo.reconstruccion_cierra
+        )
+        cuerpo["ley_triangulo_cierra"] = triangulo.triangulo_cierra
+        cuerpo["ley_separacion_cierra"] = triangulo.separacion_cierra
+        cuerpo["ley_puente_cierra"] = triangulo.puente_cierra
+        cuerpo["ley_aditividad_cierra"] = triangulo.aditividad_cierra
+    dirichlet = descomposicion.dirichlet_neumann_rayleigh
+    if dirichlet_neumann_rayleigh and dirichlet is not None:
+        cuerpo["neumann_componentes"] = [
+            list(componente) for componente in dirichlet.componentes
+        ]
+        cuerpo["neumann_vertices"] = list(dirichlet.vertices)
+        cuerpo["neumann_aristas"] = list(dirichlet.aristas)
+        cuerpo["neumann_terminales"] = [
+            list(terminales) for terminales in dirichlet.terminales
+        ]
+        cuerpo["neumann_energias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dirichlet.energias
+        ]
+        cuerpo["neumann_fronteras"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dirichlet.fronteras
+        ]
+        cuerpo["neumann_aristas_perturbadas"] = [
+            list(arista) for arista in dirichlet.aristas_perturbadas
+        ]
+        cuerpo["neumann_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dirichlet.resistencias
+        ]
+        cuerpo["neumann_resistencias_perturbadas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in dirichlet.resistencias_perturbadas
+        ]
+        cuerpo["neumann_forestales"] = list(dirichlet.forestales)
+        cuerpo["neumann_forestales_perturbados"] = list(
+            dirichlet.forestales_perturbados
+        )
+        cuerpo["neumann_energia_cierra"] = dirichlet.energia_cierra
+        cuerpo["neumann_rayleigh_cierra"] = dirichlet.rayleigh_cierra
+        cuerpo["neumann_forestal_cierra"] = dirichlet.forestal_cierra
+        cuerpo["neumann_monotonia_cierra"] = dirichlet.monotonia_cierra
+    bosques = descomposicion.polinomio_bosques_platonicos
+    if polinomio_bosques_platonicos and bosques is not None:
+        cuerpo["polinomio_bosques_componentes"] = [
+            list(componente) for componente in bosques.componentes
+        ]
+        cuerpo["polinomio_bosques_vertices"] = list(bosques.vertices)
+        cuerpo["polinomio_bosques_aristas"] = list(bosques.aristas)
+        cuerpo["polinomio_bosques_clases"] = list(bosques.clases)
+        cuerpo["polinomio_bosques_polinomios"] = [
+            list(polinomio) for polinomio in bosques.polinomios
+        ]
+        cuerpo["polinomio_bosques_grados"] = list(bosques.grados)
+        cuerpo["polinomio_bosques_forestales"] = list(bosques.forestales)
+        cuerpo["polinomio_bosques_primeros"] = list(bosques.primeros)
+        cuerpo["polinomio_bosques_totales"] = list(bosques.totales)
+        cuerpo["polinomio_bosques_derivadas"] = list(bosques.derivadas)
+        cuerpo["polinomio_bosques_trazas"] = [
+            [valor.numerator, valor.denominator]
+            for valor in bosques.trazas
+        ]
+        cuerpo["polinomio_bosques_cuadraticas"] = [
+            list(factor) for factor in bosques.cuadraticas
+        ]
+        cuerpo["polinomio_bosques_multiplicidades"] = list(bosques.multiplicidades)
+        cuerpo["polinomio_bosques_discriminantes"] = list(bosques.discriminantes)
+        cuerpo["polinomio_bosques_cocientes"] = [
+            list(cociente) for cociente in bosques.cocientes
+        ]
+        cuerpo["polinomio_bosques_bosque_cierra"] = bosques.bosque_cierra
+        cuerpo["polinomio_bosques_derivada_cierra"] = bosques.derivada_cierra
+        cuerpo["polinomio_bosques_total_cierra"] = bosques.total_cierra
+        cuerpo["polinomio_bosques_cuadratica_cierra"] = bosques.cuadratica_cierra
+        cuerpo["polinomio_bosques_discriminante_cierra"] = (
+            bosques.discriminante_cierra
+        )
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -27547,6 +28528,15 @@ def _analisis_cortes(
                         ),
                         con_antipodal_espectral=(
                             flujo_tipado.antipodal_espectral_platonicos
+                        ),
+                        con_ley_triangulo=(
+                            flujo_tipado.ley_triangulo_kron_arboles
+                        ),
+                        con_dirichlet_neumann=(
+                            flujo_tipado.dirichlet_neumann_rayleigh
+                        ),
+                        con_polinomio_bosques=(
+                            flujo_tipado.polinomio_bosques_platonicos
                         ),
                     )
                     if descomposicion is not None:
@@ -29255,6 +30245,16 @@ class ReciboRed:
                 cuerpo["flujo_tipado"][
                     "antipodal_espectral_platonicos"
                 ] = True
+            if self.flujo_tipado.ley_triangulo_kron_arboles:
+                cuerpo["flujo_tipado"][
+                    "ley_triangulo_kron_arboles"
+                ] = True
+            if self.flujo_tipado.dirichlet_neumann_rayleigh:
+                cuerpo["flujo_tipado"]["dirichlet_neumann_rayleigh"] = True
+            if self.flujo_tipado.polinomio_bosques_platonicos:
+                cuerpo["flujo_tipado"][
+                    "polinomio_bosques_platonicos"
+                ] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -29648,6 +30648,15 @@ class ReciboRed:
                         ),
                         antipodal_espectral_platonicos=(
                             self.flujo_tipado.antipodal_espectral_platonicos
+                        ),
+                        ley_triangulo_kron_arboles=(
+                            self.flujo_tipado.ley_triangulo_kron_arboles
+                        ),
+                        dirichlet_neumann_rayleigh=(
+                            self.flujo_tipado.dirichlet_neumann_rayleigh
+                        ),
+                        polinomio_bosques_platonicos=(
+                            self.flujo_tipado.polinomio_bosques_platonicos
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -30545,6 +31554,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "el espectro antipodal no es un booleano"
             )
+        crudo_ley_triangulo_kron_arboles = crudo_tipado.get(
+            "ley_triangulo_kron_arboles", False
+        )
+        if not isinstance(crudo_ley_triangulo_kron_arboles, bool):
+            raise ContratoViolado(
+                "la ley del triangulo no es un booleano"
+            )
+        crudo_dirichlet_neumann_rayleigh = crudo_tipado.get(
+            "dirichlet_neumann_rayleigh", False
+        )
+        if not isinstance(crudo_dirichlet_neumann_rayleigh, bool):
+            raise ContratoViolado(
+                "la sensibilidad de Rayleigh no es un booleano"
+            )
+        crudo_polinomio_bosques_platonicos = crudo_tipado.get(
+            "polinomio_bosques_platonicos", False
+        )
+        if not isinstance(crudo_polinomio_bosques_platonicos, bool):
+            raise ContratoViolado(
+                "el polinomio de bosques no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -30688,6 +31718,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_reduccion_kron_schur,
             crudo_foster_ciclos_ortogonalidad,
             crudo_antipodal_espectral_platonicos,
+            crudo_ley_triangulo_kron_arboles,
+            crudo_dirichlet_neumann_rayleigh,
+            crudo_polinomio_bosques_platonicos,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado

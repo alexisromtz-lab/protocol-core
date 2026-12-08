@@ -3302,6 +3302,107 @@ después de rehashear el digest (P-431j). Con las tres banderas encendidas la
 red de cuatro módulos firma `7ca32027…`.
 
 
+### Desigualdad triangular, Dirichlet–Neumann y polinomio de bosques
+
+El anillo 44 apila tres lecturas nuevas sobre el 43, todas en `int` y
+`Fraction`, sin `float`, sin red y sin resolver sistemas lineales nuevos: la
+desigualdad triangular de la resistencia efectiva leída en la reducción de
+Kron, la energía Dirichlet-a-Neumann con la sensibilidad exacta de
+Rayleigh–Foster, y el polinomio de bosques enraizados con el discriminante
+dorado de las platónicas. La cascada opt-in es
+`antipodal_espectral_platonicos` → `ley_triangulo_kron_arboles` (44a) →
+`dirichlet_neumann_rayleigh` (44b) → `polinomio_bosques_platonicos` (44c).
+
+**44a — desigualdad triangular y separación por puentes.** Para toda terna
+ordenada de vértices distintos `(u, v, w)` de una misma componente la
+resistencia efectiva cumple
+
+    R(u, w) <= R(u, v) + R(v, w),
+
+con igualdad si y solo si `v` separa `u` de `w`, es decir, todo camino de
+`u` a `w` pasa por `v`. El exceso
+`Δ(u, v, w) = R(u, v) + R(v, w) − R(u, w)` se lee en el triángulo que deja la
+reducción de Kron sobre los tres terminales: con conductancias `c_uv, c_vw,
+c_uw` y `S = c_uv c_vw + c_vw c_uw + c_uw c_uv` vale
+
+    Δ = 2 c_uw / S.
+
+Por eso `Δ = 0` si y solo si `c_uw = 0`, esto es, si `v` es el único puente
+entre `u` y `w`. En un árbol toda arista es puente (`R_eff(e) = 1`) y la
+resistencia es aditiva a lo largo del único camino. El certificado publica los
+conteos exactos de ternas, positivas, anulaciones y separaciones, la terna
+canónica `(v0, v1, v2)` con sus conductancias y su exceso, y contrasta esas
+conductancias contra el complemento de Schur directo.
+
+| sólido | `n` | `m` | ternas | separaciones | `Δ` canónico | `c` canónicas |
+|---|---|---|---|---|---|---|
+| tetraedro | `4` | `6` | `24` | `0` | `1/2` | `(4/3, 4/3, 4/3)` |
+| cubo | `8` | `12` | `336` | `0` | `3/4` | `(24/19, 40/57, 24/19)` |
+| octaedro | `6` | `12` | `120` | `0` | `1/2` | `(8/7, 12/7, 12/7)` |
+| icosaedro | `12` | `30` | `1320` | `0` | `11/30` | `(20/11, 20/11, 20/11)` |
+| dodecaedro | `20` | `30` | `6840` | `0` | `11/30` | `(60/49, 60/49, 220/441)` |
+
+**44b — energía Dirichlet-a-Neumann y Rayleigh–Foster exactos.** Sobre cada
+componente se eligen hasta tres terminales (los primeros del orden canónico) y
+se resuelve el problema armónico con dato `φ = e_0` en el borde: uno en el
+primer terminal y cero en los demás. La extensión armónica minimiza la energía
+de Dirichlet y su valor nodal coincide con la forma de borde
+
+    E(φ) = φᵀ L_red φ = (L_red)_{00},
+
+que es la entrada de Dirichlet-a-Neumann del operador reducido. En la misma
+componente se perturba la primera arista con `δ = 1`. La identidad de
+Rayleigh–Foster exacta para el peso de una arista es
+
+    R' = R / (1 + R),        τ' = τ (1 + R),
+
+con `R` la resistencia efectiva entre los extremos de la arista perturbada.
+Además toda resistencia efectiva no aumenta: `R' <= R` en cada par.
+
+| sólido | `T` | `E(φ)` | `R` | `R'` | `τ` | `τ'` |
+|---|---|---|---|---|---|---|
+| tetraedro | `(0, 1, 2)` | `8/3` | `1/2` | `1/3` | `16` | `24` |
+| cubo | `(0, 1, 2)` | `48/19` | `7/12` | `7/19` | `384` | `608` |
+| octaedro | `(0, 1, 2)` | `20/7` | `5/12` | `5/17` | `384` | `544` |
+| icosaedro | `(0, 1, 2)` | `40/11` | `11/30` | `11/41` | `5184000` | `7084800` |
+| dodecaedro | `(0, 1, 2)` | `760/441` | `19/30` | `19/49` | `5184000` | `8467200` |
+
+**44c — polinomio de bosques enraizados y discriminante dorado.** Con `L` el
+laplaciano de la componente, el polinomio de bosques enraizados es
+
+    F(x) = det(x I + L) / x = Σ f_k x^k,   0 <= k <= n − 1,
+
+con coeficientes enteros ascendentes. Sus identidades son
+
+    f_0 = F(0) = n τ,   F(1) = det(I + L),   f_1 = f_0 tr(L⁺).
+
+En las cinco platónicas `F` se factoriza en enteros. El icosaedro aporta el
+factor cuadrático mónico `x² + 10x + 20` con multiplicidad tres y el
+dodecaedro `x² + 6x + 4`, también con multiplicidad tres; ambos tienen
+discriminante `20`. El recibo publica el polinomio completo, el cociente exacto
+por `q³` y el discriminante, y deja vacíos los factores que no aplican.
+
+| sólido | `F` | grado | `f_0` | `F(1)` | factor |
+|---|---|---|---|---|---|
+| tetraedro | `64 + 48x + 12x² + x³` | `3` | `64` | `125` | — |
+| cubo | `3072 + 7424x + … + x⁷` | `7` | `3072` | `23625` | — |
+| octaedro | `2304 + 2496x + … + x⁵` | `5` | `2304` | `6125` | — |
+| icosaedro | grado `11` | `11` | `62208000` | `500697337` | `(x² + 10x + 20)³` |
+| dodecaedro | grado `19` | `19` | `103680000` | `107307307008` | `(x² + 6x + 4)³` |
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 44 y los digests de los
+anillos 5 a 43 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38, `59cadba4…` del 39, `c8ec77bf…` del
+40, `27b7de23…` del 41, `b309f445…` del 42 y `7ca32027…` del 43 intactas
+(P-441j). La cascada rechaza una bandera sin su lectura previa (P-441j) y el
+verificador autónomo recalcula la ley del triángulo, la energía de
+Dirichlet–Neumann y el polinomio de bosques, refutando la mutación de un byte
+en cualquiera de ellos incluso después de rehashear el digest (P-441j). Con
+las tres banderas encendidas la red de cuatro módulos firma `1e87e9ec…`.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada

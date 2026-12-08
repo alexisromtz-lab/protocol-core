@@ -186,6 +186,9 @@ from protocol.composicion import (  # noqa: E402
     _reduccion_kron_schur,
     _foster_ciclos_ortogonalidad,
     _antipodal_espectral_platonicos,
+    _ley_triangulo_kron_arboles,
+    _dirichlet_neumann_rayleigh,
+    _polinomio_bosques_platonicos,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14470,6 +14473,9 @@ class TestRedAnillo31(_unittest.TestCase):
         reduccion_kron_schur: bool = False,
         foster_ciclos_ortogonalidad: bool = False,
         antipodal_espectral_platonicos: bool = False,
+        ley_triangulo_kron_arboles: bool = False,
+        dirichlet_neumann_rayleigh: bool = False,
+        polinomio_bosques_platonicos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14598,6 +14604,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 reduccion_kron_schur=reduccion_kron_schur,
                 foster_ciclos_ortogonalidad=foster_ciclos_ortogonalidad,
                 antipodal_espectral_platonicos=antipodal_espectral_platonicos,
+                ley_triangulo_kron_arboles=ley_triangulo_kron_arboles,
+                dirichlet_neumann_rayleigh=dirichlet_neumann_rayleigh,
+                polinomio_bosques_platonicos=polinomio_bosques_platonicos,
             ),
         )
 
@@ -21213,4 +21222,783 @@ class TestRedAnillo43(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-431j | mutaciones rehasheadas y anillos 5-42 "
             "intactos | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo44(_unittest.TestCase):
+    """Falsadores del anillo 44: triangulo, Rayleigh-Foster y bosques."""
+
+    _red = TestRedAnillo43._red
+    _etapa = TestRedAnillo43._etapa
+    _plantilla = TestRedAnillo43._plantilla
+    _procedencia = TestRedAnillo43._procedencia
+
+    _K2 = TestRedAnillo43._K2
+    _K4 = TestRedAnillo43._K4
+    _C4 = TestRedAnillo43._C4
+    _P4 = TestRedAnillo42._P4
+    _PAW = TestRedAnillo42._PAW
+    _TET = TestRedAnillo43._TET
+    _CUBE = TestRedAnillo43._CUBE
+    _OCT = TestRedAnillo43._OCT
+    _ICO = TestRedAnillo43._ICO
+    _DOD = TestRedAnillo43._DOD
+
+    _STAR4 = ((0, 1), (0, 2), (0, 3))
+
+    _BASE = TestRedAnillo43._BASE
+    _BASE44 = dict(TestRedAnillo43._BASE)
+    _BASE44["ley_triangulo_kron_arboles"] = True
+    _BASE44["dirichlet_neumann_rayleigh"] = True
+    _BASE44["polinomio_bosques_platonicos"] = True
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE44))
+
+    _LEY = (
+        ("tetraedro", _TET, 4, 24, 0, 24, 0),
+        ("cubo", _CUBE, 8, 336, 0, 336, 0),
+        ("octaedro", _OCT, 6, 120, 0, 120, 0),
+        ("icosaedro", _ICO, 12, 1320, 0, 1320, 0),
+        ("dodecaedro", _DOD, 20, 6840, 0, 6840, 0),
+        ("K2", _K2, 2, 0, 0, 0, 0),
+        ("P4", _P4, 4, 24, 8, 16, 8),
+        ("STAR4", _STAR4, 4, 24, 6, 18, 6),
+        ("C4", _C4, 4, 24, 0, 24, 0),
+        ("PAW", _PAW, 4, 24, 4, 20, 4),
+    )
+
+    _CANONICAS = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            (0, 1, 2),
+            (_Fraction(4, 3),) * 3,
+            _Fraction(1, 2),
+            False,
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            (0, 1, 2),
+            (_Fraction(24, 19), _Fraction(40, 57), _Fraction(24, 19)),
+            _Fraction(3, 4),
+            False,
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            (0, 1, 2),
+            (_Fraction(8, 7), _Fraction(12, 7), _Fraction(12, 7)),
+            _Fraction(1, 2),
+            False,
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            (0, 1, 2),
+            (_Fraction(20, 11),) * 3,
+            _Fraction(11, 30),
+            False,
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            (0, 1, 2),
+            (
+                _Fraction(60, 49),
+                _Fraction(60, 49),
+                _Fraction(220, 441),
+            ),
+            _Fraction(11, 30),
+            False,
+        ),
+        ("K2", _K2, 2, (), (), _Fraction(0), False),
+        (
+            "P4",
+            _P4,
+            4,
+            (0, 1, 2),
+            (_Fraction(1), _Fraction(1), _Fraction(0)),
+            _Fraction(0),
+            True,
+        ),
+        (
+            "STAR4",
+            _STAR4,
+            4,
+            (0, 1, 2),
+            (_Fraction(1), _Fraction(0), _Fraction(1)),
+            _Fraction(2),
+            False,
+        ),
+        (
+            "C4",
+            _C4,
+            4,
+            (0, 1, 2),
+            (_Fraction(1), _Fraction(1), _Fraction(1, 2)),
+            _Fraction(1, 2),
+            False,
+        ),
+        (
+            "PAW",
+            _PAW,
+            4,
+            (0, 1, 2),
+            (_Fraction(1), _Fraction(1), _Fraction(1)),
+            _Fraction(2, 3),
+            False,
+        ),
+    )
+
+    _NEUMANN = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            (0, 1, 2),
+            _Fraction(8, 3),
+            (0, 1),
+            _Fraction(1, 2),
+            _Fraction(1, 3),
+            16,
+            24,
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            (0, 1, 2),
+            _Fraction(48, 19),
+            (0, 1),
+            _Fraction(7, 12),
+            _Fraction(7, 19),
+            384,
+            608,
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            (0, 1, 2),
+            _Fraction(20, 7),
+            (0, 2),
+            _Fraction(5, 12),
+            _Fraction(5, 17),
+            384,
+            544,
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            (0, 1, 2),
+            _Fraction(40, 11),
+            (0, 1),
+            _Fraction(11, 30),
+            _Fraction(11, 41),
+            5184000,
+            7084800,
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            (0, 1, 2),
+            _Fraction(760, 441),
+            (0, 1),
+            _Fraction(19, 30),
+            _Fraction(19, 49),
+            5184000,
+            8467200,
+        ),
+        (
+            "K2",
+            _K2,
+            2,
+            (0, 1),
+            _Fraction(1),
+            (0, 1),
+            _Fraction(1),
+            _Fraction(1, 2),
+            1,
+            2,
+        ),
+        (
+            "P4",
+            _P4,
+            4,
+            (0, 1, 2),
+            _Fraction(1),
+            (0, 1),
+            _Fraction(1),
+            _Fraction(1, 2),
+            1,
+            2,
+        ),
+        (
+            "STAR4",
+            _STAR4,
+            4,
+            (0, 1, 2),
+            _Fraction(2),
+            (0, 1),
+            _Fraction(1),
+            _Fraction(1, 2),
+            1,
+            2,
+        ),
+        (
+            "C4",
+            _C4,
+            4,
+            (0, 1, 2),
+            _Fraction(3, 2),
+            (0, 1),
+            _Fraction(3, 4),
+            _Fraction(3, 7),
+            4,
+            7,
+        ),
+        (
+            "PAW",
+            _PAW,
+            4,
+            (0, 1, 2),
+            _Fraction(2),
+            (0, 1),
+            _Fraction(2, 3),
+            _Fraction(2, 5),
+            3,
+            5,
+        ),
+    )
+
+    _BOSQUES = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            "tetraedro",
+            (64, 48, 12, 1),
+            16,
+            64,
+            125,
+            48,
+            _Fraction(3, 4),
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            "cubo",
+            (3072, 7424, 7488, 4080, 1296, 240, 24, 1),
+            384,
+            3072,
+            23625,
+            7424,
+            _Fraction(29, 12),
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            "octaedro",
+            (2304, 2496, 1072, 228, 24, 1),
+            384,
+            2304,
+            6125,
+            2496,
+            _Fraction(13, 12),
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            "icosaedro",
+            (
+                62208000,
+                145152000,
+                151027200,
+                92563200,
+                37167360,
+                10278080,
+                1999776,
+                274080,
+                25960,
+                1620,
+                60,
+                1,
+            ),
+            5184000,
+            62208000,
+            500697337,
+            145152000,
+            _Fraction(7, 3),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            "dodecaedro",
+            (
+                103680000,
+                946944000,
+                3956083200,
+                10062677760,
+                17500613888,
+                22151582400,
+                21200220000,
+                15725392800,
+                9188186040,
+                4272053076,
+                1589097980,
+                473430705,
+                112616640,
+                21221620,
+                3124488,
+                351510,
+                29160,
+                1680,
+                60,
+                1,
+            ),
+            5184000,
+            103680000,
+            107307307008,
+            946944000,
+            _Fraction(137, 15),
+        ),
+        (
+            "K2",
+            _K2,
+            2,
+            "otro",
+            (2, 1),
+            1,
+            2,
+            3,
+            1,
+            _Fraction(1, 2),
+        ),
+        (
+            "P4",
+            _P4,
+            4,
+            "otro",
+            (4, 10, 6, 1),
+            1,
+            4,
+            21,
+            10,
+            _Fraction(5, 2),
+        ),
+        (
+            "STAR4",
+            _STAR4,
+            4,
+            "otro",
+            (4, 9, 6, 1),
+            1,
+            4,
+            20,
+            9,
+            _Fraction(9, 4),
+        ),
+        (
+            "C4",
+            _C4,
+            4,
+            "otro",
+            (16, 20, 8, 1),
+            4,
+            16,
+            45,
+            20,
+            _Fraction(5, 4),
+        ),
+        (
+            "PAW",
+            _PAW,
+            4,
+            "otro",
+            (12, 19, 8, 1),
+            3,
+            12,
+            40,
+            19,
+            _Fraction(19, 12),
+        ),
+    )
+
+    _DORADO = (
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            (20, 10, 1),
+            20,
+            (7776, 6480, 2160, 360, 30, 1),
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            (4, 6, 1),
+            20,
+            (
+                1620000,
+                7506000,
+                15886800,
+                20331240,
+                17546762,
+                10781121,
+                4850328,
+                1617324,
+                399612,
+                72246,
+                9288,
+                804,
+                42,
+                1,
+            ),
+        ),
+    )
+
+    @staticmethod
+    def _convolucion(izquierda, derecha):
+        producto = [0] * (len(izquierda) + len(derecha) - 1)
+        for indice, valor in enumerate(izquierda):
+            for orden, otro in enumerate(derecha):
+                producto[indice + orden] += valor * otro
+        while len(producto) > 1 and producto[-1] == 0:
+            producto.pop()
+        return tuple(producto)
+
+    def test_p441a_la_desigualdad_triangular_es_exacta(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            ternas,
+            separaciones,
+            positivas,
+            anulaciones,
+        ) in self._LEY:
+            ley = _ley_triangulo_kron_arboles(aristas, numero)
+            self.assertEqual(ley.ternas, (ternas,), nombre)
+            self.assertEqual(ley.separaciones, (separaciones,), nombre)
+            self.assertEqual(ley.positivas, (positivas,), nombre)
+            self.assertEqual(ley.anulaciones, (anulaciones,), nombre)
+            self.assertEqual(positivas + anulaciones, ternas, nombre)
+            self.assertEqual(separaciones, anulaciones, nombre)
+            self.assertTrue(ley.triangulo_cierra, nombre)
+            self.assertTrue(ley.separacion_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441a | Delta >= 0 en 10 grafos y 9036 ternas | "
+            "Fraction\n"
+        )
+
+    def test_p441b_el_exceso_se_anula_solo_con_separacion(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            canonicas,
+            conductancias,
+            delta,
+            separa,
+        ) in self._CANONICAS:
+            ley = _ley_triangulo_kron_arboles(aristas, numero)
+            self.assertEqual(ley.canonicas, (canonicas,), nombre)
+            self.assertEqual(ley.deltas, (delta,), nombre)
+            self.assertEqual(ley.separa_canonica, (separa,), nombre)
+            if canonicas:
+                self.assertEqual(delta == 0, separa, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441b | Delta = 0 si y solo si v separa u de w | "
+            "Fraction\n"
+        )
+
+    def test_p441c_la_terna_canonica_reconstruye_kron(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            canonicas,
+            conductancias,
+            delta,
+            separa,
+        ) in self._CANONICAS:
+            ley = _ley_triangulo_kron_arboles(aristas, numero)
+            self.assertEqual(ley.conductancias, (conductancias,), nombre)
+            self.assertTrue(ley.reconstruccion_cierra, nombre)
+            if conductancias:
+                c_uv, c_vw, c_uw = conductancias
+                suma = c_uv * c_vw + c_vw * c_uw + c_uw * c_uv
+                if suma != 0:
+                    self.assertEqual(delta, 2 * c_uw / suma, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441c | Delta = 2 c_uw / S reconstruido del Schur | "
+            "Fraction\n"
+        )
+
+    def test_p441d_puente_y_aditividad_coinciden_en_arboles(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            _ternas,
+            _separaciones,
+            _positivas,
+            _anulaciones,
+        ) in self._LEY:
+            ley = _ley_triangulo_kron_arboles(aristas, numero)
+            self.assertTrue(ley.puente_cierra, nombre)
+            self.assertTrue(ley.aditividad_cierra, nombre)
+            es_arbol = len(aristas) == numero - 1
+            if es_arbol:
+                self.assertEqual(ley.aristas, (len(aristas),), nombre)
+                self.assertEqual(ley.vertices, (numero,), nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441d | m = n - 1 si y solo si toda arista es "
+            "puente y R aditiva | conforme\n"
+        )
+
+    def test_p441e_la_energia_armonica_iguala_la_entrada_neumann(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            terminales,
+            energia,
+            arista,
+            _r,
+            _r_prima,
+            _tau,
+            _tau_prima,
+        ) in self._NEUMANN:
+            neu = _dirichlet_neumann_rayleigh(aristas, numero)
+            self.assertEqual(neu.terminales, (terminales,), nombre)
+            self.assertEqual(neu.energias, (energia,), nombre)
+            self.assertEqual(neu.fronteras, (energia,), nombre)
+            self.assertTrue(neu.energia_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441e | E(phi) = phi^T L_red phi = (L_red)_00 | "
+            "Fraction\n"
+        )
+
+    def test_p441f_rayleigh_foster_es_exacto_bajo_perturbacion(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            _terminales,
+            _energia,
+            arista,
+            r,
+            r_prima,
+            tau,
+            tau_prima,
+        ) in self._NEUMANN:
+            neu = _dirichlet_neumann_rayleigh(aristas, numero)
+            self.assertEqual(neu.aristas_perturbadas, (arista,), nombre)
+            self.assertEqual(neu.resistencias, (r,), nombre)
+            self.assertEqual(neu.resistencias_perturbadas, (r_prima,), nombre)
+            self.assertEqual(r_prima, r / (1 + r), nombre)
+            self.assertEqual(neu.forestales, (tau,), nombre)
+            self.assertEqual(neu.forestales_perturbados, (tau_prima,), nombre)
+            self.assertEqual(tau_prima, tau * (1 + r), nombre)
+            self.assertTrue(neu.rayleigh_cierra, nombre)
+            self.assertTrue(neu.forestal_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441f | R' = R/(1+R) y tau' = tau (1+R) | Fraction\n"
+        )
+
+    def test_p441g_la_perturbacion_no_aumenta_las_resistencias(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            _terminales,
+            _energia,
+            _arista,
+            _r,
+            _r_prima,
+            _tau,
+            _tau_prima,
+        ) in self._NEUMANN:
+            neu = _dirichlet_neumann_rayleigh(aristas, numero)
+            self.assertTrue(neu.monotonia_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441g | R' <= R en todo par tras delta = 1 | "
+            "Fraction\n"
+        )
+
+    def test_p441h_el_polinomio_de_bosques_cumple_sus_identidades(
+        self,
+    ) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            clase,
+            polinomio,
+            tau,
+            f0,
+            total,
+            f1,
+            traza,
+        ) in self._BOSQUES:
+            bos = _polinomio_bosques_platonicos(aristas, numero)
+            self.assertEqual(bos.clases, (clase,), nombre)
+            self.assertEqual(bos.polinomios, (polinomio,), nombre)
+            self.assertEqual(bos.grados, (len(polinomio) - 1,), nombre)
+            self.assertEqual(bos.forestales, (tau,), nombre)
+            self.assertEqual(bos.primeros, (f0,), nombre)
+            self.assertEqual(bos.totales, (total,), nombre)
+            self.assertEqual(bos.derivadas, (f1,), nombre)
+            self.assertEqual(bos.trazas, (traza,), nombre)
+            self.assertEqual(f0, numero * tau, nombre)
+            self.assertEqual(f0, polinomio[0], nombre)
+            self.assertEqual(f1, polinomio[1], nombre)
+            self.assertEqual(sum(polinomio), total, nombre)
+            self.assertEqual(_Fraction(f1), _Fraction(f0) * traza, nombre)
+            self.assertTrue(bos.bosque_cierra, nombre)
+            self.assertTrue(bos.derivada_cierra, nombre)
+            self.assertTrue(bos.total_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-441h | F(0) = n tau, F(1) = det(I + L) y "
+            "f_1 = f_0 tr L+ | Fraction\n"
+        )
+
+    def test_p441i_el_discriminante_dorado_es_exacto(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            factor,
+            discriminante,
+            cociente,
+        ) in self._DORADO:
+            bos = _polinomio_bosques_platonicos(aristas, numero)
+            self.assertEqual(bos.cuadraticas, (factor,), nombre)
+            self.assertEqual(bos.multiplicidades, (3,), nombre)
+            self.assertEqual(bos.discriminantes, (discriminante,), nombre)
+            self.assertEqual(bos.cocientes, (cociente,), nombre)
+            self.assertEqual(
+                factor[1] * factor[1] - 4 * factor[0] * factor[2],
+                discriminante,
+                nombre,
+            )
+            self.assertTrue(bos.cuadratica_cierra, nombre)
+            self.assertTrue(bos.discriminante_cierra, nombre)
+            cubo = self._convolucion(
+                self._convolucion(factor, factor), factor
+            )
+            self.assertEqual(
+                self._convolucion(cubo, list(cociente)),
+                bos.polinomios[0],
+                nombre,
+            )
+        self.assertEqual(
+            _polinomio_bosques_platonicos(self._TET, 4).cuadraticas,
+            ((),),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-441i | (x^2 + 10x + 20)^3 y (x^2 + 6x + 4)^3 | "
+            "disc = 20\n"
+        )
+
+    def test_p441j_la_cascada_y_las_mutaciones_refutan(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, ley_triangulo_kron_arboles=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, dirichlet_neumann_rayleigh=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, polinomio_bosques_platonicos=True)
+        for clave, previa in (
+            ("ley_triangulo_kron_arboles", "antipodal_espectral_platonicos"),
+            ("dirichlet_neumann_rayleigh", "ley_triangulo_kron_arboles"),
+            (
+                "polinomio_bosques_platonicos",
+                "dirichlet_neumann_rayleigh",
+            ),
+        ):
+            rota = dict(self._BASE44)
+            rota[clave] = True
+            rota[previa] = False
+            with self.assertRaises(ContratoViolado):
+                self._red(4, **rota)
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "ley_triangulo_kron_arboles",
+            "dirichlet_neumann_rayleigh",
+            "polinomio_bosques_platonicos",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for clave in (
+            "ley_ternas",
+            "neumann_energias",
+            "polinomio_bosques_polinomios",
+        ):
+            self.assertIn(clave, descomposicion)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        for clave in (
+            "ley_ternas",
+            "neumann_energias",
+            "polinomio_bosques_totales",
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            valor = des[clave][0]
+            if isinstance(valor, list):
+                des[clave][0][0] += 1
+            else:
+                des[clave][0] += 1
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        self.assertEqual(
+            TestRedAnillo43._completa(self).digest(),
+            "7ca3202772e7ee9b07dc874e67234e3393a899e8d2ed7ff96f054ed97cfea14e",
+        )
+        self.assertEqual(
+            red.digest(),
+            "1e87e9eca67c1f308bd8dcf5356a41aa777ae099fcf5ecd7d40af9eb2417a9e4",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(),
+            red.digest(),
+        )
+        plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-441j | cascada 44a -> 44b -> 44c y mutaciones "
+            "rehasheadas | ContratoViolado\n"
         )
