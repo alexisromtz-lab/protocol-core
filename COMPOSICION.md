@@ -3402,6 +3402,97 @@ Dirichlet–Neumann y el polinomio de bosques, refutando la mutación de un byte
 en cualquiera de ellos incluso después de rehashear el digest (P-441j). Con
 las tres banderas encendidas la red de cuatro módulos firma `1e87e9ec…`.
 
+### La sección canónica de Kron, la fibra Y–Δ y el rango jacobiano
+
+El anillo 45 no vuelve a medir la reducción: mide **lo que la reducción no
+puede devolver**. Apila tres lecturas sobre el 43–44, todas en `Fraction` y en
+números duales exactos `Q[ε]/(ε²)`:
+
+`polinomio_bosques_platonicos` → `seccion_canonica_kron` (45a) →
+`testigos_fibra_kron` (45b) → `rango_jacobiano_kron` (45c).
+
+**45a — sección canónica sin interiores.** En una componente conexa con
+terminales canónicas `T` (las tres primeras del orden de la componente, o
+menos si la componente tiene menos vértices), la reducción de Kron da
+
+    L_red = L_TT − L_TI L_II⁻¹ L_IT.
+
+La **sección canónica** es la gráfica sobre `T` cuyas aristas son todos los
+pares y cuyas conductancias son `c_ij = −(L_red)_ij`. No tiene vértices
+interiores y, por construcción, su laplaciano ponderado es exactamente
+`L_red`: toda la información del interior que sobrevive al borde cabe en esas
+conductancias. La sección **no es la inversa** de la reducción. Los `n − |T|`
+vértices interiores desaparecen con sus pesos; por eso `n > |T|` implica que la
+reducción no es inyectiva (P-451c). El recibo publica la sección, el
+laplaciano reducido aplanado, las resistencias efectivas entre terminales y
+cuatro cierres: la sección reproduce `L_red`, las resistencias coinciden, las
+conductancias son positivas y cada fila del laplaciano anula.
+
+| grafo | `n` | `\|T\|` | interiores | pares | aristas | conductancias | rango | `dof` | no inyectiva |
+|---|---|---|---|---|---|---|---|---|---|
+| tetraedro | 4 | 3 | 1 | 3 | 3 | `(4/3, 4/3, 4/3)` | 3 | 3 | sí |
+| cubo | 8 | 3 | 5 | 3 | 3 | `(24/19, 24/19, 40/57)` | 3 | 9 | sí |
+| octaedro | 6 | 3 | 3 | 3 | 3 | `(8/7, 12/7, 12/7)` | 3 | 9 | sí |
+| icosaedro | 12 | 3 | 9 | 3 | 3 | `(20/11, 20/11, 20/11)` | 3 | 27 | sí |
+| dodecaedro | 20 | 3 | 17 | 3 | 3 | `(60/49, 220/441, 60/49)` | 3 | 27 | sí |
+| K2 | 2 | 2 | 0 | 1 | 1 | `(1)` | 1 | 0 | no |
+| P4 | 4 | 3 | 1 | 3 | 2 | `(1, 0, 1)` | 2 | 1 | sí |
+| estrella K1,3 | 4 | 3 | 1 | 3 | 2 | `(1, 1, 0)` | 2 | 1 | sí |
+| C4 | 4 | 3 | 1 | 3 | 3 | `(1, 1/2, 1)` | 3 | 1 | sí |
+| pata | 4 | 3 | 1 | 3 | 3 | `(1, 1, 1)` | 3 | 1 | sí |
+| rueda de 5 | 5 | 3 | 2 | 3 | 3 | `(15/11, 9/11, 15/11)` | 3 | 5 | sí |
+
+La columna `dof` es la del 45c; las demás se leen en el 45a. El caso `K2`
+enseña el único cierre trivial: sin interiores la reducción sí es inyectiva.
+
+**45b — testigos Y–Δ y camino oculto.** La reducción no es inyectiva, y el
+recibo lo demuestra con dos pares de redes distintas que comparten borde. La
+estrella `Y` de conductancias `(1, 2, 3)` sobre un centro oculto y el triángulo
+`Δ` de conductancias `(1/3, 1/2, 1)` sobre las mismas tres terminales tienen el
+mismo laplaciano reducido; sus resistencias entre pares son `(3/2, 4/3, 5/6)`,
+y la resistencia en serie de dos pesos es `1/w_1 + 1/w_2`, no su producto. Los
+caminos ocultos `(1, 2)` y `(3/4, 6)` entre dos terminales tienen la misma
+conductancia en serie `2/3` y, por tanto, la misma resistencia efectiva `3/2`.
+El testigo no prueba que *toda* fibra sea trivial o no trivial: demuestra que
+hay fibras de más de un punto y que la sección canónica es **una elección**,
+no una inversa. Por componente se publica además el diagnóstico `n > |T|`,
+que es exactamente la condición de que la sección olvide interiores.
+
+**45c — rango jacobiano exacto y grados de libertad.** Para cada componente,
+con `m` aristas y `P` pares de terminales, se deriva cada entrada
+`(L_red)_ij` respecto de cada peso `w_e` con duales exactos:
+
+    J[(i, j), e] = −∂(L_red)_ij / ∂w_e.
+
+El rango exacto de `J` —eliminación racional, sin aproximar— fija la dimensión
+de la imagen local de la reducción; el núcleo es la fibra infinitesimal y su
+dimensión es `dof = m − rango(J)`. Tres testigos fijos fijan la escala:
+
+| testigo | `n` | `m` | `P` | rango | `dof` |
+|---|---|---|---|---|---|
+| estrella de tres puntas | 4 | 3 | 3 | 3 | 0 |
+| camino oculto | 3 | 2 | 1 | 1 | 1 |
+| rueda de 5 con 4 terminales | 5 | 8 | 6 | 6 | 2 |
+
+La rueda sólo pierde dos grados de libertad: los cuatro radios del centro
+oculto quedan sujetos por las seis entradas del borde. El jacobiano de la
+estrella `(1, 2, 3)` es la matriz `3 × 3` con filas `(2/9, 2/9, −1/9)` y sus
+permutaciones; el del camino es la matriz `1 × 2` `(1/4, 1/4)`. El recibo
+publica `P × m`, el rango, los grados de libertad y las matrices completas.
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 45 y los digests de los
+anillos 5 a 44 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38, `59cadba4…` del 39, `c8ec77bf…` del
+40, `27b7de23…` del 41, `b309f445…` del 42, `7ca32027…` del 43 y `1e87e9ec…`
+del 44 intactas (P-451j). La cascada rechaza una bandera sin su lectura previa
+(P-451j) y el verificador autónomo recalcula la sección, los testigos de la
+fibra y el rango jacobiano, refutando la mutación de un byte en cualquiera de
+ellos incluso después de rehashear el digest (P-451j). Con las seis banderas
+encendidas —las tres del 44 y las tres del 45— la red de cuatro módulos firma
+`32615d3e…`.
+
 
 ## 7. Lo que este objeto no hace — lista cerrada
 
@@ -3484,6 +3575,16 @@ las tres banderas encendidas la red de cuatro módulos firma `1e87e9ec…`.
    que el factor sea el del contrato físico ni que la caja pesada haya sido la
    misma; convierte lo declarado, no lo medido. `pivotes_para_cerrar` nombra
    los bordes que cerrarían la nulidad, no sus valores.
+13. **La sección canónica no devuelve el interior.** La reducción de Kron
+   conserva la respuesta del borde y olvida los vértices interiores: la sección
+   del anillo 45 elige una gráfica sobre las terminales con las mismas
+   conductancias, y esa elección no es única. Y–Δ y el camino oculto lo
+   demuestran con el mismo `L_red` y distinto interior. El jacobiano mide la
+   dimensión **infinitesimal** de la fibra en un punto, no sus valores: `dof =
+   m − rango(J)` cuenta las direcciones que el borde no distingue, no los pesos
+   que nadie midió. Una sección que cierra puede describir una red que nunca
+   existió; el recibo publica la ambigüedad para que no se lea como
+   reconstrucción.
 
 ## 8. Falsadores
 
@@ -3899,3 +4000,13 @@ las tres banderas encendidas la red de cuatro módulos firma `1e87e9ec…`.
 | `R_eff` uniforme por sólido: `1/2, 7/12, 5/12, 11/30, 19/30` | P-361h |
 | sin banderas los anillos 5–35 no cambian byte a byte | P-361i |
 | el verificador refuta un byte movido y rehasheado con `ContratoViolado` | P-361j |
+| `L_red = L_TT − L_TI L_II⁻¹ L_IT` y la sección canónica lo reproduce en 11 grafos | P-451a |
+| la gráfica de terminales no tiene interiores y reproduce `L_red` y `R_eff` | P-451b |
+| `n > \|T\|` si y solo si la sección olvida vértices | P-451c |
+| `Y(1,2,3)` y `Δ(1/3,1/2,1)` dan el mismo `L_red` | P-451d |
+| `(1,2)` y `(3/4,6)` comparten `R = 3/2` | P-451e |
+| `dof = m − rango(J)` en 11 grafos | P-451f |
+| la rueda de 5 vértices y 4 terminales pierde `8 − 6 = 2` | P-451g |
+| el jacobiano de la estrella es `(2/9, 2/9, −1/9)` y el del camino `(1/4, 1/4)` | P-451h |
+| el jacobiano es de `P × m` y las terminales son las primeras | P-451i |
+| la cascada 45a → 45b → 45c y las mutaciones rehasheadas refutan | P-451j |

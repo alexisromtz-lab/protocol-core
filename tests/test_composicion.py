@@ -189,6 +189,9 @@ from protocol.composicion import (  # noqa: E402
     _ley_triangulo_kron_arboles,
     _dirichlet_neumann_rayleigh,
     _polinomio_bosques_platonicos,
+    _seccion_canonica_kron,
+    _testigos_fibra_kron,
+    _rango_jacobiano_kron,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14476,6 +14479,9 @@ class TestRedAnillo31(_unittest.TestCase):
         ley_triangulo_kron_arboles: bool = False,
         dirichlet_neumann_rayleigh: bool = False,
         polinomio_bosques_platonicos: bool = False,
+        seccion_canonica_kron: bool = False,
+        testigos_fibra_kron: bool = False,
+        rango_jacobiano_kron: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14607,6 +14613,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 ley_triangulo_kron_arboles=ley_triangulo_kron_arboles,
                 dirichlet_neumann_rayleigh=dirichlet_neumann_rayleigh,
                 polinomio_bosques_platonicos=polinomio_bosques_platonicos,
+                seccion_canonica_kron=seccion_canonica_kron,
+                testigos_fibra_kron=testigos_fibra_kron,
+                rango_jacobiano_kron=rango_jacobiano_kron,
             ),
         )
 
@@ -22000,5 +22009,597 @@ class TestRedAnillo44(_unittest.TestCase):
         plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
         _sys.stderr.write(
             "MEDICION | P-441j | cascada 44a -> 44b -> 44c y mutaciones "
+            "rehasheadas | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo45(_unittest.TestCase):
+    """Falsadores del anillo 45: seccion de Kron, fibra y jacobiano."""
+
+    _red = TestRedAnillo43._red
+    _etapa = TestRedAnillo43._etapa
+    _plantilla = TestRedAnillo43._plantilla
+    _procedencia = TestRedAnillo43._procedencia
+
+    _K2 = TestRedAnillo43._K2
+    _K4 = TestRedAnillo43._K4
+    _C4 = TestRedAnillo43._C4
+    _P4 = TestRedAnillo42._P4
+    _PAW = TestRedAnillo42._PAW
+    _TET = TestRedAnillo43._TET
+    _CUBE = TestRedAnillo43._CUBE
+    _OCT = TestRedAnillo43._OCT
+    _ICO = TestRedAnillo43._ICO
+    _DOD = TestRedAnillo43._DOD
+
+    _STAR4 = ((0, 1), (0, 2), (0, 3))
+    _WHEEL5 = (
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (4, 0),
+        (4, 1),
+        (4, 2),
+        (4, 3),
+    )
+
+    _BASE = TestRedAnillo43._BASE
+    _BASE45 = dict(TestRedAnillo44._BASE44)
+    _BASE45["seccion_canonica_kron"] = True
+    _BASE45["testigos_fibra_kron"] = True
+    _BASE45["rango_jacobiano_kron"] = True
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE45))
+
+    _SECCION = (
+        (
+            "tetraedro",
+            _TET,
+            4,
+            (0, 1, 2),
+            1,
+            3,
+            3,
+            (_Fraction(4, 3), _Fraction(4, 3), _Fraction(4, 3)),
+            3,
+            3,
+            True,
+        ),
+        (
+            "cubo",
+            _CUBE,
+            8,
+            (0, 1, 2),
+            5,
+            3,
+            3,
+            (_Fraction(24, 19), _Fraction(24, 19), _Fraction(40, 57)),
+            3,
+            9,
+            True,
+        ),
+        (
+            "octaedro",
+            _OCT,
+            6,
+            (0, 1, 2),
+            3,
+            3,
+            3,
+            (_Fraction(8, 7), _Fraction(12, 7), _Fraction(12, 7)),
+            3,
+            9,
+            True,
+        ),
+        (
+            "icosaedro",
+            _ICO,
+            12,
+            (0, 1, 2),
+            9,
+            3,
+            3,
+            (
+                _Fraction(20, 11),
+                _Fraction(20, 11),
+                _Fraction(20, 11),
+            ),
+            3,
+            27,
+            True,
+        ),
+        (
+            "dodecaedro",
+            _DOD,
+            20,
+            (0, 1, 2),
+            17,
+            3,
+            3,
+            (
+                _Fraction(60, 49),
+                _Fraction(220, 441),
+                _Fraction(60, 49),
+            ),
+            3,
+            27,
+            True,
+        ),
+        (
+            "K2",
+            _K2,
+            2,
+            (0, 1),
+            0,
+            1,
+            1,
+            (_Fraction(1),),
+            1,
+            0,
+            False,
+        ),
+        (
+            "P4",
+            _P4,
+            4,
+            (0, 1, 2),
+            1,
+            3,
+            2,
+            (_Fraction(1), _Fraction(0), _Fraction(1)),
+            2,
+            1,
+            True,
+        ),
+        (
+            "STAR4",
+            _STAR4,
+            4,
+            (0, 1, 2),
+            1,
+            3,
+            2,
+            (_Fraction(1), _Fraction(1), _Fraction(0)),
+            2,
+            1,
+            True,
+        ),
+        (
+            "C4",
+            _C4,
+            4,
+            (0, 1, 2),
+            1,
+            3,
+            3,
+            (_Fraction(1), _Fraction(1, 2), _Fraction(1)),
+            3,
+            1,
+            True,
+        ),
+        (
+            "PAW",
+            _PAW,
+            4,
+            (0, 1, 2),
+            1,
+            3,
+            3,
+            (_Fraction(1), _Fraction(1), _Fraction(1)),
+            3,
+            1,
+            True,
+        ),
+        (
+            "WHEEL5",
+            _WHEEL5,
+            5,
+            (0, 1, 2),
+            2,
+            3,
+            3,
+            (
+                _Fraction(15, 11),
+                _Fraction(9, 11),
+                _Fraction(15, 11),
+            ),
+            3,
+            5,
+            True,
+        ),
+    )
+
+    _WYE = (
+        _Fraction(1),
+        _Fraction(2),
+        _Fraction(3),
+    )
+    _DELTA = (
+        _Fraction(1, 3),
+        _Fraction(1, 2),
+        _Fraction(1),
+    )
+    _WYE_DELTA_RESISTENCIAS = (
+        _Fraction(3, 2),
+        _Fraction(4, 3),
+        _Fraction(5, 6),
+    )
+    _CAMINO = (
+        (_Fraction(1), _Fraction(2)),
+        (_Fraction(3, 4), _Fraction(6)),
+    )
+
+    @staticmethod
+    def _laplaciano_de_la_seccion(tamano, pares, conductancias):
+        seccion = [[_Fraction(0)] * tamano for _ in range(tamano)]
+        for (primero, segundo), valor in zip(pares, conductancias):
+            seccion[primero][primero] += valor
+            seccion[segundo][segundo] += valor
+            seccion[primero][segundo] -= valor
+            seccion[segundo][primero] -= valor
+        return seccion
+
+    def test_p451a_la_seccion_canonica_reproduce_kron(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            terminales,
+            _interiores,
+            pares,
+            aristas_seccion,
+            conductancias,
+            _rango,
+            _dof,
+            _no_inyectiva,
+        ) in self._SECCION:
+            seccion = _seccion_canonica_kron(aristas, numero)
+            self.assertEqual(seccion.terminales, (terminales,), nombre)
+            self.assertEqual(seccion.pares, (pares,), nombre)
+            self.assertEqual(
+                seccion.aristas_seccion, (aristas_seccion,), nombre
+            )
+            self.assertEqual(seccion.conductancias, (conductancias,), nombre)
+            self.assertTrue(seccion.seccion_cierra, nombre)
+            self.assertTrue(seccion.positividad_cierra, nombre)
+            self.assertTrue(seccion.anulacion_cierra, nombre)
+            matriz = seccion.reducidos[0]
+            tamano = len(terminales)
+            for fila in range(tamano):
+                self.assertEqual(
+                    sum(matriz[fila * tamano : (fila + 1) * tamano]),
+                    0,
+                    nombre,
+                )
+                for columna in range(tamano):
+                    if fila != columna:
+                        self.assertLessEqual(
+                            matriz[fila * tamano + columna], 0, nombre
+                        )
+            for indice, (primero, segundo) in enumerate(
+                (i, j)
+                for i in range(tamano)
+                for j in range(i + 1, tamano)
+            ):
+                self.assertEqual(
+                    -matriz[primero * tamano + segundo],
+                    conductancias[indice],
+                    nombre,
+                )
+        _sys.stderr.write(
+            "MEDICION | P-451a | L_red = L_TT - L_TI L_II^-1 L_IT en 11 "
+            "grafos | Fraction\n"
+        )
+
+    def test_p451b_la_seccion_no_tiene_interiores(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            terminales,
+            _interiores,
+            pares,
+            _aristas_seccion,
+            conductancias,
+            _rango,
+            _dof,
+            _no_inyectiva,
+        ) in self._SECCION:
+            seccion = _seccion_canonica_kron(aristas, numero)
+            self.assertTrue(seccion.resistencia_cierra, nombre)
+            tamano = len(terminales)
+            reconstruido = self._laplaciano_de_la_seccion(
+                tamano,
+                (
+                    (primero, segundo)
+                    for primero in range(tamano)
+                    for segundo in range(primero + 1, tamano)
+                ),
+                conductancias,
+            )
+            aplanado = [
+                valor for fila in reconstruido for valor in fila
+            ]
+            self.assertEqual(seccion.reducidos[0], tuple(aplanado), nombre)
+            self.assertEqual(len(seccion.resistencias[0]), pares, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-451b | la grafica de terminales reproduce L_red sin "
+            "vertices interiores | Fraction\n"
+        )
+
+    def test_p451c_la_seccion_olvida_los_interiores(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            terminales,
+            interiores,
+            _pares,
+            _aristas_seccion,
+            _conductancias,
+            _rango,
+            _dof,
+            no_inyectiva,
+        ) in self._SECCION:
+            seccion = _seccion_canonica_kron(aristas, numero)
+            self.assertEqual(seccion.vertices, (numero,), nombre)
+            self.assertEqual(seccion.interiores, (interiores,), nombre)
+            self.assertEqual(
+                seccion.no_inyectiva, (no_inyectiva,), nombre
+            )
+            self.assertEqual(
+                interiores, numero - len(terminales), nombre
+            )
+            self.assertEqual(
+                no_inyectiva, numero > len(terminales), nombre
+            )
+        _sys.stderr.write(
+            "MEDICION | P-451c | n > |T| si y solo si la seccion pierde "
+            "vertices | Fraction\n"
+        )
+
+    def test_p451d_la_estrella_y_el_triangulo_son_indistinguibles(self) -> None:
+        testigos = _testigos_fibra_kron(self._TET, 4)
+        self.assertEqual(testigos.wye_conductancias, self._WYE)
+        self.assertEqual(testigos.delta_conductancias, self._DELTA)
+        self.assertEqual(
+            testigos.wye_delta_resistencias,
+            self._WYE_DELTA_RESISTENCIAS,
+        )
+        self.assertTrue(testigos.wye_delta_cierra)
+        r12, r13, r23 = self._WYE_DELTA_RESISTENCIAS
+        w1, w2, w3 = self._WYE
+        self.assertEqual(r12, 1 / w1 + 1 / w2)
+        self.assertEqual(r13, 1 / w1 + 1 / w3)
+        self.assertEqual(r23, 1 / w2 + 1 / w3)
+        self.assertEqual((r12, r13, r23), self._WYE_DELTA_RESISTENCIAS)
+        delta = self._DELTA
+        total = w1 + w2 + w3
+        for conductancia, producto in zip(
+            delta, (w1 * w2, w1 * w3, w2 * w3)
+        ):
+            self.assertEqual(conductancia, producto / total)
+        directa = delta[0]
+        serie = 1 / (1 / delta[1] + 1 / delta[2])
+        self.assertEqual(1 / (directa + serie), _Fraction(3, 2))
+        _sys.stderr.write(
+            "MEDICION | P-451d | Y(1,2,3) y Delta(1/3,1/2,1) dan el mismo "
+            "L_red | Fraction\n"
+        )
+
+    def test_p451e_el_camino_oculto_es_una_fibra_no_trivial(self) -> None:
+        testigos = _testigos_fibra_kron(self._TET, 4)
+        self.assertEqual(testigos.camino_conductancias, self._CAMINO)
+        self.assertEqual(
+            testigos.camino_resistencias,
+            (_Fraction(3, 2), _Fraction(3, 2)),
+        )
+        self.assertTrue(testigos.camino_cierra)
+        self.assertTrue(testigos.fibra_cierra)
+        primera, segunda = self._CAMINO
+        self.assertEqual(1 / primera[0] + 1 / primera[1], _Fraction(3, 2))
+        self.assertEqual(1 / segunda[0] + 1 / segunda[1], _Fraction(3, 2))
+        _sys.stderr.write(
+            "MEDICION | P-451e | (1,2) y (3/4,6) comparten R = 3/2 | "
+            "Fraction\n"
+        )
+
+    def test_p451f_el_rango_exacto_fija_los_grados_de_libertad(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            _terminales,
+            _interiores,
+            pares,
+            _aristas_seccion,
+            _conductancias,
+            rango,
+            dof,
+            _no_inyectiva,
+        ) in self._SECCION:
+            rango_kron = _rango_jacobiano_kron(aristas, numero)
+            self.assertEqual(rango_kron.rangos, (rango,), nombre)
+            self.assertEqual(
+                rango_kron.grados_libertad, (dof,), nombre
+            )
+            self.assertEqual(rango_kron.pares, (pares,), nombre)
+            self.assertEqual(
+                dof, len(aristas) - rango, nombre
+            )
+            self.assertLessEqual(rango, min(pares, len(aristas)), nombre)
+            self.assertTrue(rango_kron.rango_cierra, nombre)
+            self.assertTrue(rango_kron.dof_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-451f | dof = m - rango(J) en 11 grafos | "
+            "Fraction\n"
+        )
+
+    def test_p451g_la_rueda_de_cuatro_terminales_pierde_dos(self) -> None:
+        rango = _rango_jacobiano_kron(self._WHEEL5, 5)
+        self.assertEqual(rango.testigos, (
+            "estrella_3",
+            "camino_oculto",
+            "rueda_5",
+        ))
+        self.assertEqual(rango.testigos_vertices, (4, 3, 5))
+        self.assertEqual(rango.testigos_aristas, (3, 2, 8))
+        self.assertEqual(
+            rango.testigos_terminales, ((0, 1, 2), (0, 2), (0, 1, 2, 3))
+        )
+        self.assertEqual(rango.testigos_pares, (3, 1, 6))
+        self.assertEqual(rango.testigos_rangos, (3, 1, 6))
+        self.assertEqual(rango.testigos_grados, (0, 1, 2))
+        rueda = rango.testigos_jacobianos[2]
+        self.assertEqual(len(rueda), 6)
+        self.assertTrue(all(len(fila) == 8 for fila in rueda))
+        _sys.stderr.write(
+            "MEDICION | P-451g | rueda de 5 vertices y 4 terminales: 8 - 6 "
+            "= 2 | Fraction\n"
+        )
+
+    def test_p451h_estrella_y_camino_fijan_el_jacobiano(self) -> None:
+        rango = _rango_jacobiano_kron(self._TET, 4)
+        estrella = rango.testigos_jacobianos[0]
+        self.assertEqual(
+            estrella,
+            (
+                (
+                    _Fraction(2, 9),
+                    _Fraction(2, 9),
+                    _Fraction(-1, 9),
+                ),
+                (
+                    _Fraction(2, 9),
+                    _Fraction(-1, 9),
+                    _Fraction(2, 9),
+                ),
+                (
+                    _Fraction(-1, 9),
+                    _Fraction(2, 9),
+                    _Fraction(2, 9),
+                ),
+            ),
+        )
+        camino = rango.testigos_jacobianos[1]
+        self.assertEqual(
+            camino,
+            ((_Fraction(1, 4), _Fraction(1, 4)),),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-451h | J de la estrella (2/9) y del camino (1/4) | "
+            "Fraction\n"
+        )
+
+    def test_p451i_el_jacobiano_tiene_la_forma_de_la_reduccion(self) -> None:
+        for (
+            nombre,
+            aristas,
+            numero,
+            _terminales,
+            _interiores,
+            pares,
+            _aristas_seccion,
+            _conductancias,
+            _rango,
+            _dof,
+            _no_inyectiva,
+        ) in self._SECCION:
+            rango = _rango_jacobiano_kron(aristas, numero)
+            jacobiano = rango.jacobianos[0]
+            self.assertEqual(len(jacobiano), pares, nombre)
+            self.assertTrue(
+                all(len(fila) == len(aristas) for fila in jacobiano),
+                nombre,
+            )
+            self.assertEqual(rango.aristas, (len(aristas),), nombre)
+            self.assertEqual(rango.vertices, (numero,), nombre)
+            self.assertEqual(
+                rango.terminales[0], tuple(range(min(3, numero))), nombre
+            )
+        _sys.stderr.write(
+            "MEDICION | P-451i | J es de P x m y las terminales son las "
+            "primeras | Fraction\n"
+        )
+
+    def test_p451j_la_cascada_y_las_mutaciones_refutan(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, seccion_canonica_kron=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, testigos_fibra_kron=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(4, rango_jacobiano_kron=True)
+        for clave, previa in (
+            ("seccion_canonica_kron", "polinomio_bosques_platonicos"),
+            ("testigos_fibra_kron", "seccion_canonica_kron"),
+            ("rango_jacobiano_kron", "testigos_fibra_kron"),
+        ):
+            rota = dict(self._BASE45)
+            rota[clave] = True
+            rota[previa] = False
+            with self.assertRaises(ContratoViolado):
+                self._red(4, **rota)
+        red = self._completa()
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "seccion_canonica_kron",
+            "testigos_fibra_kron",
+            "rango_jacobiano_kron",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave])
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for clave in (
+            "seccion_conductancias",
+            "fibra_wye_delta_cierra",
+            "jacobiano_grados_libertad",
+        ):
+            self.assertIn(clave, descomposicion)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        def perturba(valor):
+            if isinstance(valor, bool):
+                return not valor, True
+            if isinstance(valor, list):
+                for indice in range(len(valor)):
+                    nuevo, hecho = perturba(valor[indice])
+                    if hecho:
+                        valor[indice] = nuevo
+                        return valor, True
+                return valor, False
+            if isinstance(valor, int):
+                return valor + 1, True
+            return valor, False
+
+        for clave in (
+            "seccion_conductancias",
+            "fibra_wye_delta_cierra",
+            "jacobiano_rangos",
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            des[clave], _hecho = perturba(des[clave])
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-451j | cascada 45a -> 45b -> 45c y mutaciones "
             "rehasheadas | ContratoViolado\n"
         )

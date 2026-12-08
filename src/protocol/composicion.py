@@ -2386,6 +2386,18 @@ class FlujoTipado:
     #: discriminante dorado de las platonicas. Exige
     #: `dirichlet_neumann_rayleigh`.
     polinomio_bosques_platonicos: bool = False
+    #: Anillo 45a: publica la seccion canonica de la reduccion de Kron, la
+    #: grafica completa sobre las terminales que reproduce `L_red` sin
+    #: interiores. Exige `polinomio_bosques_platonicos`.
+    seccion_canonica_kron: bool = False
+    #: Anillo 45b: publica los testigos Y-Delta y del camino oculto que
+    #: prueban que la reduccion no es inyectiva. Exige
+    #: `seccion_canonica_kron`.
+    testigos_fibra_kron: bool = False
+    #: Anillo 45c: publica el jacobiano exacto de la reduccion respecto de
+    #: los pesos y los grados de libertad topologicos de la fibra. Exige
+    #: `testigos_fibra_kron`.
+    rango_jacobiano_kron: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2913,6 +2925,21 @@ class FlujoTipado:
                 "polinomio_bosques_platonicos",
                 self.polinomio_bosques_platonicos,
                 self.dirichlet_neumann_rayleigh,
+            ),
+            (
+                "seccion_canonica_kron",
+                self.seccion_canonica_kron,
+                self.polinomio_bosques_platonicos,
+            ),
+            (
+                "testigos_fibra_kron",
+                self.testigos_fibra_kron,
+                self.seccion_canonica_kron,
+            ),
+            (
+                "rango_jacobiano_kron",
+                self.rango_jacobiano_kron,
+                self.testigos_fibra_kron,
             ),
         ):
             if not isinstance(valor, bool):
@@ -6410,6 +6437,124 @@ class PolinomioBosquesPlatonicos:
 
 
 @dataclass(frozen=True)
+class SeccionCanonicaKron:
+    """Seccion canonica de la reduccion de Kron, sin interiores (45a).
+
+    Sobre las terminales canonicas `T` (hasta tres, las primeras del orden
+    de la componente) la reduccion de Kron da el laplaciano de borde
+    `L_red = L_TT - L_TI L_II^{-1} L_IT`. La seccion canonica es la grafica
+    sobre `T` cuyas conductancias son exactamente
+
+        c_ij = -(L_red)_ij,       i != j,
+
+    es decir, una red sin vertices interiores. Por construccion su
+    laplaciano coincide con `L_red`: toda la informacion del interior que
+    sobrevive al borde cabe en esas conductancias. La seccion no es inversa
+    de la reduccion: los `n - |T|` vertices interiores desaparecen y con
+    ellos sus pesos. Se publica la seccion, el laplaciano reducido y las
+    resistencias efectivas entre terminales, y se comprueba que la seccion
+    los reproduce exactamente.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    interiores: Tuple[int, ...] = ()
+    pares: Tuple[int, ...] = ()
+    aristas_seccion: Tuple[int, ...] = ()
+    conductancias: Tuple[Tuple[Fraction, ...], ...] = ()
+    reducidos: Tuple[Tuple[Fraction, ...], ...] = ()
+    resistencias: Tuple[Tuple[Fraction, ...], ...] = ()
+    no_inyectiva: Tuple[bool, ...] = ()
+    seccion_cierra: bool = True
+    resistencia_cierra: bool = True
+    positividad_cierra: bool = True
+    anulacion_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class TestigosFibraKron:
+    """Testigos Y-Delta y del camino oculto de la fibra de Kron (45b).
+
+    La reduccion de Kron no es inyectiva. Dos redes distintas con las mismas
+    terminales pueden compartir `L_red`:
+
+    * la estrella `Y` con conductancias `(1, 2, 3)` sobre un centro oculto y
+      el triangulo `Delta` con conductancias `(1/3, 1/2, 1)` sobre las tres
+      terminales tienen el mismo laplaciano reducido;
+    * los caminos `(1, 2)` y `(3/4, 6)` entre las mismas dos terminales
+      tienen la misma conductancia en serie `2/3` y, por tanto, la misma
+      resistencia efectiva `3/2`.
+
+    Se publican ambos testigos resueltos con `Fraction` y, por componente,
+    el numero de vertices interiores que la seccion olvida. Un testigo no
+    demuestra que *toda* fibra sea trivial o no trivial; demuestra que la
+    reduccion tiene fibras de mas de un punto y que la seccion canonica es
+    una eleccion, no una inversa.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    interiores: Tuple[int, ...] = ()
+    fibras: Tuple[bool, ...] = ()
+    secciones_iguales: Tuple[bool, ...] = ()
+    tipos: Tuple[str, ...] = ()
+    wye_conductancias: Tuple[Fraction, ...] = ()
+    delta_conductancias: Tuple[Fraction, ...] = ()
+    wye_delta_resistencias: Tuple[Fraction, ...] = ()
+    wye_delta_cierra: bool = True
+    camino_conductancias: Tuple[Tuple[Fraction, ...], ...] = ()
+    camino_resistencias: Tuple[Fraction, ...] = ()
+    camino_cierra: bool = True
+    fibra_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class RangoJacobianoKron:
+    """Jacobiano exacto de la reduccion y grados de libertad de la fibra (45c).
+
+    Para cada componente, con `m` aristas y `P` pares de terminales, se
+    deriva cada entrada `(L_red)_ij` respecto de cada peso `w_e` con numeros
+    duales exactos `Q[epsilon]/(epsilon^2)`:
+
+        J[(i, j), e] = -d(L_red)_ij / d w_e.
+
+    El rango exacto de `J` (eliminacion racional) fija la dimension de la
+    imagen local de la reduccion; el nucleo es la fibra infinitesimal y su
+    dimension es
+
+        dof = m - rango(J).
+
+    Los testigos fijos comprueban tres casos: la estrella de tres puntas
+    (`m = 3`, `P = 3`, rango 3, `dof = 0`), el camino oculto de dos aristas
+    entre dos terminales (`m = 2`, `P = 1`, rango 1, `dof = 1`) y la rueda de
+    cinco vertices con cuatro terminales en el aro (`m = 8`, `P = 6`, rango
+    6, `dof = 2`). La rueda solo pierde dos grados de libertad: los cuatro
+    radios del centro oculto.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    pares: Tuple[int, ...] = ()
+    rangos: Tuple[int, ...] = ()
+    grados_libertad: Tuple[int, ...] = ()
+    jacobianos: Tuple[Tuple[Tuple[Fraction, ...], ...], ...] = ()
+    testigos: Tuple[str, ...] = ()
+    testigos_vertices: Tuple[int, ...] = ()
+    testigos_aristas: Tuple[int, ...] = ()
+    testigos_terminales: Tuple[Tuple[int, ...], ...] = ()
+    testigos_pares: Tuple[int, ...] = ()
+    testigos_rangos: Tuple[int, ...] = ()
+    testigos_grados: Tuple[int, ...] = ()
+    testigos_jacobianos: Tuple[Tuple[Tuple[Fraction, ...], ...], ...] = ()
+    rango_cierra: bool = True
+    dof_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -6703,6 +6848,15 @@ class DescomposicionMobius:
     polinomio_bosques_platonicos: Optional[
         PolinomioBosquesPlatonicos
     ] = None
+    #: Anillo 45a: seccion canonica de Kron sin interiores. Exige
+    #: `polinomio_bosques_platonicos`.
+    seccion_canonica_kron: Optional[SeccionCanonicaKron] = None
+    #: Anillo 45b: testigos Y-Delta y del camino oculto. Exige
+    #: `seccion_canonica_kron`.
+    testigos_fibra_kron: Optional[TestigosFibraKron] = None
+    #: Anillo 45c: jacobiano exacto y grados de libertad de la fibra. Exige
+    #: `testigos_fibra_kron`.
+    rango_jacobiano_kron: Optional[RangoJacobianoKron] = None
 
 
 def _granularidad_de_conversiones(
@@ -23174,6 +23328,720 @@ def _polinomio_bosques_platonicos(
     )
 
 
+class _DualKron:
+    """Numero dual exacto `r + d * epsilon` con `epsilon^2 = 0` (45c).
+
+    Permite derivar la reduccion de Kron respecto de cada peso de arista sin
+    salir de los racionales. El producto conserva solo el termino de primer
+    orden; la division exige que la parte real del divisor no sea nula.
+    """
+
+    __slots__ = ("real", "epsilon")
+
+    def __init__(self, real: object, epsilon: object = 0) -> None:
+        self.real = Fraction(real)
+        self.epsilon = Fraction(epsilon)
+
+    def __add__(self, otro: object) -> "_DualKron":
+        otro = otro if isinstance(otro, _DualKron) else _DualKron(otro)
+        return _DualKron(
+            self.real + otro.real, self.epsilon + otro.epsilon
+        )
+
+    __radd__ = __add__
+
+    def __sub__(self, otro: object) -> "_DualKron":
+        otro = otro if isinstance(otro, _DualKron) else _DualKron(otro)
+        return _DualKron(
+            self.real - otro.real, self.epsilon - otro.epsilon
+        )
+
+    def __rsub__(self, otro: object) -> "_DualKron":
+        return _DualKron(otro) - self
+
+    def __neg__(self) -> "_DualKron":
+        return _DualKron(-self.real, -self.epsilon)
+
+    def __mul__(self, otro: object) -> "_DualKron":
+        otro = otro if isinstance(otro, _DualKron) else _DualKron(otro)
+        return _DualKron(
+            self.real * otro.real,
+            self.real * otro.epsilon + self.epsilon * otro.real,
+        )
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, otro: object) -> "_DualKron":
+        otro = otro if isinstance(otro, _DualKron) else _DualKron(otro)
+        if otro.real == 0:
+            raise ContratoViolado("la division dual tiene divisor nulo")
+        return _DualKron(
+            self.real / otro.real,
+            (
+                self.epsilon * otro.real - self.real * otro.epsilon
+            )
+            / (otro.real * otro.real),
+        )
+
+    def __eq__(self, otro: object) -> bool:
+        if not isinstance(otro, _DualKron):
+            otro = _DualKron(otro)
+        return self.real == otro.real and self.epsilon == otro.epsilon
+
+    def __hash__(self) -> int:
+        return hash((self.real, self.epsilon))
+
+    def __bool__(self) -> bool:
+        return bool(self.real or self.epsilon)
+
+
+def _producto_exacto(
+    izquierda: Sequence[Sequence[object]],
+    derecha: Sequence[Sequence[object]],
+) -> List[List[object]]:
+    """Producto de matrices exacto, generico sobre `Fraction` y duales (45c)."""
+
+    if not izquierda or not derecha:
+        return []
+    filas = len(izquierda)
+    columnas = len(derecha[0])
+    cero = izquierda[0][0] * 0
+    producto: List[List[object]] = [
+        [cero for _ in range(columnas)] for _ in range(filas)
+    ]
+    for fila in range(filas):
+        for columna in range(columnas):
+            suma = cero
+            for paso in range(len(derecha)):
+                suma = suma + izquierda[fila][paso] * derecha[paso][columna]
+            producto[fila][columna] = suma
+    return producto
+
+
+def _inversa_exacta(
+    matriz: Sequence[Sequence[object]],
+) -> List[List[object]]:
+    """Inversa exacta por Gauss-Jordan, generica sobre duales (45c)."""
+
+    tamano = len(matriz)
+    if tamano == 0:
+        return []
+    if any(len(fila) != tamano for fila in matriz):
+        raise ContratoViolado("la matriz de la inversa exacta no es cuadrada")
+    cero = matriz[0][0] * 0
+    uno = cero + 1
+    trabajo = [
+        [matriz[fila][columna] for columna in range(tamano)]
+        + [uno if fila == columna else cero for columna in range(tamano)]
+        for fila in range(tamano)
+    ]
+    for columna in range(tamano):
+        pivote = None
+        for fila in range(columna, tamano):
+            if trabajo[fila][columna] != cero:
+                pivote = fila
+                break
+        if pivote is None:
+            raise ContratoViolado(
+                "la matriz de la inversa exacta es singular",
+                valor=columna,
+            )
+        if pivote != columna:
+            trabajo[columna], trabajo[pivote] = (
+                trabajo[pivote],
+                trabajo[columna],
+            )
+        pivote_valor = trabajo[columna][columna]
+        trabajo[columna] = [
+            valor / pivote_valor for valor in trabajo[columna]
+        ]
+        for fila in range(tamano):
+            if fila == columna:
+                continue
+            factor = trabajo[fila][columna]
+            if factor == cero:
+                continue
+            trabajo[fila] = [
+                trabajo[fila][indice]
+                - factor * trabajo[columna][indice]
+                for indice in range(2 * tamano)
+            ]
+    return [fila[tamano:] for fila in trabajo]
+
+
+def _schur_exacto(
+    matriz: Sequence[Sequence[object]],
+    terminales: Sequence[int],
+) -> List[List[object]]:
+    """Complemento de Schur exacto, generico sobre `Fraction` y duales (45c)."""
+
+    tamano = len(matriz)
+    interior = [
+        indice for indice in range(tamano) if indice not in terminales
+    ]
+    terminales_tabla = [
+        [matriz[i][j] for j in terminales] for i in terminales
+    ]
+    if not interior:
+        return [list(fila) for fila in terminales_tabla]
+    matriz_ii = [
+        [matriz[i][j] for j in interior] for i in interior
+    ]
+    matriz_ti = [
+        [matriz[i][j] for j in interior] for i in terminales
+    ]
+    matriz_it = [
+        [matriz[i][j] for j in terminales] for i in interior
+    ]
+    inversa = _inversa_exacta(matriz_ii)
+    ajuste = _producto_exacto(
+        _producto_exacto(matriz_ti, inversa), matriz_it
+    )
+    return [
+        [
+            terminales_tabla[i][j] - ajuste[i][j]
+            for j in range(len(terminales))
+        ]
+        for i in range(len(terminales))
+    ]
+
+
+def _laplaciano_ponderado(
+    num_vertices: int,
+    aristas: Sequence[Tuple[int, int, object]],
+) -> List[List[Fraction]]:
+    """Laplaciano con pesos racionales exactos sobre vertices globales (45b)."""
+
+    laplaciano = [
+        [Fraction(0)] * num_vertices for _ in range(num_vertices)
+    ]
+    for primero, segundo, peso in aristas:
+        valor = Fraction(peso)
+        laplaciano[primero][primero] += valor
+        laplaciano[segundo][segundo] += valor
+        laplaciano[primero][segundo] -= valor
+        laplaciano[segundo][primero] -= valor
+    return laplaciano
+
+
+def _rango_exacto(matriz: Sequence[Sequence[object]]) -> int:
+    """Rango exacto de una matriz racional por eliminacion de Gauss (45c)."""
+
+    if not matriz:
+        return 0
+    filas = len(matriz)
+    columnas = len(matriz[0])
+    if any(len(fila) != columnas for fila in matriz):
+        raise ContratoViolado("la matriz del rango no es rectangular")
+    trabajo = [[Fraction(valor) for valor in fila] for fila in matriz]
+    rango = 0
+    for columna in range(columnas):
+        pivote = None
+        for fila in range(rango, filas):
+            if trabajo[fila][columna] != 0:
+                pivote = fila
+                break
+        if pivote is None:
+            continue
+        trabajo[rango], trabajo[pivote] = (
+            trabajo[pivote],
+            trabajo[rango],
+        )
+        pivote_valor = trabajo[rango][columna]
+        trabajo[rango] = [
+            valor / pivote_valor for valor in trabajo[rango]
+        ]
+        for fila in range(filas):
+            if fila == rango:
+                continue
+            factor = trabajo[fila][columna]
+            if factor == 0:
+                continue
+            trabajo[fila] = [
+                trabajo[fila][indice]
+                - factor * trabajo[rango][indice]
+                for indice in range(columnas)
+            ]
+        rango += 1
+        if rango == filas:
+            break
+    return rango
+
+
+def _terminales_canonicos_kron(tamano: int) -> Tuple[int, ...]:
+    """Hasta tres terminales, las primeras del orden canonico (45a)."""
+
+    if tamano >= 3:
+        return (0, 1, 2)
+    if tamano == 2:
+        return (0, 1)
+    if tamano == 1:
+        return (0,)
+    return ()
+
+
+def _seccion_de_la_reduccion(
+    laplaciano: Sequence[Sequence[int]],
+    terminales: Sequence[int],
+) -> Tuple[
+    List[List[Fraction]],
+    Tuple[Tuple[int, int], ...],
+    Tuple[Fraction, ...],
+]:
+    """Laplaciano reducido, pares y conductancias de la seccion canonica."""
+
+    reducido, _determinante = _schur_de_componente(laplaciano, terminales)
+    pares = tuple(
+        (primero, segundo)
+        for primero in range(len(terminales))
+        for segundo in range(primero + 1, len(terminales))
+    )
+    conductancias = tuple(
+        -reducido[primero][segundo] for primero, segundo in pares
+    )
+    return reducido, pares, conductancias
+
+
+def _laplaciano_de_la_seccion(
+    tamano: int,
+    pares: Sequence[Tuple[int, int]],
+    conductancias: Sequence[Fraction],
+) -> List[List[Fraction]]:
+    """Laplaciano de la grafica sin interiores con esas conductancias (45a)."""
+
+    seccion = [[Fraction(0)] * tamano for _ in range(tamano)]
+    for (primero, segundo), valor in zip(pares, conductancias):
+        if valor == 0:
+            continue
+        seccion[primero][primero] += valor
+        seccion[segundo][segundo] += valor
+        seccion[primero][segundo] -= valor
+        seccion[segundo][primero] -= valor
+    return seccion
+
+
+def _seccion_canonica_kron(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> SeccionCanonicaKron:
+    """Seccion canonica de Kron sin interiores (45a)."""
+
+    aristas_orden, componentes, _grados, _pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    terminales: List[Tuple[int, ...]] = []
+    interiores: List[int] = []
+    pares_totales: List[int] = []
+    aristas_seccion: List[int] = []
+    conductancias: List[Tuple[Fraction, ...]] = []
+    reducidos: List[Tuple[Fraction, ...]] = []
+    resistencias: List[Tuple[Fraction, ...]] = []
+    no_inyectiva: List[bool] = []
+    seccion_cierra = True
+    resistencia_cierra = True
+    positividad_cierra = True
+    anulacion_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        elegidas = _terminales_canonicos_kron(tamano)
+        terminales.append(tuple(componente[posicion] for posicion in elegidas))
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        reducido, pares, valores = _seccion_de_la_reduccion(
+            laplaciano, elegidas
+        )
+        seccion = _laplaciano_de_la_seccion(
+            len(elegidas), pares, valores
+        )
+        if seccion != reducido:
+            seccion_cierra = False
+        if any(valor < 0 for valor in valores):
+            positividad_cierra = False
+        if any(sum(fila) != 0 for fila in reducido):
+            anulacion_cierra = False
+        resistencias_reducidas = _resistencias_del_reducido(reducido)
+        resistencias_seccion = _resistencias_del_reducido(seccion)
+        if resistencias_reducidas != resistencias_seccion:
+            resistencia_cierra = False
+        interiores.append(tamano - len(elegidas))
+        pares_totales.append(len(pares))
+        aristas_seccion.append(sum(1 for valor in valores if valor != 0))
+        conductancias.append(valores)
+        reducidos.append(
+            tuple(valor for fila in reducido for valor in fila)
+        )
+        resistencias.append(resistencias_reducidas)
+        no_inyectiva.append(tamano > len(elegidas))
+    if not (
+        seccion_cierra
+        and resistencia_cierra
+        and positividad_cierra
+        and anulacion_cierra
+    ):
+        raise ContratoViolado(
+            "la seccion canonica de Kron no cierra",
+            seccion=seccion_cierra,
+            resistencia=resistencia_cierra,
+            positividad=positividad_cierra,
+            anulacion=anulacion_cierra,
+        )
+    return SeccionCanonicaKron(
+        componentes=componentes,
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        terminales=tuple(terminales),
+        interiores=tuple(interiores),
+        pares=tuple(pares_totales),
+        aristas_seccion=tuple(aristas_seccion),
+        conductancias=tuple(conductancias),
+        reducidos=tuple(reducidos),
+        resistencias=tuple(resistencias),
+        no_inyectiva=tuple(no_inyectiva),
+        seccion_cierra=seccion_cierra,
+        resistencia_cierra=resistencia_cierra,
+        positividad_cierra=positividad_cierra,
+        anulacion_cierra=anulacion_cierra,
+    )
+
+
+def _testigos_fibra_kron(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> TestigosFibraKron:
+    """Testigos Y-Delta y del camino oculto de la fibra de Kron (45b)."""
+
+    aristas_orden, componentes, _grados, _pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    terminales: List[Tuple[int, ...]] = []
+    interiores: List[int] = []
+    fibras: List[bool] = []
+    secciones_iguales: List[bool] = []
+    tipos: List[str] = []
+    fibra_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron(tamano)
+        terminales.append(tuple(componente[posicion] for posicion in elegidas))
+        interior = tamano - len(elegidas)
+        interiores.append(interior)
+        fibras.append(interior > 0)
+        laplaciano = _laplaciano_de_componente(locales, componente)
+        reducido, pares, valores = _seccion_de_la_reduccion(
+            laplaciano, elegidas
+        )
+        seccion = _laplaciano_de_la_seccion(
+            len(elegidas), pares, valores
+        )
+        if seccion != reducido:
+            secciones_iguales.append(False)
+            fibra_cierra = False
+        else:
+            secciones_iguales.append(True)
+        posicion = {
+            vertice: orden for orden, vertice in enumerate(componente)
+        }
+        grados = [0] * tamano
+        for primero, segundo in locales:
+            grados[posicion[primero]] += 1
+            grados[posicion[segundo]] += 1
+        es_estrella = (
+            tamano == 4
+            and len(elegidas) == 3
+            and len(locales) == 3
+            and sorted(grados) == [1, 1, 1, 3]
+        )
+        es_camino = (
+            len(elegidas) == 2
+            and tamano >= 3
+            and len(locales) == tamano - 1
+            and max(grados) <= 2
+            and sum(1 for grado in grados if grado == 1) == 2
+        )
+        if es_estrella:
+            tipos.append("y_delta")
+        elif es_camino:
+            tipos.append("camino_oculto")
+        else:
+            tipos.append("trivial")
+    wye = (
+        (0, 3, Fraction(1)),
+        (1, 3, Fraction(2)),
+        (2, 3, Fraction(3)),
+    )
+    delta = (
+        (0, 1, Fraction(1, 3)),
+        (0, 2, Fraction(1, 2)),
+        (1, 2, Fraction(1)),
+    )
+    wye_reducido = _schur_exacto(
+        _laplaciano_ponderado(4, wye), (0, 1, 2)
+    )
+    delta_reducido = _schur_exacto(
+        _laplaciano_ponderado(3, delta), (0, 1, 2)
+    )
+    wye_resistencias = _resistencias_del_reducido(wye_reducido)
+    delta_resistencias = _resistencias_del_reducido(delta_reducido)
+    wye_delta_cierra = (
+        wye_reducido == delta_reducido
+        and wye_resistencias == delta_resistencias
+    )
+    camino_a = (
+        (0, 1, Fraction(1)),
+        (1, 2, Fraction(2)),
+    )
+    camino_b = (
+        (0, 1, Fraction(3, 4)),
+        (1, 2, Fraction(6)),
+    )
+    camino_a_reducido = _schur_exacto(
+        _laplaciano_ponderado(3, camino_a), (0, 2)
+    )
+    camino_b_reducido = _schur_exacto(
+        _laplaciano_ponderado(3, camino_b), (0, 2)
+    )
+    camino_a_resistencia = _resistencias_del_reducido(camino_a_reducido)
+    camino_b_resistencia = _resistencias_del_reducido(camino_b_reducido)
+    camino_cierra = (
+        camino_a_reducido == camino_b_reducido
+        and camino_a_resistencia == camino_b_resistencia
+    )
+    if not (wye_delta_cierra and camino_cierra):
+        fibra_cierra = False
+    if not fibra_cierra:
+        raise ContratoViolado(
+            "los testigos de la fibra de Kron no cierran",
+            wye_delta=wye_delta_cierra,
+            camino=camino_cierra,
+        )
+    return TestigosFibraKron(
+        componentes=componentes,
+        terminales=tuple(terminales),
+        interiores=tuple(interiores),
+        fibras=tuple(fibras),
+        secciones_iguales=tuple(secciones_iguales),
+        tipos=tuple(tipos),
+        wye_conductancias=tuple(
+            Fraction(peso) for _a, _b, peso in wye
+        ),
+        delta_conductancias=tuple(
+            Fraction(peso) for _a, _b, peso in delta
+        ),
+        wye_delta_resistencias=wye_resistencias,
+        wye_delta_cierra=wye_delta_cierra,
+        camino_conductancias=(
+            tuple(Fraction(peso) for _a, _b, peso in camino_a),
+            tuple(Fraction(peso) for _a, _b, peso in camino_b),
+        ),
+        camino_resistencias=(
+            camino_a_resistencia[0],
+            camino_b_resistencia[0],
+        ),
+        camino_cierra=camino_cierra,
+        fibra_cierra=fibra_cierra,
+    )
+
+
+def _jacobiano_de_la_reduccion(
+    locales: Sequence[Tuple[int, int]],
+    componente: Sequence[int],
+    terminales: Sequence[int],
+) -> Tuple[Tuple[Tuple[Fraction, ...], ...], Tuple[Tuple[int, int], ...]]:
+    """Jacobiano exacto `-d(L_red)_ij/dw_e` con duales (45c)."""
+
+    tamano = len(componente)
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    pares = tuple(
+        (primero, segundo)
+        for primero in range(len(terminales))
+        for segundo in range(primero + 1, len(terminales))
+    )
+    filas: List[List[Fraction]] = [[] for _ in pares]
+    for arista in range(len(locales)):
+        laplaciano = [
+            [_DualKron(0)] * tamano for _ in range(tamano)
+        ]
+        for orden, (primero, segundo) in enumerate(locales):
+            izquierda = posicion[primero]
+            derecha = posicion[segundo]
+            peso = _DualKron(1, 1 if orden == arista else 0)
+            laplaciano[izquierda][izquierda] = (
+                laplaciano[izquierda][izquierda] + peso
+            )
+            laplaciano[derecha][derecha] = (
+                laplaciano[derecha][derecha] + peso
+            )
+            laplaciano[izquierda][derecha] = (
+                laplaciano[izquierda][derecha] - peso
+            )
+            laplaciano[derecha][izquierda] = (
+                laplaciano[derecha][izquierda] - peso
+            )
+        reducido = _schur_exacto(laplaciano, terminales)
+        for fila, (primero, segundo) in enumerate(pares):
+            filas[fila].append(-reducido[primero][segundo].epsilon)
+    return tuple(tuple(fila) for fila in filas), pares
+
+
+def _rango_jacobiano_kron(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> RangoJacobianoKron:
+    """Rango exacto del jacobiano de Kron y grados de libertad (45c)."""
+
+    aristas_orden, componentes, _grados, _pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    terminales: List[Tuple[int, ...]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares_totales: List[int] = []
+    rangos: List[int] = []
+    grados_libertad: List[int] = []
+    jacobianos: List[Tuple[Tuple[Fraction, ...], ...]] = []
+    rango_cierra = True
+    dof_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron(tamano)
+        terminales.append(tuple(componente[posicion] for posicion in elegidas))
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        jacobiano, pares = _jacobiano_de_la_reduccion(
+            locales, componente, elegidas
+        )
+        rango = _rango_exacto(jacobiano)
+        grados = len(locales) - rango
+        pares_totales.append(len(pares))
+        rangos.append(rango)
+        grados_libertad.append(grados)
+        jacobianos.append(jacobiano)
+        if rango > min(len(pares), len(locales)):
+            rango_cierra = False
+        if grados < 0:
+            dof_cierra = False
+    testigos = (
+        (
+            "estrella_3",
+            4,
+            ((0, 3), (1, 3), (2, 3)),
+            (0, 1, 2),
+        ),
+        (
+            "camino_oculto",
+            3,
+            ((0, 1), (1, 2)),
+            (0, 2),
+        ),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+        ),
+    )
+    testigos_rangos_esperados = (3, 1, 6)
+    testigos_grados_esperados = (0, 1, 2)
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_aristas: List[int] = []
+    testigos_terminales: List[Tuple[int, ...]] = []
+    testigos_pares: List[int] = []
+    testigos_rangos: List[int] = []
+    testigos_grados: List[int] = []
+    testigos_jacobianos: List[Tuple[Tuple[Fraction, ...], ...]] = []
+    for (
+        (nombre, tamano, locales, elegidas),
+        rango_esperado,
+        grados_esperados,
+    ) in zip(
+        testigos, testigos_rangos_esperados, testigos_grados_esperados
+    ):
+        componente = tuple(range(tamano))
+        jacobiano, pares = _jacobiano_de_la_reduccion(
+            locales, componente, elegidas
+        )
+        rango = _rango_exacto(jacobiano)
+        grados = len(locales) - rango
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_aristas.append(len(locales))
+        testigos_terminales.append(tuple(elegidas))
+        testigos_pares.append(len(pares))
+        testigos_rangos.append(rango)
+        testigos_grados.append(grados)
+        testigos_jacobianos.append(jacobiano)
+        if rango != rango_esperado:
+            rango_cierra = False
+        if grados != grados_esperados:
+            dof_cierra = False
+    if not (rango_cierra and dof_cierra):
+        raise ContratoViolado(
+            "el rango jacobiano de Kron no cierra",
+            rango=rango_cierra,
+            grados_libertad=dof_cierra,
+        )
+    return RangoJacobianoKron(
+        componentes=componentes,
+        terminales=tuple(terminales),
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        pares=tuple(pares_totales),
+        rangos=tuple(rangos),
+        grados_libertad=tuple(grados_libertad),
+        jacobianos=tuple(jacobianos),
+        testigos=tuple(nombres),
+        testigos_vertices=tuple(testigos_vertices),
+        testigos_aristas=tuple(testigos_aristas),
+        testigos_terminales=tuple(testigos_terminales),
+        testigos_pares=tuple(testigos_pares),
+        testigos_rangos=tuple(testigos_rangos),
+        testigos_grados=tuple(testigos_grados),
+        testigos_jacobianos=tuple(testigos_jacobianos),
+        rango_cierra=rango_cierra,
+        dof_cierra=dof_cierra,
+    )
+
+
 def _descomposicion_mobius_de_corte(
     matriz: Sequence[Sequence[int]],
     terminos: Sequence[int],
@@ -23256,6 +24124,9 @@ def _descomposicion_mobius_de_corte(
     con_ley_triangulo: bool = False,
     con_dirichlet_neumann: bool = False,
     con_polinomio_bosques: bool = False,
+    con_seccion_kron: bool = False,
+    con_testigos_fibra: bool = False,
+    con_rango_jacobiano: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -23417,6 +24288,9 @@ def _descomposicion_mobius_de_corte(
     ley_triangulo = None
     dirichlet_neumann = None
     polinomio_bosques = None
+    seccion_kron = None
+    testigos_kron = None
+    rango_kron = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -23845,6 +24719,12 @@ def _descomposicion_mobius_de_corte(
         polinomio_bosques = _polinomio_bosques_platonicos(
             aristas_nervio, k
         )
+    if con_seccion_kron:
+        seccion_kron = _seccion_canonica_kron(aristas_nervio, k)
+    if con_testigos_fibra:
+        testigos_kron = _testigos_fibra_kron(aristas_nervio, k)
+    if con_rango_jacobiano:
+        rango_kron = _rango_jacobiano_kron(aristas_nervio, k)
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -23951,6 +24831,9 @@ def _descomposicion_mobius_de_corte(
         ley_triangulo_kron_arboles=ley_triangulo,
         dirichlet_neumann_rayleigh=dirichlet_neumann,
         polinomio_bosques_platonicos=polinomio_bosques,
+        seccion_canonica_kron=seccion_kron,
+        testigos_fibra_kron=testigos_kron,
+        rango_jacobiano_kron=rango_kron,
     )
 
 
@@ -25043,6 +25926,9 @@ def _descomposicion_mobius_dict(
     ley_triangulo_kron_arboles: bool = False,
     dirichlet_neumann_rayleigh: bool = False,
     polinomio_bosques_platonicos: bool = False,
+    seccion_canonica_kron: bool = False,
+    testigos_fibra_kron: bool = False,
+    rango_jacobiano_kron: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -27433,6 +28319,113 @@ def _descomposicion_mobius_dict(
         cuerpo["polinomio_bosques_discriminante_cierra"] = (
             bosques.discriminante_cierra
         )
+    seccion = descomposicion.seccion_canonica_kron
+    if seccion_canonica_kron and seccion is not None:
+        cuerpo["seccion_componentes"] = [
+            list(componente) for componente in seccion.componentes
+        ]
+        cuerpo["seccion_vertices"] = list(seccion.vertices)
+        cuerpo["seccion_aristas"] = list(seccion.aristas)
+        cuerpo["seccion_terminales"] = [
+            list(terminales) for terminales in seccion.terminales
+        ]
+        cuerpo["seccion_interiores"] = list(seccion.interiores)
+        cuerpo["seccion_pares"] = list(seccion.pares)
+        cuerpo["seccion_aristas_seccion"] = list(seccion.aristas_seccion)
+        cuerpo["seccion_conductancias"] = [
+            [[valor.numerator, valor.denominator] for valor in pares]
+            for pares in seccion.conductancias
+        ]
+        cuerpo["seccion_reducidos"] = [
+            [[valor.numerator, valor.denominator] for valor in componente]
+            for componente in seccion.reducidos
+        ]
+        cuerpo["seccion_resistencias"] = [
+            [[valor.numerator, valor.denominator] for valor in pares]
+            for pares in seccion.resistencias
+        ]
+        cuerpo["seccion_no_inyectiva"] = list(seccion.no_inyectiva)
+        cuerpo["seccion_seccion_cierra"] = seccion.seccion_cierra
+        cuerpo["seccion_resistencia_cierra"] = seccion.resistencia_cierra
+        cuerpo["seccion_positividad_cierra"] = seccion.positividad_cierra
+        cuerpo["seccion_anulacion_cierra"] = seccion.anulacion_cierra
+    testigos = descomposicion.testigos_fibra_kron
+    if testigos_fibra_kron and testigos is not None:
+        cuerpo["fibra_componentes"] = [
+            list(componente) for componente in testigos.componentes
+        ]
+        cuerpo["fibra_terminales"] = [
+            list(terminales) for terminales in testigos.terminales
+        ]
+        cuerpo["fibra_interiores"] = list(testigos.interiores)
+        cuerpo["fibra_fibras"] = list(testigos.fibras)
+        cuerpo["fibra_secciones_iguales"] = list(
+            testigos.secciones_iguales
+        )
+        cuerpo["fibra_tipos"] = list(testigos.tipos)
+        cuerpo["fibra_wye_conductancias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in testigos.wye_conductancias
+        ]
+        cuerpo["fibra_delta_conductancias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in testigos.delta_conductancias
+        ]
+        cuerpo["fibra_wye_delta_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in testigos.wye_delta_resistencias
+        ]
+        cuerpo["fibra_wye_delta_cierra"] = testigos.wye_delta_cierra
+        cuerpo["fibra_camino_conductancias"] = [
+            [[valor.numerator, valor.denominator] for valor in camino]
+            for camino in testigos.camino_conductancias
+        ]
+        cuerpo["fibra_camino_resistencias"] = [
+            [valor.numerator, valor.denominator]
+            for valor in testigos.camino_resistencias
+        ]
+        cuerpo["fibra_camino_cierra"] = testigos.camino_cierra
+        cuerpo["fibra_fibra_cierra"] = testigos.fibra_cierra
+    rango = descomposicion.rango_jacobiano_kron
+    if rango_jacobiano_kron and rango is not None:
+        cuerpo["jacobiano_componentes"] = [
+            list(componente) for componente in rango.componentes
+        ]
+        cuerpo["jacobiano_terminales"] = [
+            list(terminales) for terminales in rango.terminales
+        ]
+        cuerpo["jacobiano_vertices"] = list(rango.vertices)
+        cuerpo["jacobiano_aristas"] = list(rango.aristas)
+        cuerpo["jacobiano_pares"] = list(rango.pares)
+        cuerpo["jacobiano_rangos"] = list(rango.rangos)
+        cuerpo["jacobiano_grados_libertad"] = list(rango.grados_libertad)
+        cuerpo["jacobiano_matrices"] = [
+            [
+                [[valor.numerator, valor.denominator] for valor in fila]
+                for fila in matriz
+            ]
+            for matriz in rango.jacobianos
+        ]
+        cuerpo["jacobiano_testigos"] = list(rango.testigos)
+        cuerpo["jacobiano_testigos_vertices"] = list(
+            rango.testigos_vertices
+        )
+        cuerpo["jacobiano_testigos_aristas"] = list(rango.testigos_aristas)
+        cuerpo["jacobiano_testigos_terminales"] = [
+            list(terminales) for terminales in rango.testigos_terminales
+        ]
+        cuerpo["jacobiano_testigos_pares"] = list(rango.testigos_pares)
+        cuerpo["jacobiano_testigos_rangos"] = list(rango.testigos_rangos)
+        cuerpo["jacobiano_testigos_grados"] = list(rango.testigos_grados)
+        cuerpo["jacobiano_testigos_matrices"] = [
+            [
+                [[valor.numerator, valor.denominator] for valor in fila]
+                for fila in matriz
+            ]
+            for matriz in rango.testigos_jacobianos
+        ]
+        cuerpo["jacobiano_rango_cierra"] = rango.rango_cierra
+        cuerpo["jacobiano_dof_cierra"] = rango.dof_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -28537,6 +29530,15 @@ def _analisis_cortes(
                         ),
                         con_polinomio_bosques=(
                             flujo_tipado.polinomio_bosques_platonicos
+                        ),
+                        con_seccion_kron=(
+                            flujo_tipado.seccion_canonica_kron
+                        ),
+                        con_testigos_fibra=(
+                            flujo_tipado.testigos_fibra_kron
+                        ),
+                        con_rango_jacobiano=(
+                            flujo_tipado.rango_jacobiano_kron
                         ),
                     )
                     if descomposicion is not None:
@@ -30255,6 +31257,12 @@ class ReciboRed:
                 cuerpo["flujo_tipado"][
                     "polinomio_bosques_platonicos"
                 ] = True
+            if self.flujo_tipado.seccion_canonica_kron:
+                cuerpo["flujo_tipado"]["seccion_canonica_kron"] = True
+            if self.flujo_tipado.testigos_fibra_kron:
+                cuerpo["flujo_tipado"]["testigos_fibra_kron"] = True
+            if self.flujo_tipado.rango_jacobiano_kron:
+                cuerpo["flujo_tipado"]["rango_jacobiano_kron"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -30657,6 +31665,15 @@ class ReciboRed:
                         ),
                         polinomio_bosques_platonicos=(
                             self.flujo_tipado.polinomio_bosques_platonicos
+                        ),
+                        seccion_canonica_kron=(
+                            self.flujo_tipado.seccion_canonica_kron
+                        ),
+                        testigos_fibra_kron=(
+                            self.flujo_tipado.testigos_fibra_kron
+                        ),
+                        rango_jacobiano_kron=(
+                            self.flujo_tipado.rango_jacobiano_kron
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -31575,6 +32592,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "el polinomio de bosques no es un booleano"
             )
+        crudo_seccion_canonica_kron = crudo_tipado.get(
+            "seccion_canonica_kron", False
+        )
+        if not isinstance(crudo_seccion_canonica_kron, bool):
+            raise ContratoViolado(
+                "la seccion canonica de Kron no es un booleano"
+            )
+        crudo_testigos_fibra_kron = crudo_tipado.get(
+            "testigos_fibra_kron", False
+        )
+        if not isinstance(crudo_testigos_fibra_kron, bool):
+            raise ContratoViolado(
+                "los testigos de la fibra de Kron no son un booleano"
+            )
+        crudo_rango_jacobiano_kron = crudo_tipado.get(
+            "rango_jacobiano_kron", False
+        )
+        if not isinstance(crudo_rango_jacobiano_kron, bool):
+            raise ContratoViolado(
+                "el rango jacobiano de Kron no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -31721,6 +32759,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_ley_triangulo_kron_arboles,
             crudo_dirichlet_neumann_rayleigh,
             crudo_polinomio_bosques_platonicos,
+            crudo_seccion_canonica_kron,
+            crudo_testigos_fibra_kron,
+            crudo_rango_jacobiano_kron,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
