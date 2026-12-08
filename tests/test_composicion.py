@@ -192,6 +192,10 @@ from protocol.composicion import (  # noqa: E402
     _seccion_canonica_kron,
     _testigos_fibra_kron,
     _rango_jacobiano_kron,
+    _energia_armonica_schur,
+    _curvatura_hiperdual_kron,
+    _balance_grados_libertad_kron,
+    _HiperDualKron,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
     _distancia_biarmonica_cuadrada,
@@ -14482,6 +14486,9 @@ class TestRedAnillo31(_unittest.TestCase):
         seccion_canonica_kron: bool = False,
         testigos_fibra_kron: bool = False,
         rango_jacobiano_kron: bool = False,
+        energia_armonica_schur: bool = False,
+        curvatura_hiperdual_kron: bool = False,
+        balance_grados_libertad_kron: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14616,6 +14623,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 seccion_canonica_kron=seccion_canonica_kron,
                 testigos_fibra_kron=testigos_fibra_kron,
                 rango_jacobiano_kron=rango_jacobiano_kron,
+                energia_armonica_schur=energia_armonica_schur,
+                curvatura_hiperdual_kron=curvatura_hiperdual_kron,
+                balance_grados_libertad_kron=balance_grados_libertad_kron,
             ),
         )
 
@@ -22601,5 +22611,365 @@ class TestRedAnillo45(_unittest.TestCase):
         plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
         _sys.stderr.write(
             "MEDICION | P-451j | cascada 45a -> 45b -> 45c y mutaciones "
+            "rehasheadas | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo46(_unittest.TestCase):
+    """Falsadores del anillo 46: armonica, curvatura hiperdual y balance."""
+
+    _red = TestRedAnillo43._red
+    _etapa = TestRedAnillo43._etapa
+    _plantilla = TestRedAnillo43._plantilla
+    _procedencia = TestRedAnillo43._procedencia
+
+    _K2 = TestRedAnillo43._K2
+    _K4 = TestRedAnillo43._K4
+    _C4 = TestRedAnillo43._C4
+    _P4 = TestRedAnillo42._P4
+    _PAW = TestRedAnillo42._PAW
+    _TET = TestRedAnillo43._TET
+    _CUBE = TestRedAnillo43._CUBE
+    _OCT = TestRedAnillo43._OCT
+    _ICO = TestRedAnillo43._ICO
+    _DOD = TestRedAnillo43._DOD
+
+    _STAR4 = ((0, 1), (0, 2), (0, 3))
+    _WHEEL5 = (
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (4, 0),
+        (4, 1),
+        (4, 2),
+        (4, 3),
+    )
+
+    _BASE46 = dict(TestRedAnillo45._BASE45)
+    _BASE46["energia_armonica_schur"] = True
+    _BASE46["curvatura_hiperdual_kron"] = True
+    _BASE46["balance_grados_libertad_kron"] = True
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE46))
+
+    _ARMONICA = (
+        ("tetraedro", _K4, 4, (0, 1, 2, 1), _Fraction(8), _Fraction(3)),
+        ("cuadrado", _C4, 4, (0, 1, 2, 1), _Fraction(4), _Fraction(2)),
+        ("estrella", _STAR4, 4, (0, 1, 2, 0), _Fraction(5), _Fraction(1)),
+        ("camino", _P4, 4, (0, 1, 2, 2), _Fraction(2), _Fraction(1)),
+        (
+            "rueda",
+            _WHEEL5,
+            5,
+            (0, 1, 2, 1, 1),
+            _Fraction(6),
+            _Fraction(3),
+        ),
+    )
+
+    @staticmethod
+    def _laplaciano(numero: int, aristas) -> List[List[int]]:
+        matriz = [[0] * numero for _ in range(numero)]
+        for primero, segundo in aristas:
+            matriz[primero][primero] += 1
+            matriz[segundo][segundo] += 1
+            matriz[primero][segundo] -= 1
+            matriz[segundo][primero] -= 1
+        return matriz
+
+    def test_p461a_la_extension_interior_es_armonica(self) -> None:
+        for nombre, aristas, numero, _extension, _energia, _brecha in (
+            self._ARMONICA
+        ):
+            armonica = _energia_armonica_schur(aristas, numero)
+            self.assertEqual(len(armonica.equilibrios), 1, nombre)
+            self.assertTrue(
+                all(valor == 0 for valor in armonica.equilibrios[0]),
+                nombre,
+            )
+            self.assertEqual(
+                armonica.energias, armonica.energias_seccion, nombre
+            )
+            self.assertTrue(armonica.equilibrio_cierra, nombre)
+            self.assertTrue(armonica.energia_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-461a | (L u*)_I = 0 y u*^T L u* = u_T^T L_red "
+            "u_T en 5 grafos | Fraction\n"
+        )
+
+    def test_p461b_pitagoras_energetico_y_brecha(self) -> None:
+        for nombre, aristas, numero, _extension, energia, brecha in (
+            self._ARMONICA
+        ):
+            armonica = _energia_armonica_schur(aristas, numero)
+            self.assertEqual(armonica.energias, (energia,), nombre)
+            self.assertEqual(armonica.brechas, (brecha,), nombre)
+            self.assertEqual(
+                armonica.energias_perturbadas,
+                (energia + brecha,),
+                nombre,
+            )
+            self.assertTrue(armonica.pitagoras_cierra, nombre)
+        sin_interior = _energia_armonica_schur(
+            ((0, 1), (0, 2), (1, 2)), 3
+        )
+        self.assertEqual(sin_interior.interiores, (0,))
+        self.assertEqual(sin_interior.brechas, (_Fraction(0),))
+        self.assertEqual(
+            sin_interior.extensiones[0], sin_interior.potenciales_frontera[0]
+        )
+        self.assertTrue(sin_interior.pitagoras_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-461b | E(u* + d) = E(u*) + d^T L_II d con "
+            "brecha > 0 solo con interior | Fraction\n"
+        )
+
+    def test_p461c_la_brecha_es_la_diagonal_interior(self) -> None:
+        for nombre, aristas, numero, extension, _energia, brecha in (
+            self._ARMONICA
+        ):
+            armonica = _energia_armonica_schur(aristas, numero)
+            terminales = armonica.terminales[0]
+            self.assertEqual(
+                tuple(extension[posicion] for posicion in terminales),
+                armonica.potenciales_frontera[0],
+                nombre,
+            )
+            laplaciano = self._laplaciano(numero, aristas)
+            interior = [
+                indice
+                for indice in range(numero)
+                if indice not in terminales
+            ]
+            self.assertEqual(
+                brecha, _Fraction(laplaciano[interior[0]][interior[0]]),
+                nombre,
+            )
+            self.assertEqual(
+                armonica.extensiones[0], tuple(_Fraction(v) for v in extension)
+            )
+        _sys.stderr.write(
+            "MEDICION | P-461c | u*|_T = u_T y la brecha es L_II[0][0] en "
+            "5 grafos | Fraction\n"
+        )
+
+    def test_p461d_la_curvatura_distingue_plano_de_curvo(self) -> None:
+        curvatura = _curvatura_hiperdual_kron(self._WHEEL5, 5)
+        self.assertEqual(
+            curvatura.testigos, ("delta_3", "estrella_3", "camino_oculto")
+        )
+        self.assertEqual(
+            curvatura.testigos_lineales, (True, False, False)
+        )
+        self.assertEqual(curvatura.testigos_curvos, (False, True, True))
+        plano = curvatura.testigos_curvaturas[0]
+        self.assertTrue(all(valor == 0 for fila in plano for valor in fila))
+        estrella = curvatura.testigos_curvaturas[1]
+        self.assertTrue(
+            any(valor != 0 for fila in estrella for valor in fila)
+        )
+        camino = curvatura.testigos_curvaturas[2]
+        self.assertTrue(
+            any(valor != 0 for fila in camino for valor in fila)
+        )
+        self.assertTrue(curvatura.lineal_cierra)
+        self.assertTrue(curvatura.curvatura_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-461d | el plano lineal y el interior oculto "
+            "curvan en Q[e1,e2]/(e1^2,e2^2) | Fraction\n"
+        )
+
+    def test_p461e_el_hessiano_es_simetrico_y_exacto(self) -> None:
+        curvatura = _curvatura_hiperdual_kron(self._WHEEL5, 5)
+        hessiano = curvatura.curvaturas[0]
+        tamaño = len(hessiano)
+        for fila in range(tamaño):
+            for columna in range(tamaño):
+                self.assertEqual(
+                    hessiano[fila][columna],
+                    hessiano[columna][fila],
+                )
+        # orden canonico: (0,1), (0,3), (0,4), (1,2), (1,4), (2,3),
+        # (2,4), (3,4). Las aristas terminal-terminal van en fila nula.
+        self.assertEqual(hessiano[0], (_Fraction(0),) * tamaño)
+        self.assertEqual(hessiano[3], (_Fraction(0),) * tamaño)
+        self.assertEqual(hessiano[1][1], _Fraction(48, 1331))
+        self.assertEqual(hessiano[2][2], _Fraction(126, 1331))
+        self.assertEqual(hessiano[4][4], _Fraction(192, 1331))
+        self.assertEqual(hessiano[1][2], _Fraction(25, 1331))
+        self.assertNotEqual(hessiano[1][2], 0)
+        _sys.stderr.write(
+            "MEDICION | P-461e | H de la rueda: 48, 126 y 192 sobre 1331; "
+            "filas terminal-terminal nulas | Fraction\n"
+        )
+
+    def test_p461f_el_hiperdual_se_cuadra_a_dos_e1e2(self) -> None:
+        semilla = _HiperDualKron(0, 1, 1, 0)
+        self.assertEqual(semilla * semilla, _HiperDualKron(0, 0, 0, 2))
+        self.assertEqual(
+            _HiperDualKron(1, 1, 0, 0) * _HiperDualKron(1, 0, 1, 0),
+            _HiperDualKron(1, 1, 1, 1),
+        )
+        valor = _HiperDualKron(2, 3, 5, 7)
+        self.assertEqual(valor * valor.inverso(), _HiperDualKron(1))
+        with self.assertRaises(Exception):
+            _HiperDualKron(0, 1, 0, 0).inverso()
+        _sys.stderr.write(
+            "MEDICION | P-461f | (e1 + e2)^2 = 2 e1 e2 y a * a^-1 = 1 | "
+            "Fraction\n"
+        )
+
+    def test_p461g_el_balance_m_es_rango_mas_dof(self) -> None:
+        for nombre, aristas, numero, _extension, _energia, _brecha in (
+            self._ARMONICA
+        ):
+            balance = _balance_grados_libertad_kron(aristas, numero)
+            aristas_totales = balance.aristas[0]
+            rango = balance.rangos[0]
+            dof = balance.grados_libertad[0]
+            self.assertEqual(aristas_totales, rango + dof, nombre)
+            self.assertEqual(
+                balance.betti[0],
+                aristas_totales - balance.vertices[0] + 1,
+                nombre,
+            )
+            self.assertGreaterEqual(rango, 0, nombre)
+            self.assertGreaterEqual(dof, 0, nombre)
+            self.assertTrue(balance.balance_cierra, nombre)
+            self.assertTrue(balance.betti_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-461g | m = rango + dof y beta_1 = m - n + 1 en "
+            "5 grafos | Fraction\n"
+        )
+
+    def test_p461h_la_ley_de_foster_reducida_cierra(self) -> None:
+        for nombre, aristas, numero, _extension, _energia, _brecha in (
+            self._ARMONICA
+        ):
+            balance = _balance_grados_libertad_kron(aristas, numero)
+            self.assertEqual(
+                balance.foster_esperado[0],
+                len(balance.terminales[0]) - 1,
+                nombre,
+            )
+            self.assertEqual(
+                balance.foster[0], balance.foster_esperado[0], nombre
+            )
+            self.assertTrue(balance.foster_cierra, nombre)
+        rueda = _balance_grados_libertad_kron(self._WHEEL5, 5)
+        self.assertEqual(rueda.testigos, ("estrella_3", "delta_3", "camino_oculto", "rueda_5"))
+        self.assertEqual(rueda.testigos_foster[-1], _Fraction(3))
+        self.assertEqual(rueda.testigos_esperado[-1], 3)
+        _sys.stderr.write(
+            "MEDICION | P-461h | sum_e w_e R_eff(e) = |T| - 1, y la rueda "
+            "de 4 terminales da 3 | Fraction\n"
+        )
+
+    def test_p461i_los_testigos_fijan_rango_betti_y_foster(self) -> None:
+        balance = _balance_grados_libertad_kron(self._WHEEL5, 5)
+        self.assertEqual(balance.testigos_rangos, (3, 3, 1, 6))
+        self.assertEqual(balance.testigos_grados, (0, 0, 1, 2))
+        self.assertEqual(balance.testigos_betti, (0, 1, 0, 4))
+        self.assertEqual(
+            balance.testigos_foster,
+            (_Fraction(2), _Fraction(2), _Fraction(1), _Fraction(3)),
+        )
+        rueda = balance.testigos_rangos[-1] + balance.testigos_grados[-1]
+        self.assertEqual(rueda, balance.testigos_aristas[-1])
+        _sys.stderr.write(
+            "MEDICION | P-461i | testigos (rango, dof, beta_1, Foster) = "
+            "(3,0,0,2), (3,0,1,2), (1,1,0,1), (6,2,4,3) | Fraction\n"
+        )
+
+    def test_p461j_la_cascada_y_las_mutaciones_refutan(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, energia_armonica_schur=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                testigos_fibra_kron=True,
+                rango_jacobiano_kron=True,
+                curvatura_hiperdual_kron=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                testigos_fibra_kron=True,
+                rango_jacobiano_kron=True,
+                energia_armonica_schur=True,
+                balance_grados_libertad_kron=True,
+            )
+        red = self._completa()
+        self.assertEqual(
+            red.digest(),
+            "7bda4ecf57784374c1cc874a947646f8625978ea314f6baa8b888ea896fb2ee8",
+        )
+        self.assertEqual(
+            desde_dict_red(a_dict_red(red)).digest(), red.digest()
+        )
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "seccion_canonica_kron",
+            "testigos_fibra_kron",
+            "rango_jacobiano_kron",
+            "energia_armonica_schur",
+            "curvatura_hiperdual_kron",
+            "balance_grados_libertad_kron",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave], clave)
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for clave in (
+            "armonica_energias_seccion",
+            "curvatura_hessianos",
+            "balance_dof",
+        ):
+            self.assertIn(clave, descomposicion)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+        datos = a_dict_red(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        def perturba(valor):
+            if isinstance(valor, bool):
+                return not valor, True
+            if isinstance(valor, list):
+                for indice in range(len(valor)):
+                    nuevo, hecho = perturba(valor[indice])
+                    if hecho:
+                        valor[indice] = nuevo
+                        return valor, True
+                return valor, False
+            if isinstance(valor, int):
+                return valor + 1, True
+            return valor, False
+
+        for clave in (
+            "armonica_energias_seccion",
+            "curvatura_hessianos",
+            "balance_dof",
+        ):
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            des[clave], _hecho = perturba(des[clave])
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        plantilla.verificar_red(a_dict_red(red), self._procedencia(red))
+        _sys.stderr.write(
+            "MEDICION | P-461j | cascada 46a -> 46b -> 46c y mutaciones "
             "rehasheadas | ContratoViolado\n"
         )

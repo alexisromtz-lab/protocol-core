@@ -16703,6 +16703,114 @@ class _DualKronDict:
         return bool(self.real or self.epsilon)
 
 
+class _HiperDualKronDict:
+    """Numero hiperdual bivariado `f0 + f1 e1 + f2 e2 + f12 e1 e2` (46b)."""
+
+    __slots__ = ("real", "e1", "e2", "e12")
+
+    def __init__(
+        self,
+        real: object = 0,
+        e1: object = 0,
+        e2: object = 0,
+        e12: object = 0,
+    ) -> None:
+        self.real = Fraction(real)
+        self.e1 = Fraction(e1)
+        self.e2 = Fraction(e2)
+        self.e12 = Fraction(e12)
+
+    def __add__(self, otro: object) -> "_HiperDualKronDict":
+        otro = (
+            otro
+            if isinstance(otro, _HiperDualKronDict)
+            else _HiperDualKronDict(otro)
+        )
+        return _HiperDualKronDict(
+            self.real + otro.real,
+            self.e1 + otro.e1,
+            self.e2 + otro.e2,
+            self.e12 + otro.e12,
+        )
+
+    __radd__ = __add__
+
+    def __sub__(self, otro: object) -> "_HiperDualKronDict":
+        otro = (
+            otro
+            if isinstance(otro, _HiperDualKronDict)
+            else _HiperDualKronDict(otro)
+        )
+        return _HiperDualKronDict(
+            self.real - otro.real,
+            self.e1 - otro.e1,
+            self.e2 - otro.e2,
+            self.e12 - otro.e12,
+        )
+
+    def __rsub__(self, otro: object) -> "_HiperDualKronDict":
+        return _HiperDualKronDict(otro) - self
+
+    def __neg__(self) -> "_HiperDualKronDict":
+        return _HiperDualKronDict(-self.real, -self.e1, -self.e2, -self.e12)
+
+    def __mul__(self, otro: object) -> "_HiperDualKronDict":
+        otro = (
+            otro
+            if isinstance(otro, _HiperDualKronDict)
+            else _HiperDualKronDict(otro)
+        )
+        return _HiperDualKronDict(
+            self.real * otro.real,
+            self.real * otro.e1 + self.e1 * otro.real,
+            self.real * otro.e2 + self.e2 * otro.real,
+            self.real * otro.e12
+            + self.e1 * otro.e2
+            + self.e2 * otro.e1
+            + self.e12 * otro.real,
+        )
+
+    __rmul__ = __mul__
+
+    def inverso(self) -> "_HiperDualKronDict":
+        if self.real == 0:
+            raise ValueError("la division hiperdual tiene parte real nula")
+        real = Fraction(1) / self.real
+        cuadratico = self.real * self.real
+        cubico = cuadratico * self.real
+        return _HiperDualKronDict(
+            real,
+            -self.e1 / cuadratico,
+            -self.e2 / cuadratico,
+            Fraction(2) * self.e1 * self.e2 / cubico
+            - self.e12 / cuadratico,
+        )
+
+    def __truediv__(self, otro: object) -> "_HiperDualKronDict":
+        otro = (
+            otro
+            if isinstance(otro, _HiperDualKronDict)
+            else _HiperDualKronDict(otro)
+        )
+        return self * otro.inverso()
+
+    def __eq__(self, otro: object) -> bool:
+        if not isinstance(otro, _HiperDualKronDict):
+            otro = _HiperDualKronDict(otro)
+        return (
+            self.real == otro.real
+            and self.e1 == otro.e1
+            and self.e2 == otro.e2
+            and self.e12 == otro.e12
+        )
+
+    def __hash__(self) -> int:
+        return hash((self.real, self.e1, self.e2, self.e12))
+
+    def __bool__(self) -> bool:
+        return bool(self.real or self.e1 or self.e2 or self.e12)
+
+
 def _producto_exacto_dict(
     izquierda: Sequence[Sequence[object]],
     derecha: Sequence[Sequence[object]],
@@ -17324,6 +17432,561 @@ def _rango_jacobiano_kron_dict(
     }
 
 
+def _componentes_del_nervio_kron_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Tuple[
+    Tuple[Tuple[int, ...], ...],
+    Dict[int, List[Tuple[int, int]]],
+]:
+    aristas_orden, componentes, _grados, pseudo = _pseudo_de_la_red(
+        aristas, num_vertices
+    )
+    componente_de: Dict[int, int] = {}
+    for indice, componente in enumerate(componentes):
+        for vertice in componente:
+            componente_de[vertice] = indice
+    por_componente: Dict[int, List[Tuple[int, int]]] = {
+        indice: [] for indice in range(len(componentes))
+    }
+    for primero, segundo in aristas_orden:
+        por_componente[componente_de[primero]].append((primero, segundo))
+    return componentes, por_componente
+
+
+def _armonica_de_componente_dict(
+    laplaciano: Sequence[Sequence[int]],
+    terminales: Sequence[int],
+) -> Tuple[
+    Tuple[Fraction, ...],
+    Tuple[Fraction, ...],
+    Tuple[Fraction, ...],
+    Fraction,
+    Fraction,
+    Fraction,
+    Fraction,
+]:
+    tamano = len(laplaciano)
+    frontera = tuple(terminales)
+    interior = [
+        indice for indice in range(tamano) if indice not in frontera
+    ]
+    cuantos = len(frontera)
+    u_frontera = tuple(Fraction(indice) for indice in range(cuantos))
+    reducido, _pares = _seccion_de_la_reduccion_dict(laplaciano, frontera)
+    energia_seccion = sum(
+        u_frontera[i] * reducido[i][j] * u_frontera[j]
+        for i in range(cuantos)
+        for j in range(cuantos)
+    )
+    if not interior:
+        u = list(u_frontera)
+        equilibrio: Tuple[Fraction, ...] = tuple()
+        brecha = Fraction(0)
+    else:
+        matriz_ii = [
+            [Fraction(laplaciano[i][j]) for j in interior]
+            for i in interior
+        ]
+        matriz_it = [
+            [Fraction(laplaciano[i][j]) for j in frontera]
+            for i in interior
+        ]
+        inversa = _inversa_exacta_dict(matriz_ii)
+        terminos = [
+            -sum(
+                matriz_it[fila][columna] * u_frontera[columna]
+                for columna in range(cuantos)
+            )
+            for fila in range(len(interior))
+        ]
+        solucion = [
+            sum(
+                inversa[fila][indice] * terminos[indice]
+                for indice in range(len(interior))
+            )
+            for fila in range(len(interior))
+        ]
+        u = [Fraction(0)] * tamano
+        for posicion, valor in zip(frontera, u_frontera):
+            u[posicion] = valor
+        for posicion, valor in zip(interior, solucion):
+            u[posicion] = valor
+        equilibrio = tuple(
+            sum(
+                Fraction(laplaciano[i][j]) * u[j]
+                for j in range(tamano)
+            )
+            for i in interior
+        )
+        brecha = Fraction(laplaciano[interior[0]][interior[0]])
+    energia = sum(
+        u[i] * Fraction(laplaciano[i][j]) * u[j]
+        for i in range(tamano)
+        for j in range(tamano)
+    )
+    if interior:
+        perturbado = list(u)
+        perturbado[interior[0]] += 1
+        energia_perturbada = sum(
+            perturbado[i]
+            * Fraction(laplaciano[i][j])
+            * perturbado[j]
+            for i in range(tamano)
+            for j in range(tamano)
+        )
+    else:
+        energia_perturbada = energia
+    return (
+        u_frontera,
+        tuple(u),
+        equilibrio,
+        energia,
+        energia_seccion,
+        brecha,
+        energia_perturbada,
+    )
+
+
+def _energia_armonica_schur_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    interiores: List[int] = []
+    potenciales: List[List[List[int]]] = []
+    extensiones: List[List[List[int]]] = []
+    equilibrios: List[List[List[int]]] = []
+    energias: List[List[int]] = []
+    energias_seccion: List[List[int]] = []
+    brechas: List[List[int]] = []
+    perturbadas: List[List[int]] = []
+    equilibrio_cierra = True
+    energia_cierra = True
+    pitagoras_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        terminales.append([componente[posicion] for posicion in elegidas])
+        interiores.append(tamano - len(elegidas))
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        (
+            u_frontera,
+            u,
+            equilibrio,
+            energia,
+            energia_seccion,
+            brecha,
+            perturbada,
+        ) = _armonica_de_componente_dict(laplaciano, elegidas)
+        potenciales.append([_fraccion_dict(valor) for valor in u_frontera])
+        extensiones.append([_fraccion_dict(valor) for valor in u])
+        equilibrios.append([_fraccion_dict(valor) for valor in equilibrio])
+        energias.append(_fraccion_dict(energia))
+        energias_seccion.append(_fraccion_dict(energia_seccion))
+        brechas.append(_fraccion_dict(brecha))
+        perturbadas.append(_fraccion_dict(perturbada))
+        if any(valor != 0 for valor in equilibrio):
+            equilibrio_cierra = False
+        if energia != energia_seccion:
+            energia_cierra = False
+        if perturbada != energia + brecha:
+            pitagoras_cierra = False
+        if tamano > len(elegidas):
+            if brecha <= 0:
+                pitagoras_cierra = False
+        elif brecha != 0:
+            pitagoras_cierra = False
+    if not (equilibrio_cierra and energia_cierra and pitagoras_cierra):
+        raise ValueError("la energia armonica de Schur no cierra")
+    return {
+        "armonica_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "armonica_terminales": terminales,
+        "armonica_interiores": interiores,
+        "armonica_potenciales_frontera": potenciales,
+        "armonica_extensiones": extensiones,
+        "armonica_equilibrios": equilibrios,
+        "armonica_energias": energias,
+        "armonica_energias_seccion": energias_seccion,
+        "armonica_brechas": brechas,
+        "armonica_energias_perturbadas": perturbadas,
+        "armonica_equilibrio_cierra": equilibrio_cierra,
+        "armonica_energia_cierra": energia_cierra,
+        "armonica_pitagoras_cierra": pitagoras_cierra,
+    }
+
+
+def _hessiano_de_schur_dict(
+    num_vertices: int,
+    aristas: Sequence[Tuple[int, int, Fraction]],
+    terminales: Sequence[int],
+) -> Tuple[List[List[List[int]]], Tuple[Tuple[int, int], ...]]:
+    pares = _pares_kron_dict(len(terminales))
+    if not pares:
+        return [], pares
+    primera, segunda = pares[0]
+    total = len(aristas)
+    hessiano = [[Fraction(0)] * total for _ in range(total)]
+    for izquierda in range(total):
+        for derecha in range(izquierda, total):
+            laplaciano = [
+                [_HiperDualKronDict(0)] * num_vertices
+                for _ in range(num_vertices)
+            ]
+            for orden, (vertice_a, vertice_b, peso) in enumerate(aristas):
+                semilla = _HiperDualKronDict(
+                    peso,
+                    Fraction(1) if orden == izquierda else 0,
+                    Fraction(1) if orden == derecha else 0,
+                    0,
+                )
+                laplaciano[vertice_a][vertice_a] = (
+                    laplaciano[vertice_a][vertice_a] + semilla
+                )
+                laplaciano[vertice_b][vertice_b] = (
+                    laplaciano[vertice_b][vertice_b] + semilla
+                )
+                laplaciano[vertice_a][vertice_b] = (
+                    laplaciano[vertice_a][vertice_b] - semilla
+                )
+                laplaciano[vertice_b][vertice_a] = (
+                    laplaciano[vertice_b][vertice_a] - semilla
+                )
+            reducido = _schur_exacto_dict(laplaciano, terminales)
+            valor = reducido[primera][segunda].e12
+            hessiano[izquierda][derecha] = valor
+            hessiano[derecha][izquierda] = valor
+    return (
+        [[_fraccion_dict(valor) for valor in fila] for fila in hessiano],
+        pares,
+    )
+
+
+def _curvatura_hiperdual_kron_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    interiores: List[int] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares_totales: List[int] = []
+    curvaturas: List[List[List[List[int]]]] = []
+    lineales: List[bool] = []
+    curvos: List[bool] = []
+    lineal_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        posicion = {
+            vertice: orden for orden, vertice in enumerate(componente)
+        }
+        ponderadas = [
+            (posicion[primero], posicion[segundo], Fraction(1))
+            for primero, segundo in locales
+        ]
+        hessiano, pares = _hessiano_de_schur_dict(
+            tamano, ponderadas, elegidas
+        )
+        interior = tamano - len(elegidas)
+        lineal = all(
+            valor[0] == 0 for fila in hessiano for valor in fila
+        )
+        terminales.append([componente[posicion] for posicion in elegidas])
+        interiores.append(interior)
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        pares_totales.append(len(pares))
+        curvaturas.append(hessiano)
+        lineales.append(lineal)
+        curvos.append(interior > 0 and not lineal)
+        if interior == 0 and not lineal:
+            lineal_cierra = False
+    testigos = (
+        (
+            "delta_3",
+            3,
+            (
+                (0, 1, Fraction(1, 3)),
+                (0, 2, Fraction(1, 2)),
+                (1, 2, Fraction(1)),
+            ),
+            (0, 1, 2),
+        ),
+        (
+            "estrella_3",
+            4,
+            (
+                (0, 3, Fraction(1)),
+                (1, 3, Fraction(2)),
+                (2, 3, Fraction(3)),
+            ),
+            (0, 1, 2),
+        ),
+        (
+            "camino_oculto",
+            3,
+            (
+                (0, 1, Fraction(1)),
+                (1, 2, Fraction(2)),
+            ),
+            (0, 2),
+        ),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_aristas: List[int] = []
+    testigos_terminales: List[List[int]] = []
+    testigos_pares: List[int] = []
+    testigos_curvaturas: List[List[List[List[int]]]] = []
+    testigos_lineales: List[bool] = []
+    testigos_curvos: List[bool] = []
+    curvatura_cierra = True
+    for nombre, tamano, ponderadas, elegidas in testigos:
+        hessiano, pares = _hessiano_de_schur_dict(
+            tamano, ponderadas, elegidas
+        )
+        lineal = all(
+            valor[0] == 0 for fila in hessiano for valor in fila
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_aristas.append(len(ponderadas))
+        testigos_terminales.append(list(elegidas))
+        testigos_pares.append(len(pares))
+        testigos_curvaturas.append(hessiano)
+        testigos_lineales.append(lineal)
+        testigos_curvos.append(not lineal)
+        if nombre == "delta_3" and not lineal:
+            curvatura_cierra = False
+    if testigos_lineales[1] or testigos_lineales[2]:
+        curvatura_cierra = False
+    if not curvatura_cierra or not lineal_cierra:
+        raise ValueError("la curvatura hiperdual de Kron no cierra")
+    return {
+        "curvatura_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "curvatura_terminales": terminales,
+        "curvatura_interiores": interiores,
+        "curvatura_vertices": vertices,
+        "curvatura_aristas": cardinalidades,
+        "curvatura_pares": pares_totales,
+        "curvatura_hessianos": curvaturas,
+        "curvatura_lineales": lineales,
+        "curvatura_curvos": curvos,
+        "curvatura_testigos": nombres,
+        "curvatura_testigos_vertices": testigos_vertices,
+        "curvatura_testigos_aristas": testigos_aristas,
+        "curvatura_testigos_terminales": testigos_terminales,
+        "curvatura_testigos_pares": testigos_pares,
+        "curvatura_testigos_hessianos": testigos_curvaturas,
+        "curvatura_testigos_lineales": testigos_lineales,
+        "curvatura_testigos_curvos": testigos_curvos,
+        "curvatura_lineal_cierra": lineal_cierra,
+        "curvatura_curvatura_cierra": curvatura_cierra,
+    }
+
+
+def _foster_de_la_seccion_dict(
+    conductancias: Sequence[Fraction],
+    resistencias: Sequence[Fraction],
+) -> Fraction:
+    return sum(
+        (
+            conductancia * resistencia
+            for conductancia, resistencia in zip(
+                conductancias, resistencias
+            )
+        ),
+        Fraction(0),
+    )
+
+
+def _balance_grados_libertad_kron_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares_totales: List[int] = []
+    rangos: List[int] = []
+    grados: List[int] = []
+    bettis: List[int] = []
+    conductancias_seccion: List[List[List[int]]] = []
+    resistencias_seccion: List[List[List[int]]] = []
+    fosters: List[List[int]] = []
+    esperados: List[int] = []
+    balance_cierra = True
+    betti_cierra = True
+    foster_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        terminales.append([componente[posicion] for posicion in elegidas])
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        jacobiano, pares = _jacobiano_de_la_reduccion_dict(
+            locales, componente, elegidas
+        )
+        rango = _rango_exacto_dict(jacobiano)
+        grados_libertad = len(locales) - rango
+        betti = len(locales) - tamano + 1
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        reducido, pares_seccion = _seccion_de_la_reduccion_dict(
+            laplaciano, elegidas
+        )
+        conductancias = tuple(
+            -reducido[primero][segundo]
+            for primero, segundo in pares_seccion
+        )
+        resistencias = _resistencias_del_reducido_dict(reducido)
+        foster = _foster_de_la_seccion_dict(
+            conductancias, resistencias
+        )
+        esperado = len(elegidas) - 1
+        pares_totales.append(len(pares))
+        rangos.append(rango)
+        grados.append(grados_libertad)
+        bettis.append(betti)
+        conductancias_seccion.append(
+            [_fraccion_dict(valor) for valor in conductancias]
+        )
+        resistencias_seccion.append(
+            [_fraccion_dict(valor) for valor in resistencias]
+        )
+        fosters.append(_fraccion_dict(foster))
+        esperados.append(esperado)
+        if grados_libertad < 0 or rango > len(locales):
+            balance_cierra = False
+        if len(locales) != rango + grados_libertad:
+            balance_cierra = False
+        if betti != len(locales) - tamano + 1 or betti < 0:
+            betti_cierra = False
+        if foster != esperado:
+            foster_cierra = False
+    testigos = (
+        ("estrella_3", 4, ((0, 3), (1, 3), (2, 3)), (0, 1, 2), 3, 0, 0, 2),
+        ("delta_3", 3, ((0, 1), (0, 2), (1, 2)), (0, 1, 2), 3, 0, 1, 2),
+        ("camino_oculto", 3, ((0, 1), (1, 2)), (0, 2), 1, 1, 0, 1),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+            6,
+            2,
+            4,
+            3,
+        ),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_aristas: List[int] = []
+    testigos_terminales: List[List[int]] = []
+    testigos_rangos: List[int] = []
+    testigos_grados: List[int] = []
+    testigos_betti: List[int] = []
+    testigos_foster: List[List[int]] = []
+    testigos_esperado: List[int] = []
+    for (
+        nombre,
+        tamano,
+        locales,
+        elegidas,
+        rango_esperado,
+        grados_esperados,
+        betti_esperado,
+        foster_esperado,
+    ) in testigos:
+        componente = tuple(range(tamano))
+        jacobiano, _pares = _jacobiano_de_la_reduccion_dict(
+            locales, componente, elegidas
+        )
+        rango = _rango_exacto_dict(jacobiano)
+        grados_libertad = len(locales) - rango
+        betti = len(locales) - tamano + 1
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        reducido, pares_seccion = _seccion_de_la_reduccion_dict(
+            laplaciano, elegidas
+        )
+        conductancias = tuple(
+            -reducido[primero][segundo]
+            for primero, segundo in pares_seccion
+        )
+        resistencias = _resistencias_del_reducido_dict(reducido)
+        foster = _foster_de_la_seccion_dict(
+            conductancias, resistencias
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_aristas.append(len(locales))
+        testigos_terminales.append(list(elegidas))
+        testigos_rangos.append(rango)
+        testigos_grados.append(grados_libertad)
+        testigos_betti.append(betti)
+        testigos_foster.append(_fraccion_dict(foster))
+        testigos_esperado.append(len(elegidas) - 1)
+        if rango != rango_esperado or grados_libertad != grados_esperados:
+            balance_cierra = False
+        if betti != betti_esperado:
+            betti_cierra = False
+        if foster != foster_esperado:
+            foster_cierra = False
+    if not (balance_cierra and betti_cierra and foster_cierra):
+        raise ValueError(
+            "el balance de grados de libertad de Kron no cierra"
+        )
+    return {
+        "balance_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "balance_terminales": terminales,
+        "balance_vertices": vertices,
+        "balance_aristas": cardinalidades,
+        "balance_pares": pares_totales,
+        "balance_rangos": rangos,
+        "balance_dof": grados,
+        "balance_betti": bettis,
+        "balance_conductancias_seccion": conductancias_seccion,
+        "balance_resistencias_seccion": resistencias_seccion,
+        "balance_foster": fosters,
+        "balance_foster_esperado": esperados,
+        "balance_testigos": nombres,
+        "balance_testigos_vertices": testigos_vertices,
+        "balance_testigos_aristas": testigos_aristas,
+        "balance_testigos_terminales": testigos_terminales,
+        "balance_testigos_rangos": testigos_rangos,
+        "balance_testigos_grados": testigos_grados,
+        "balance_testigos_betti": testigos_betti,
+        "balance_testigos_foster": testigos_foster,
+        "balance_testigos_esperado": testigos_esperado,
+        "balance_balance_cierra": balance_cierra,
+        "balance_betti_cierra": betti_cierra,
+        "balance_foster_cierra": foster_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -17444,6 +18107,9 @@ def _descomposicion_mobius_de_corte(
     con_seccion_kron: bool = False,
     con_testigos_fibra: bool = False,
     con_rango_jacobiano: bool = False,
+    con_energia_armonica: bool = False,
+    con_curvatura_hiperdual: bool = False,
+    con_balance_grados: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -17595,6 +18261,9 @@ def _descomposicion_mobius_de_corte(
     seccion_kron = None
     testigos_kron = None
     rango_kron = None
+    armonica_kron = None
+    curvatura_kron = None
+    balance_kron = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -18031,6 +18700,14 @@ def _descomposicion_mobius_de_corte(
         testigos_kron = _testigos_fibra_kron_dict(aristas_nervio, k)
     if con_rango_jacobiano:
         rango_kron = _rango_jacobiano_kron_dict(aristas_nervio, k)
+    if con_energia_armonica:
+        armonica_kron = _energia_armonica_schur_dict(aristas_nervio, k)
+    if con_curvatura_hiperdual:
+        curvatura_kron = _curvatura_hiperdual_kron_dict(aristas_nervio, k)
+    if con_balance_grados:
+        balance_kron = _balance_grados_libertad_kron_dict(
+            aristas_nervio, k
+        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -18768,6 +19445,15 @@ def _descomposicion_mobius_de_corte(
     if rango_kron is not None:
         for clave, valor in rango_kron.items():
             cuerpo[clave] = valor
+    if armonica_kron is not None:
+        for clave, valor in armonica_kron.items():
+            cuerpo[clave] = valor
+    if curvatura_kron is not None:
+        for clave, valor in curvatura_kron.items():
+            cuerpo[clave] = valor
+    if balance_kron is not None:
+        for clave, valor in balance_kron.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -18891,6 +19577,9 @@ def _analisis_cortes_red(
     seccion_canonica_kron: bool = False,
     testigos_fibra_kron: bool = False,
     rango_jacobiano_kron: bool = False,
+    energia_armonica_schur: bool = False,
+    curvatura_hiperdual_kron: bool = False,
+    balance_grados_libertad_kron: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -19779,6 +20468,9 @@ def _analisis_cortes_red(
                         con_seccion_kron=seccion_canonica_kron,
                         con_testigos_fibra=testigos_fibra_kron,
                         con_rango_jacobiano=rango_jacobiano_kron,
+                        con_energia_armonica=energia_armonica_schur,
+                        con_curvatura_hiperdual=curvatura_hiperdual_kron,
+                        con_balance_grados=balance_grados_libertad_kron,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -20674,6 +21366,9 @@ def verificar_red(
             "seccion_canonica_kron",
             "testigos_fibra_kron",
             "rango_jacobiano_kron",
+            "energia_armonica_schur",
+            "curvatura_hiperdual_kron",
+            "balance_grados_libertad_kron",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -22079,6 +22774,42 @@ def verificar_red(
             raise ValueError(
                 "el rango jacobiano de Kron exige los testigos de la fibra"
             )
+        energia_armonica_schur_red = flujo_tipado.get(
+            "energia_armonica_schur", False
+        )
+        if not isinstance(energia_armonica_schur_red, bool):
+            raise ValueError(
+                "la energia armonica de Schur no es un booleano"
+            )
+        if energia_armonica_schur_red and not rango_jacobiano_kron_red:
+            raise ValueError(
+                "la energia armonica de Schur exige el rango jacobiano"
+            )
+        curvatura_hiperdual_kron_red = flujo_tipado.get(
+            "curvatura_hiperdual_kron", False
+        )
+        if not isinstance(curvatura_hiperdual_kron_red, bool):
+            raise ValueError(
+                "la curvatura hiperdual de Kron no es un booleano"
+            )
+        if curvatura_hiperdual_kron_red and not energia_armonica_schur_red:
+            raise ValueError(
+                "la curvatura hiperdual de Kron exige la energia armonica"
+            )
+        balance_grados_libertad_kron_red = flujo_tipado.get(
+            "balance_grados_libertad_kron", False
+        )
+        if not isinstance(balance_grados_libertad_kron_red, bool):
+            raise ValueError(
+                "el balance de grados de libertad de Kron no es un booleano"
+            )
+        if (
+            balance_grados_libertad_kron_red
+            and not curvatura_hiperdual_kron_red
+        ):
+            raise ValueError(
+                "el balance de grados de libertad exige la curvatura hiperdual"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -22360,6 +23091,9 @@ def verificar_red(
             seccion_canonica_kron_red,
             testigos_fibra_kron_red,
             rango_jacobiano_kron_red,
+            energia_armonica_schur_red,
+            curvatura_hiperdual_kron_red,
+            balance_grados_libertad_kron_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),

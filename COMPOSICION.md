@@ -3493,6 +3493,101 @@ ellos incluso después de rehashear el digest (P-451j). Con las seis banderas
 encendidas —las tres del 44 y las tres del 45— la red de cuatro módulos firma
 `32615d3e…`.
 
+### La energía armónica de Schur, la curvatura hiperdual y el balance de grados de libertad
+
+El anillo 46 no vuelve a medir la sección ni el rango: mide **qué energía se
+guarda en el interior que la sección olvida** y **cómo se reparte el borde**.
+Apila tres lecturas sobre el 45, en `Fraction` y en números hiperduales
+bivariados exactos `Q[ε1, ε2]/(ε1², ε2²)`:
+
+`rango_jacobiano_kron` → `energia_armonica_schur` (46a) →
+`curvatura_hiperdual_kron` (46b) → `balance_grados_libertad_kron` (46c).
+
+**46a — extensión armónica interior.** Con terminales canónicas `T`, el
+potencial `u_T = (0, 1, …, |T| − 1)` se extiende al interior resolviendo el
+sistema de Dirichlet:
+
+    u_I* = −L_II⁻¹ L_IT u_T.
+
+La extensión satisface el equilibrio nodal `(L u*)_I = 0`, conserva **toda** la
+energía en el borde (`u*ᵀ L u* = u_Tᵀ L_red u_T`) y admite la descomposición
+ortogonal de Dirichlet: para una perturbación `d` soportada en el interior,
+
+    E(u* + d) = E(u*) + dᵀ L_II d,
+
+con brecha `dᵀ L_II d > 0` siempre que `I ≠ ∅`. El recibo publica `u_T`, la
+extensión `u*`, el residuo `(L u*)_I`, las dos energías y la brecha
+`L_II[0][0]` de la primera perturbación `d = (1, 0, …)`.
+
+| grafo | extensión `u*` | `E(u*)` | `E(u_T)` | brecha |
+|---|---|---|---|---|
+| tetraedro | `(0, 1, 2, 1)` | `8` | `8` | `3` |
+| cuadrado | `(0, 1, 2, 1)` | `4` | `4` | `2` |
+| estrella K1,3 | `(0, 1, 2, 0)` | `5` | `5` | `1` |
+| P4 | `(0, 1, 2, 2)` | `2` | `2` | `1` |
+| rueda de 5 | `(0, 1, 2, 1, 1)` | `6` | `6` | `3` |
+
+Sin interiores la extensión es la propia frontera y la brecha es cero: la
+descomposición de Dirichlet se vuelve trivial.
+
+**46b — curvatura hiperdual de Kron.** La entrada `(L_red)_01` del primer par
+de terminales se deriva dos veces con hiperduales bivariados. Cada arista
+aporta `w_e + s_e ε1 + t_e ε2`; la parte `ε1 ε2` de la reducción es la
+derivada mixta exacta
+
+    H[e, f] = ∂² (L_red)_01 / ∂w_e ∂w_f.
+
+Sembrar la misma arista dos veces (`ε1 = ε2 = 1`) da la segunda derivada pura,
+porque `(ε1 + ε2)² = 2 ε1 ε2`. El Hessiano distingue el borde plano del
+interior oculto: `Δ` de tres terminales tiene `H ≡ 0`, mientras la estrella y
+el camino oculto tienen entradas no nulas. La rueda de 5 —con `(0, 1, 2, 3)`
+como terminales— da `H[0][0] = 48/1331`, `H[1][1] = 126/1331`,
+`H[2][2] = 192/1331` y `H[0][1] = 25/1331`; las aristas entre terminales no
+contribuyen a `(L_red)_01` y dejan su fila nula.
+
+| testigo | `n` | `m` | terminales | pares | lineal |
+|---|---|---|---|---|---|
+| `Δ` de tres | 3 | 3 | `(0, 1, 2)` | 3 | sí |
+| estrella de tres | 4 | 3 | `(0, 1, 2)` | 3 | no |
+| camino oculto | 3 | 2 | `(0, 2)` | 1 | no |
+
+**46c — balance `m = rango + dof` y ley de Foster reducida.** El rango
+jacobiano del 45 fija la dimensión de la imagen y los grados de libertad
+`dof = m − rango(J)`. Sobre la sección canónica, la ley de Foster se reduce a
+
+    Σ_e w_e R_eff^{K_|T|}(e) = |T| − 1,
+
+una identidad que se cumple para toda componente conexa. El recibo publica
+`m`, el rango, `dof`, el primer número de Betti `β₁ = m − n + 1`, las
+conductancias y resistencias de la sección y el valor de Foster con su
+esperado. Cuatro testigos fijan la escala:
+
+| testigo | `n` | `m` | terminales | rango | `dof` | `β₁` | Foster |
+|---|---|---|---|---|---|---|---|
+| estrella de tres | 4 | 3 | 3 | 3 | 0 | 0 | 2 |
+| `Δ` de tres | 3 | 3 | 3 | 3 | 0 | 1 | 2 |
+| camino oculto | 3 | 2 | 2 | 1 | 1 | 0 | 1 |
+| rueda de 5 | 5 | 8 | 4 | 6 | 2 | 4 | 3 |
+
+La rueda sólo pierde dos grados de libertad porque los cuatro radios del centro
+oculto quedan sujetos por las seis entradas del borde; su Foster reducido vale
+`3 = |T| − 1`. Ninguna de las tres lecturas reconstruye los pesos interiores:
+miden la energía, la curvatura y el reparto de grados de libertad que el borde
+conserva, no el interior que la sección olvidó.
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 46 y los digests de los
+anillos 5 a 45 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38, `59cadba4…` del 39, `c8ec77bf…` del
+40, `27b7de23…` del 41, `b309f445…` del 42, `7ca32027…` del 43,
+`1e87e9ec…` del 44 y `32615d3e…` del 45 intactas (P-461j). La cascada rechaza
+una bandera sin su lectura previa (P-461j) y el verificador autónomo recalcula
+la extensión armónica, el Hessiano hiperdual y el balance de Foster, refutando
+la mutación de un byte en cualquiera de ellos incluso después de rehashear el
+digest (P-461j). Con las nueve banderas encendidas —las seis del 44–45 y las
+tres del 46— la red de cuatro módulos firma `7bda4ecf…`.
+
 
 ## 7. Lo que este objeto no hace — lista cerrada
 
@@ -3585,6 +3680,16 @@ encendidas —las tres del 44 y las tres del 45— la red de cuatro módulos fir
    que nadie midió. Una sección que cierra puede describir una red que nunca
    existió; el recibo publica la ambigüedad para que no se lea como
    reconstrucción.
+14. **La energía, la curvatura y el balance no reconstruyen los pesos del
+   interior.** El anillo 46 extiende el potencial del borde, mide la segunda
+   derivada mixta de `L_red` y reparte `m` entre rango y grados de libertad;
+   ninguna de las tres lecturas devuelve los pesos que la sección canónica
+   olvidó. La brecha `dᵀ L_II d` acota la energía del interior, no sus
+   conductancias; el Hessiano `∂²(L_red)_01` mide una sola entrada del borde;
+   y `dof = m − rango(J)` cuenta direcciones, no valores. Un interior
+   indistinguible del borde —`Δ` frente a la estrella— sigue siendo
+   indistinguible después del 46: el recibo publica la energía y la curvatura
+   que el borde conserva, no los pesos que nadie midió.
 
 ## 8. Falsadores
 
@@ -4010,3 +4115,13 @@ encendidas —las tres del 44 y las tres del 45— la red de cuatro módulos fir
 | el jacobiano de la estrella es `(2/9, 2/9, −1/9)` y el del camino `(1/4, 1/4)` | P-451h |
 | el jacobiano es de `P × m` y las terminales son las primeras | P-451i |
 | la cascada 45a → 45b → 45c y las mutaciones rehasheadas refutan | P-451j |
+| `(L u*)_I = 0` y `u*ᵀ L u* = u_Tᵀ L_red u_T` en 5 grafos | P-461a |
+| `E(u* + d) = E(u*) + dᵀ L_II d` con brecha `> 0` solo con interior | P-461b |
+| `u*|_T = u_T` y la brecha es `L_II[0][0]` en 5 grafos | P-461c |
+| el plano lineal y el interior oculto curvan en `Q[ε1, ε2]/(ε1², ε2²)` | P-461d |
+| `H` de la rueda: `48, 126` y `192` sobre `1331`; filas terminal-terminal nulas | P-461e |
+| `(ε1 + ε2)² = 2 ε1 ε2` y `a · a⁻¹ = 1` | P-461f |
+| `m = rango + dof` y `β₁ = m − n + 1` en 5 grafos | P-461g |
+| `Σ w_e R_eff(e) = \|T\| − 1`, y la rueda de 4 terminales da `3` | P-461h |
+| testigos `(rango, dof, β₁, Foster)` = `(3,0,0,2)`, `(3,0,1,2)`, `(1,1,0,1)`, `(6,2,4,3)` | P-461i |
+| la cascada 46a → 46b → 46c y las mutaciones rehasheadas refutan | P-461j |
