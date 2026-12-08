@@ -198,6 +198,12 @@ from protocol.composicion import (  # noqa: E402
     _identificabilidad_aristas_kron,
     _monotonicidad_rayleigh_schur,
     _espectro_steklov_frontera,
+    _certificado_sturm_steklov,
+    _matroide_circuitos_kron,
+    _invariancia_pesos_primos,
+    _cadena_sturm,
+    _contar_raices_abiertas,
+    _podar_polinomio,
     _HiperDualKron,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
@@ -14495,6 +14501,9 @@ class TestRedAnillo31(_unittest.TestCase):
         identificabilidad_aristas_kron: bool = False,
         monotonicidad_rayleigh_schur: bool = False,
         espectro_steklov_frontera: bool = False,
+        certificado_sturm_steklov: bool = False,
+        matroide_circuitos_kron: bool = False,
+        invariancia_pesos_primos: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14637,6 +14646,9 @@ class TestRedAnillo31(_unittest.TestCase):
                 ),
                 monotonicidad_rayleigh_schur=monotonicidad_rayleigh_schur,
                 espectro_steklov_frontera=espectro_steklov_frontera,
+                certificado_sturm_steklov=certificado_sturm_steklov,
+                matroide_circuitos_kron=matroide_circuitos_kron,
+                invariancia_pesos_primos=invariancia_pesos_primos,
             ),
         )
 
@@ -23375,4 +23387,314 @@ class TestRedAnillo47(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-471j | K_f y P_{Lambda_T}(t) mutados refutan aun "
             "rehasheados | ContratoViolado\n"
+        )
+
+    def test_p471k_la_prueba_de_signo_no_certifica_raices(self) -> None:
+        steklov = _espectro_steklov_frontera(self._WHEEL5, 5)
+        rueda = steklov.testigos.index("rueda_5")
+        polinomio = steklov.testigos_polinomios[rueda]
+        lado = len(polinomio) - 1
+        resto = _podar_polinomio(polinomio[1:])
+        cadena = _cadena_sturm(resto)
+        punto = _Fraction(4)
+        valor = _Fraction(0)
+        for coeficiente in reversed(resto):
+            valor = valor * punto + coeficiente
+        self.assertGreaterEqual((-1) ** (lado - 1) * valor, 0)
+        self.assertEqual(
+            _contar_raices_abiertas(cadena, _Fraction(0), punto), 1
+        )
+        self.assertEqual(
+            _contar_raices_abiertas(
+                cadena,
+                _Fraction(0),
+                steklov.testigos_cotas_inferiores[rueda],
+            ),
+            0,
+        )
+        _sys.stderr.write(
+            "MEDICION | P-471k | el signo en t=4 de rueda_5 pasa y aun asi "
+            "hay una raiz en (0,4): la prueba de signo no certifica raices | "
+            "Fraction\n"
+        )
+
+
+class TestRedAnillo48(_unittest.TestCase):
+    """Falsadores del anillo 48: Sturm, matroide y pesos primos."""
+
+    _red = TestRedAnillo43._red
+    _etapa = TestRedAnillo43._etapa
+    _plantilla = TestRedAnillo43._plantilla
+    _procedencia = TestRedAnillo43._procedencia
+
+    _K2 = TestRedAnillo43._K2
+    _K4 = TestRedAnillo43._K4
+    _C4 = TestRedAnillo43._C4
+    _STAR4 = TestRedAnillo46._STAR4
+    _WHEEL5 = TestRedAnillo46._WHEEL5
+
+    _HIBRIDO = ((0, 1), (1, 2), (0, 3), (2, 3))
+    _APENDICE = ((0, 1), (1, 2), (2, 3))
+    _CAMINO = ((0, 1), (1, 2))
+    _DELTA3 = ((0, 1), (0, 2), (1, 2))
+    _ESTRELLA3 = ((0, 3), (1, 3), (2, 3))
+    _CRUZ = ((0, 3), (0, 4), (1, 3), (1, 4), (2, 3), (2, 4))
+
+    _BASE48 = dict(TestRedAnillo47._BASE47)
+    _BASE48["certificado_sturm_steklov"] = True
+    _BASE48["matroide_circuitos_kron"] = True
+    _BASE48["invariancia_pesos_primos"] = True
+
+    _TESTIGOS = (
+        ("estrella_3", _ESTRELLA3, 4),
+        ("delta_3", _DELTA3, 3),
+        ("camino_oculto", _CAMINO, 3),
+        ("rueda_5", _WHEEL5, 5),
+        ("mezcla_b", _HIBRIDO, 4),
+        ("apendice", _APENDICE, 4),
+    )
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE48))
+
+    def test_p481a_el_certificado_de_sturm_no_ve_raices_bajo_t0(
+        self,
+    ) -> None:
+        sturm = _certificado_sturm_steklov(self._WHEEL5, 5)
+        self.assertEqual(sturm.testigos_cuentas, (0,) * 6)
+        self.assertEqual(
+            sturm.testigos_multiplicidades, (2, 2, 1, 2, 1, 1)
+        )
+        self.assertEqual(sturm.cuentas, (0,))
+        self.assertEqual(sturm.certificados, (True,))
+        self.assertEqual(sturm.multiplicidades, (1,))
+        self.assertTrue(sturm.sturm_cierra)
+        self.assertTrue(sturm.multiplicidad_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-481a | q_sf no tiene raices distintas en (0, t0) "
+            "en ninguno de los seis testigos | Fraction\n"
+        )
+
+    def test_p481b_el_intervalo_aisla_una_sola_raiz(self) -> None:
+        sturm = _certificado_sturm_steklov(self._WHEEL5, 5)
+        for indice in range(len(sturm.testigos)):
+            inferior = sturm.testigos_intervalos_inferiores[indice]
+            superior = sturm.testigos_intervalos_superiores[indice]
+            ancho = sturm.testigos_anchos[indice]
+            self.assertEqual(ancho, superior - inferior, indice)
+            self.assertGreaterEqual(ancho, 0, indice)
+            self.assertLessEqual(ancho, _Fraction(1, 64), indice)
+            cadena = _cadena_sturm(
+                sturm.testigos_polinomios_libres[indice]
+            )
+            self.assertEqual(
+                _contar_raices_abiertas(cadena, inferior, superior),
+                1 if inferior < superior else 0,
+                indice,
+            )
+        self.assertEqual(
+            sturm.testigos_intervalos_inferiores,
+            (
+                _Fraction(1),
+                _Fraction(3),
+                _Fraction(1),
+                _Fraction(765, 256),
+                _Fraction(639, 320),
+                _Fraction(255, 256),
+            ),
+        )
+        self.assertTrue(sturm.aislamiento_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-481b | cada intervalo racional aisla lambda_2 y "
+            "su ancho no pasa de 1/64 | Fraction\n"
+        )
+
+    def test_p481c_el_testigo_exacto_da_intervalo_puntual(self) -> None:
+        red = self._completa()
+        descomposicion = a_dict_red(red)["descomposiciones_mobius"][0]
+        self.assertEqual(descomposicion["sturm_inferiores"], [[4, 1]])
+        self.assertEqual(descomposicion["sturm_superiores"], [[4, 1]])
+        self.assertEqual(descomposicion["sturm_anchos"], [[0, 1]])
+        self.assertEqual(descomposicion["sturm_multiplicidades"], [2])
+        self.assertEqual(descomposicion["sturm_t0s"], [[2, 1]])
+        _sys.stderr.write(
+            "MEDICION | P-481c | en K4 con T = (0,1,2) lambda_2 = 4 es "
+            "racional: el intervalo se cierra en un punto | Fraction\n"
+        )
+
+    def test_p481d_los_coloops_son_el_rango_que_cae(self) -> None:
+        matroide = _matroide_circuitos_kron(self._WHEEL5, 5)
+        self.assertEqual(matroide.rangos, (3,))
+        self.assertEqual(matroide.coloops, ((),))
+        self.assertEqual(matroide.grados_libertad, (5,))
+        self.assertTrue(matroide.coloops_cierra)
+        self.assertTrue(matroide.circuitos_cierra)
+        self.assertTrue(matroide.particion_cierra)
+        for nombre, aristas, vertices in self._TESTIGOS:
+            identificabilidad = _identificabilidad_aristas_kron(
+                aristas, vertices
+            )
+            matroide = _matroide_circuitos_kron(aristas, vertices)
+            for indice, etiquetas in enumerate(
+                identificabilidad.etiquetas
+            ):
+                esperados = tuple(
+                    orden
+                    for orden, etiqueta in enumerate(etiquetas)
+                    if etiqueta == "identificable"
+                )
+                self.assertEqual(
+                    matroide.coloops[indice], esperados, (nombre, indice)
+                )
+        _sys.stderr.write(
+            "MEDICION | P-481d | coloop = arista identificable de 47a en "
+            "las dos lecturas y en los seis testigos | Fraction\n"
+        )
+
+    def test_p481e_y_delta_comparten_el_matroide(self) -> None:
+        matroide = _matroide_circuitos_kron(self._WHEEL5, 5)
+        self.assertTrue(matroide.yd_cierra)
+        self.assertEqual(
+            matroide.yd_polinomios[0], matroide.yd_polinomios[1]
+        )
+        self.assertEqual(matroide.yd_kirchhoff[0], matroide.yd_kirchhoff[1])
+        self.assertEqual(matroide.yd_coloops[0], matroide.yd_coloops[1])
+        self.assertEqual(matroide.yd_clases[0], matroide.yd_clases[1])
+        self.assertEqual(
+            matroide.yd_polinomios[0],
+            (
+                _Fraction(0),
+                _Fraction(9),
+                _Fraction(-6),
+                _Fraction(1),
+            ),
+        )
+        self.assertEqual(matroide.yd_kirchhoff[0], _Fraction(2))
+        _sys.stderr.write(
+            "MEDICION | P-481e | estrella con pesos (3,3,3) y triangulo "
+            "con (1,1,1) dan el mismo P, K_f y matroide | Fraction\n"
+        )
+
+    def test_p481f_rango_y_coloops_sobreviven_a_los_primos(self) -> None:
+        primos = _invariancia_pesos_primos(self._WHEEL5, 5)
+        self.assertTrue(primos.rango_cierra)
+        self.assertTrue(primos.coloops_cierra)
+        self.assertTrue(primos.testigos_cierra)
+        self.assertEqual(primos.rangos, primos.rangos_primos)
+        self.assertEqual(primos.coloops, primos.coloops_primos)
+        self.assertEqual(primos.testigos_invariantes, (True,) * 6)
+        for nombre, aristas, vertices in self._TESTIGOS:
+            medido = _invariancia_pesos_primos(aristas, vertices)
+            self.assertEqual(medido.rangos, medido.rangos_primos, nombre)
+            self.assertEqual(medido.coloops, medido.coloops_primos, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-481f | rango y coloops no cambian con los pesos "
+            "primos en los seis testigos | Fraction\n"
+        )
+
+    def test_p481g_la_particion_si_cambia_con_los_primos(self) -> None:
+        medido = _invariancia_pesos_primos(self._CRUZ, 5)
+        self.assertEqual(
+            medido.clases, (((0, 1), (2, 3), (4, 5)),)
+        )
+        self.assertEqual(medido.clases_primos, (((0, 1, 2, 3, 4, 5),),))
+        self.assertEqual(medido.clases_divergen, (0,))
+        self.assertEqual(medido.clases_invariante, (False,))
+        self.assertEqual(medido.rangos, medido.rangos_primos)
+        self.assertEqual(medido.coloops, medido.coloops_primos)
+        self.assertTrue(medido.rango_cierra)
+        self.assertTrue(medido.coloops_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-481g | la particion en clases acopladas NO es "
+            "invariante: la cruz n=5 pasa de 3 clases a 1 | Fraction\n"
+        )
+
+    def test_p481h_la_cascada_48_es_estricta(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, certificado_sturm_steklov=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                espectro_steklov_frontera=True,
+                matroide_circuitos_kron=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                espectro_steklov_frontera=True,
+                certificado_sturm_steklov=True,
+                invariancia_pesos_primos=True,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-481h | 48a exige 47c, 48b exige 48a y 48c exige "
+            "48b | ContratoViolado\n"
+        )
+
+    def test_p481i_sin_banderas_el_anillo_47_es_byte_a_byte(self) -> None:
+        red = self._red(4, **dict(TestRedAnillo47._BASE47))
+        self.assertEqual(
+            red.digest(),
+            "59cc3c819edb48c06e3488b967a47e6e0f788d61ea68c4f026ddf5d7d1fa204c",
+        )
+        descomposicion = a_dict_red(red)["descomposiciones_mobius"][0]
+        for prefijo in ("sturm_", "matroide_", "primos_"):
+            self.assertFalse(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-481i | sin banderas 48 el anillo 47 conserva su "
+            "digest exacto | Fraction\n"
+        )
+
+    def test_p481j_el_verificador_refuta_cada_bloque_48(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        mutaciones = (
+            ("sturm_cuentas", (0,), 1),
+            ("sturm_t0s", (0,), [99, 1]),
+            ("sturm_inferiores", (0,), [5, 1]),
+            ("sturm_multiplicidades", (0,), 1),
+            ("matroide_coloops", (0,), [0]),
+            ("matroide_rangos", (0,), 2),
+            ("matroide_yd_kirchhoff", (0,), [3, 1]),
+            ("primos_pesos", (0, 0), 3),
+            ("primos_rangos_primos", (0,), 2),
+            ("primos_clases_divergen", (), [0]),
+        )
+        for clave, ruta, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            destino = des[clave]
+            for paso in ruta[:-1]:
+                destino = destino[paso]
+            if ruta:
+                destino[ruta[-1]] = valor
+            else:
+                des[clave] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        plantilla.verificar_red(a_dict_red(red), procedencia)
+        _sys.stderr.write(
+            "MEDICION | P-481j | Sturm, matroide y primos mutados refutan "
+            "aun rehasheados | ContratoViolado\n"
         )

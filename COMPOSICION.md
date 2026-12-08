@@ -3713,6 +3713,108 @@ nueve del 44–46 y las tres del 47— la red de cuatro módulos firma
 `59cc3c81…`.
 
 
+### El certificado de Sturm, el matroide de circuitos y los pesos primos
+
+El anillo 48 no vuelve a medir el espectro de borde: **certifica con Sturm lo
+que el 47c sólo acotaba por signo**, parte las columnas del jacobiano en
+coloops y circuitos, y comprueba qué parte de esa estructura sobrevive cuando
+los pesos dejan de ser unitarios. Tres lecturas opt-in sobre el 47, todas en
+`Fraction` y polinomios exactos de `Q[t]`:
+
+`espectro_steklov_frontera` → `certificado_sturm_steklov` (48a) →
+`matroide_circuitos_kron` (48b) → `invariancia_pesos_primos` (48c).
+
+**48a — certificado exacto de Sturm.** Sobre `Λ_T = L_red` del 47c, con
+`P(t) = t·q(t)`, la cota inferior de Rayleigh vale `t0 = |T| / K_f`. El 47c
+comprueba el signo `(−1)^{s−1} q(t0) ≥ 0`, que **no es un certificado de
+raíces**: en la rueda de 5 con `T = (0,1,2,3)` el signo en `t = 4` también
+pasa, y sin embargo `q` tiene una raíz en `(0,4)` (P-471k). El 48a cuenta
+raíces **distintas** con la secuencia de Sturm de la parte libre de cuadrados
+`q_sf = q / gcd(q, q')`:
+
+    #raíces distintas de q_sf en (0, t0) = 0  ⇔  λ₂ > t0.
+
+No se reproduce la lectura de la especificación que pedía «cero raíces
+dobles»: `q_sf` no tiene raíces dobles por construcción, y la afirmación
+correcta es sobre el número de raíces distintas bajo `t0`. Además se **aísla**
+`λ₂`: se parte de la cota superior `s(s−1)/K_f`, se duplica hasta encerrar una
+raíz y se biseca hasta un ancho `≤ 1/64`; si la raíz es racional el intervalo
+se cierra en un punto `[r, r]`. Se publica también la multiplicidad de `λ₂` en
+`q`. Seis testigos fijan la escala:
+
+| testigo | `P(t)` | `K_f` | `t0` | `λ₂` aislado | mult. |
+|---|---|---|---|---|---|
+| estrella de tres | `t³ − 2t² + t` | 6 | `1/2` | `[1, 1]` | 2 |
+| `Δ` de tres | `t³ − 6t² + 9t` | 2 | `3/2` | `[3, 3]` | 2 |
+| camino oculto | `t² − t` | 2 | `1` | `[1, 1]` | 1 |
+| rueda de 5 | `t⁴ − 11t³ + 39t² − 45t` | `52/15` | `15/13` | `[765/256, 4995/1664]` | 2 |
+| `mezcla_b` | `t³ − 5t² + 6t` | `5/2` | `6/5` | `[639/320, 321/160]` | 1 |
+| apéndice | `t³ − 4t² + 3t` | 4 | `3/4` | `[255/256, 129/128]` | 1 |
+
+Las raíces de `q` son `λ₂ ≤ … ≤ λ_s`; el certificado no diagonaliza el
+operador ni publica las demás raíces, sólo que ninguna cae bajo `t0` y qué
+intervalo contiene a la menor. En la red de cuatro módulos (`K₄`, `T =
+(0,1,2)`) el polinomio es `t³ − 8t² + 16t`, `λ₂ = 4` exacto y el intervalo se
+cierra en `[4, 4]` con multiplicidad 2 (P-481c).
+
+**48b — matroide columnar: coloops y circuitos.** Las `m` columnas del
+jacobiano del 45c/47a definen un matroide lineal sobre `Q`. Una columna es
+**coloop** cuando quitarla baja el rango, `rango(J_{≠e}) = rango(J) − 1`, que
+es exactamente la arista identificable del 47a: se verifica por las dos
+lecturas, arista a arista, en los seis testigos (P-481d). Las columnas
+restantes se agrupan por **circuitos fundamentales** respecto de una base de
+pivotes: para cada columna libre `f`, su circuito es `{f} ∪ supp(f)` en la
+base, y dos aristas caen en la misma clase acoplada si comparten algún
+circuito. La partición cubre las `m` columnas sin huecos ni solapes y el
+recibo publica rango, `dof = m − rango` y las clases.
+
+El testigo Y–Δ válido no es el de la especificación: la estrella **unitaria**
+`(1,1,1)` no tiene coloops (su núcleo es no nulo). La equivalencia exacta es
+la estrella con pesos `(3,3,3)` frente al triángulo con `(1,1,1)`: ambas dan
+`P = t³ − 6t² + 9t`, `K_f = 2`, coloops `(0,1,2)` y las mismas tres clases
+singleton (P-481e). Seis testigos fijan la escala:
+
+| testigo | `m` | rango | coloops | clases |
+|---|---|---|---|---|
+| estrella de tres | 3 | 3 | `(0,1,2)` | `(0)(1)(2)` |
+| `Δ` de tres | 3 | 3 | `(0,1,2)` | `(0)(1)(2)` |
+| camino oculto | 2 | 1 | `∅` | `(0 1)` |
+| rueda de 5 | 8 | 3 | `∅` | `(0 1 2 3 4 5 6 7)` |
+| `mezcla_b` | 4 | 3 | `(0,1)` | `(0)(1)(2 3)` |
+| apéndice | 3 | 2 | `(0,1)` | `(0)(1)(2)` |
+
+**48c — invariancia bajo pesos primos.** Se repite el matroide con la matriz
+jacobiana ponderada: la arista `e` lleva el primo `p_e` (los diez primeros
+primos ciclados, `primos[e mod 10]`) y la derivada sigue siendo la de `e`. La
+medición separa dos afirmaciones y **no las confunde**:
+
+* el **rango y los coloops no cambian** con los pesos: se certifican en cada
+  componente y en los seis testigos (P-481f);
+* la **partición en clases acopladas sí puede cambiar**: el recibo publica
+  `clases_divergen` con los índices de componente donde la partición unitaria
+  y la prima difieren, sin presentarlo como fallo (P-481g).
+
+Un ejemplo medido: `n = 5` con aristas
+`(0,3),(0,4),(1,3),(1,4),(2,3),(2,4)` tiene rango 3, ningún coloop y clases
+unitarias `(0 1)(2 3)(4 5)`, pero con pesos primos colapsa a la clase única
+`(0 1 2 3 4 5)`. Sobre el barrido exhaustivo `n ≤ 5` (1.099 grafos, 1.513
+componentes) el rango y los coloops son invariantes en todos y la partición
+diverge en 27 componentes; por eso la invariancia se afirma sólo para rango y
+coloops.
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y forman una
+cadena estricta: sin `espectro_steklov_frontera` no hay 48a, sin 48a no hay
+48b y sin 48b no hay 48c (P-481h). Las quince banderas de cascada son
+lineales, de modo que el flujo alcanza exactamente **16 estados** (ninguno,
+cada prefijo de la cadena); no hay 2¹⁵ combinaciones válidas. Sin las tres
+banderas nuevas no se emite ningún campo del 48 y el anillo 47 conserva su
+digest byte a byte (P-481i). Con las quince encendidas —las doce del 44–47 y
+las tres del 48— la red de cuatro módulos firma `9842d1a5…`. El verificador
+autónomo recalcula el certificado de Sturm, el matroide y la barrida de primos,
+refutando la mutación de un byte en cualquiera de ellos incluso después de
+rehashear el digest (P-481j).
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -3827,6 +3929,19 @@ nueve del 44–46 y las tres del 47— la red de cuatro módulos firma
    no una diagonalización. Una red con el mismo `L_red`, el mismo `K_f` y el
    mismo `P` puede tener interiores distintos; el 47 mide lo que el borde
    distingue, no lo que el grafo era.
+16. **El certificado de Sturm, el matroide y los pesos primos no devuelven el
+   espectro ni el grafo.** El 48a certifica que **ninguna** raíz de `q_sf` cae
+   bajo `t0 = |T|/K_f` y aísla `λ₂` en un intervalo de ancho `≤ 1/64`, pero no
+   publica las demás raíces ni las convierte en racionales: un intervalo que
+   contiene una sola raíz no es una diagonalización. La multiplicidad se lee en
+   `q`, no en `L_red` con sus vectores propios. El 48b clasifica columnas del
+   jacobiano en un punto: un coloop es identificable **infinitesimalmente** en
+   los pesos declarados, y la partición en clases acopladas depende de la base
+   de pivotes elegida, no de una descomposición canónica del matroide. El 48c
+   sólo afirma invariancia de rango y coloops bajo pesos primos; la partición
+   de clases cambia en 27 de 1.513 componentes del barrido, y el recibo lo
+   publica en `clases_divergen` en vez de esconderlo. Ninguna de las tres
+   lecturas reconstruye los pesos interiores ni el grafo que los produjo.
 
 ## 8. Falsadores
 
@@ -4272,3 +4387,14 @@ nueve del 44–46 y las tres del 47— la red de cuatro módulos firma
 | sin banderas el anillo 46 conserva su digest byte a byte | P-471h |
 | la partición de aristas mutada refuta aun rehasheada | P-471i |
 | `K_f` y `P_{Λ_T}` mutados refutan aun rehasheados | P-471j |
+| el signo en `t=4` de `rueda_5` pasa y aun así hay una raíz en `(0,4)` | P-471k |
+| `q_sf` no tiene raíces distintas en `(0, t0)` en los seis testigos | P-481a |
+| cada intervalo racional aísla `λ₂` con ancho `≤ 1/64` | P-481b |
+| `K₄` da `λ₂ = 4` exacto, intervalo `[4,4]` y multiplicidad 2 | P-481c |
+| coloop = columna que baja el rango = arista identificable de 47a | P-481d |
+| estrella `(3,3,3)` y `Δ` `(1,1,1)` comparten `P`, `K_f` y matroide | P-481e |
+| rango y coloops no cambian con los diez primos en los seis testigos | P-481f |
+| la cruz `n=5` pasa de `(0 1)(2 3)(4 5)` a una sola clase con primos | P-481g |
+| la cascada 48a → 48b → 48c es estricta | P-481h |
+| sin banderas el anillo 47 conserva su digest byte a byte | P-481i |
+| Sturm, matroide y primos mutados refutan aun rehasheados | P-481j |

@@ -2421,6 +2421,17 @@ class FlujoTipado:
     #: polinomio caracteristico exacto y la cota de Rayleigh de frontera.
     #: Exige `monotonicidad_rayleigh_schur`.
     espectro_steklov_frontera: bool = False
+    #: Anillo 48a: certifica con la secuencia de Sturm que `lambda_2` no cae
+    #: por debajo de `t0 = |T| / K_f` y aisla `lambda_2` con un intervalo
+    #: racional de ancho `<= 1/64`. Exige `espectro_steklov_frontera`.
+    certificado_sturm_steklov: bool = False
+    #: Anillo 48b: publica el matroide columnar de la fibra de Kron, sus
+    #: coloops y la particion en clases acopladas, con testigo Y-Delta.
+    #: Exige `certificado_sturm_steklov`.
+    matroide_circuitos_kron: bool = False
+    #: Anillo 48c: compara el matroide con pesos primos y certifica que el
+    #: rango y los coloops son invariantes. Exige `matroide_circuitos_kron`.
+    invariancia_pesos_primos: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -2993,6 +3004,21 @@ class FlujoTipado:
                 "espectro_steklov_frontera",
                 self.espectro_steklov_frontera,
                 self.monotonicidad_rayleigh_schur,
+            ),
+            (
+                "certificado_sturm_steklov",
+                self.certificado_sturm_steklov,
+                self.espectro_steklov_frontera,
+            ),
+            (
+                "matroide_circuitos_kron",
+                self.matroide_circuitos_kron,
+                self.certificado_sturm_steklov,
+            ),
+            (
+                "invariancia_pesos_primos",
+                self.invariancia_pesos_primos,
+                self.matroide_circuitos_kron,
             ),
         ):
             if not isinstance(valor, bool):
@@ -6890,6 +6916,147 @@ class EspectroSteklovFrontera:
 
 
 @dataclass(frozen=True)
+class CertificadoSturmSteklov:
+    """Certificado exacto de Sturm para el segundo autovalor de Steklov (48a).
+
+    Sobre el operador `Lambda_T = L_red` del anillo 47c, con polinomio
+    caracteristico `P(t) = t q(t)`, la cota inferior de Rayleigh
+    `t0 = |T| / K_f` queda *por debajo* de `lambda_2`. El certificado no
+    evalua un signo (que el anillo 47c ya hace y que puede ser un falso
+    positivo: `rueda_5` da signo positivo en `t=4` con una raiz en `(0,4)`),
+    sino que cuenta raices distintas con la secuencia de Sturm de la parte
+    libre de cuadrados `q_sf = q / gcd(q, q')`:
+
+        # raices distintas de q_sf en (0, t0) = 0  <=>  lambda_2 > t0.
+
+    Ademas se aisla `lambda_2` con un intervalo racional `[lo, hi]` de ancho
+    `<= 1/64` (o exacto `lo = hi` cuando la raiz es racional), se certifica
+    que el intervalo contiene una sola raiz distinta y se publica su
+    multiplicidad en `q`. Las raices de `q` son `lambda_2 <= ... <= lambda_s`.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    interiores: Tuple[int, ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    grados: Tuple[int, ...] = ()
+    polinomios: Tuple[Tuple[Fraction, ...], ...] = ()
+    polinomios_libres: Tuple[Tuple[Fraction, ...], ...] = ()
+    cuentas: Tuple[int, ...] = ()
+    t0s: Tuple[Fraction, ...] = ()
+    intervalos_inferiores: Tuple[Fraction, ...] = ()
+    intervalos_superiores: Tuple[Fraction, ...] = ()
+    anchos: Tuple[Fraction, ...] = ()
+    multiplicidades: Tuple[int, ...] = ()
+    certificados: Tuple[bool, ...] = ()
+    testigos: Tuple[str, ...] = ()
+    testigos_vertices: Tuple[int, ...] = ()
+    testigos_terminales: Tuple[Tuple[int, ...], ...] = ()
+    testigos_polinomios: Tuple[Tuple[Fraction, ...], ...] = ()
+    testigos_polinomios_libres: Tuple[Tuple[Fraction, ...], ...] = ()
+    testigos_cuentas: Tuple[int, ...] = ()
+    testigos_intervalos_inferiores: Tuple[Fraction, ...] = ()
+    testigos_intervalos_superiores: Tuple[Fraction, ...] = ()
+    testigos_anchos: Tuple[Fraction, ...] = ()
+    testigos_multiplicidades: Tuple[int, ...] = ()
+    sturm_cierra: bool = True
+    aislamiento_cierra: bool = True
+    multiplicidad_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class MatroideCircuitosKron:
+    """Matroide columnar de la fibra de Kron: coloops y circuitos (48b).
+
+    Las columnas del jacobiano exacto de 45c/47a definen un matroide lineal
+    sobre `Q`. Un elemento es **coloop** (istmo) cuando quitarlo baja el
+    rango: `rango(J sin e) = rango(J) - 1`. Esto coincide exactamente con las
+    aristas identificables de 47a; se verifica por las dos lecturas.
+
+    Los elementos restantes se agrupan por **circuitos fundamentales**
+    respecto de una base de columnas (los pivotes de la reduccion de
+    Gauss-Jordan). Para cada columna libre `f`, su circuito fundamental es
+    `{f} union supp(f)` en la base. La relacion de union sobre esos soportes
+    parte el matroide en clases acopladas: dos aristas caen en la misma clase
+    si comparten algun circuito fundamental. Se publica el rango, los coloops
+    y la particion completa.
+
+    El testigo Y-Delta compara la estrella con pesos `(3,3,3)` y el triangulo
+    con pesos `(1,1,1)`, que producen el mismo `L_red` (mismo `P`, `K_f` y
+    `q`); se certifica que la particion del matroide tambien coincide. La
+    afirmacion del anillo 47 de que la estrella unitaria tiene coloops es
+    **falsa** y no se reproduce: con pesos unitarios su nucleo es no nulo.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    rangos: Tuple[int, ...] = ()
+    grados_libertad: Tuple[int, ...] = ()
+    coloops: Tuple[Tuple[int, ...], ...] = ()
+    clases: Tuple[Tuple[Tuple[int, ...], ...], ...] = ()
+    yd_polinomios: Tuple[Tuple[Fraction, ...], ...] = ()
+    yd_kirchhoff: Tuple[Fraction, ...] = ()
+    yd_coloops: Tuple[Tuple[int, ...], ...] = ()
+    yd_clases: Tuple[Tuple[Tuple[int, ...], ...], ...] = ()
+    testigos: Tuple[str, ...] = ()
+    testigos_vertices: Tuple[int, ...] = ()
+    testigos_rangos: Tuple[int, ...] = ()
+    testigos_coloops: Tuple[Tuple[int, ...], ...] = ()
+    testigos_clases: Tuple[Tuple[Tuple[int, ...], ...], ...] = ()
+    coloops_cierra: bool = True
+    circuitos_cierra: bool = True
+    particion_cierra: bool = True
+    yd_cierra: bool = True
+
+
+@dataclass(frozen=True)
+class InvarianciaPesosPrimos:
+    """Invariancia del matroide de Kron bajo pesos primos (48c).
+
+    Se repite el matroide columnar de 48b con la matriz jacobiana ponderada:
+    la arista `e` lleva el primo `p_e` en su peso y la derivada sigue siendo
+    la de `e`, de modo que la columna `e` es `-d(L_red(w))/d w_e` evaluada en
+    los pesos primos. La medicion separa dos afirmaciones:
+
+    * el **rango** y los **coloops** no cambian con los pesos (se certifican
+      en cada componente); 
+    * la **particion en clases acopladas** si puede cambiar. Se publica
+      `clases_divergen`, el conjunto de componentes donde la particion
+      unitaria y la prima difieren, sin presentarlo como fallo.
+
+    Un ejemplo medido: `n = 5` con aristas
+    `((0,3),(0,4),(1,3),(1,4),(2,3),(2,4))` tiene rango 3 sin coloops y
+    clases unitarias `[(0,1),(2,3),(4,5)]`, pero una sola clase con pesos
+    primos. Por eso la invariancia se afirma solo para rango y coloops.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    primos: Tuple[Tuple[int, ...], ...] = ()
+    rangos: Tuple[int, ...] = ()
+    rangos_primos: Tuple[int, ...] = ()
+    coloops: Tuple[Tuple[int, ...], ...] = ()
+    coloops_primos: Tuple[Tuple[int, ...], ...] = ()
+    clases: Tuple[Tuple[Tuple[int, ...], ...], ...] = ()
+    clases_primos: Tuple[Tuple[Tuple[int, ...], ...], ...] = ()
+    rango_invariante: Tuple[bool, ...] = ()
+    coloops_invariante: Tuple[bool, ...] = ()
+    clases_invariante: Tuple[bool, ...] = ()
+    clases_divergen: Tuple[int, ...] = ()
+    testigos: Tuple[str, ...] = ()
+    testigos_vertices: Tuple[int, ...] = ()
+    testigos_invariantes: Tuple[bool, ...] = ()
+    rango_cierra: bool = True
+    coloops_cierra: bool = True
+    testigos_cierra: bool = True
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -7216,6 +7383,17 @@ class DescomposicionMobius:
     espectro_steklov_frontera: Optional[
         EspectroSteklovFrontera
     ] = None
+    #: Anillo 48a: certificado de Sturm para `lambda_2` e intervalo aislante.
+    #: Exige `espectro_steklov_frontera`.
+    certificado_sturm_steklov: Optional[
+        CertificadoSturmSteklov
+    ] = None
+    #: Anillo 48b: matroide columnar, coloops y clases acopladas. Exige
+    #: `certificado_sturm_steklov`.
+    matroide_circuitos_kron: Optional[MatroideCircuitosKron] = None
+    #: Anillo 48c: invariancia de rango y coloops bajo pesos primos. Exige
+    #: `matroide_circuitos_kron`.
+    invariancia_pesos_primos: Optional[InvarianciaPesosPrimos] = None
 
 
 def _granularidad_de_conversiones(
@@ -24378,6 +24556,146 @@ def _jacobiano_de_la_reduccion(
     return tuple(tuple(fila) for fila in filas), pares
 
 
+def _jacobiano_ponderado_de_la_reduccion(
+    locales: Sequence[Tuple[int, int]],
+    componente: Sequence[int],
+    terminales: Sequence[int],
+    pesos: Sequence[Fraction],
+) -> Tuple[Tuple[Tuple[Fraction, ...], ...], Tuple[Tuple[int, int], ...]]:
+    """Jacobiano exacto `-d(L_red(w))/dw_e` en pesos racionales (48c).
+
+    Generaliza `_jacobiano_de_la_reduccion`: el laplaciano de la componente
+    lleva `w_e` en cada arista y el numero dual marca la derivada respecto de
+    la arista `e`. Con todos los pesos `1` coincide con 45c/47a.
+    """
+
+    tamano = len(componente)
+    if len(pesos) != len(locales):
+        raise ContratoViolado(
+            "el jacobiano ponderado exige un peso por arista"
+        )
+    posicion = {vertice: orden for orden, vertice in enumerate(componente)}
+    pares = tuple(
+        (primero, segundo)
+        for primero in range(len(terminales))
+        for segundo in range(primero + 1, len(terminales))
+    )
+    filas: List[List[Fraction]] = [[] for _ in pares]
+    for arista in range(len(locales)):
+        laplaciano = [
+            [_DualKron(0)] * tamano for _ in range(tamano)
+        ]
+        for orden, (primero, segundo) in enumerate(locales):
+            izquierda = posicion[primero]
+            derecha = posicion[segundo]
+            peso = _DualKron(
+                pesos[orden], 1 if orden == arista else 0
+            )
+            laplaciano[izquierda][izquierda] = (
+                laplaciano[izquierda][izquierda] + peso
+            )
+            laplaciano[derecha][derecha] = (
+                laplaciano[derecha][derecha] + peso
+            )
+            laplaciano[izquierda][derecha] = (
+                laplaciano[izquierda][derecha] - peso
+            )
+            laplaciano[derecha][izquierda] = (
+                laplaciano[derecha][izquierda] - peso
+            )
+        reducido = _schur_exacto(laplaciano, terminales)
+        for fila, (primero, segundo) in enumerate(pares):
+            filas[fila].append(-reducido[primero][segundo].epsilon)
+    return tuple(tuple(fila) for fila in filas), pares
+
+
+def _matroide_de_columnas(
+    matriz: Sequence[Sequence[Fraction]], columnas: int
+) -> Tuple[int, Tuple[int, ...], Tuple[Tuple[int, ...], ...]]:
+    """Rango, coloops y clases acopladas de las columnas de una matriz (48b).
+
+    Reduce a la forma escalonada por filas y usa los pivotes como base del
+    matroide. Para cada columna libre `f` el circuito fundamental es `{f}`
+    union el soporte de `f` en la base. El complemento de la union de esos
+    circuitos son los coloops; la union-find sobre los soportes parte el
+    matroide en clases acopladas.
+    """
+
+    if columnas < 0:
+        raise ContratoViolado("el matroide pide columnas negativas")
+    trabajo = [[Fraction(valor) for valor in fila] for fila in matriz]
+    if any(len(fila) != columnas for fila in trabajo):
+        raise ContratoViolado("la matriz del matroide no es rectangular")
+    filas = len(trabajo)
+    pivotes: List[int] = []
+    rango = 0
+    for columna in range(columnas):
+        pivote = None
+        for fila in range(rango, filas):
+            if trabajo[fila][columna] != 0:
+                pivote = fila
+                break
+        if pivote is None:
+            continue
+        trabajo[rango], trabajo[pivote] = trabajo[pivote], trabajo[rango]
+        principal = trabajo[rango][columna]
+        trabajo[rango] = [valor / principal for valor in trabajo[rango]]
+        for fila in range(filas):
+            if fila == rango:
+                continue
+            factor = trabajo[fila][columna]
+            if factor == 0:
+                continue
+            trabajo[fila] = [
+                trabajo[fila][indice] - factor * trabajo[rango][indice]
+                for indice in range(columnas)
+            ]
+        pivotes.append(columna)
+        rango += 1
+        if rango == filas:
+            break
+    fila_de = {columna: fila for fila, columna in enumerate(pivotes)}
+    libres = [
+        columna for columna in range(columnas) if columna not in fila_de
+    ]
+    padre = list(range(columnas))
+
+    def encontrar(elemento: int) -> int:
+        while padre[elemento] != elemento:
+            padre[elemento] = padre[padre[elemento]]
+            elemento = padre[elemento]
+        return elemento
+
+    def unir(primero: int, segundo: int) -> None:
+        raiz_primera = encontrar(primero)
+        raiz_segunda = encontrar(segundo)
+        if raiz_primera != raiz_segunda:
+            padre[raiz_segunda] = raiz_primera
+
+    en_circuito: set = set()
+    for libre in libres:
+        soporte = {libre}
+        for columna in pivotes:
+            if trabajo[fila_de[columna]][libre] != 0:
+                soporte.add(columna)
+        en_circuito |= soporte
+        base = min(soporte)
+        for elemento in soporte:
+            unir(base, elemento)
+    grupos: Dict[int, List[int]] = {}
+    for elemento in range(columnas):
+        grupos.setdefault(encontrar(elemento), []).append(elemento)
+    clases = tuple(
+        sorted(tuple(sorted(grupo)) for grupo in grupos.values())
+    )
+    coloops = tuple(
+        elemento
+        for elemento in range(columnas)
+        if elemento not in en_circuito
+    )
+    return rango, coloops, clases
+
+
 def _rango_jacobiano_kron(
     aristas: Sequence[Tuple[int, int]], num_vertices: int
 ) -> RangoJacobianoKron:
@@ -25066,6 +25384,267 @@ def _polinomio_caracteristico_racional(
         )
         ascendentes[tamano - orden] = -suma / orden
     return tuple(ascendentes)
+
+
+def _podar_polinomio(
+    coeficientes: Sequence[Fraction],
+) -> Tuple[Fraction, ...]:
+    """Quita los ceros de mayor grado; el polinomio cero es `(0,)` (48a)."""
+
+    podado = [Fraction(valor) for valor in coeficientes]
+    while len(podado) > 1 and podado[-1] == 0:
+        podado.pop()
+    return tuple(podado) if podado else (Fraction(0),)
+
+
+def _sumar_polinomios(
+    izquierda: Sequence[Fraction], derecha: Sequence[Fraction]
+) -> Tuple[Fraction, ...]:
+    """Suma exacta de polinomios en coeficientes ascendentes (48a)."""
+
+    largo = max(len(izquierda), len(derecha))
+    return _podar_polinomio(
+        tuple(
+            (izquierda[indice] if indice < len(izquierda) else Fraction(0))
+            + (derecha[indice] if indice < len(derecha) else Fraction(0))
+            for indice in range(largo)
+        )
+    )
+
+
+def _restar_polinomios(
+    izquierda: Sequence[Fraction], derecha: Sequence[Fraction]
+) -> Tuple[Fraction, ...]:
+    """Resta exacta de polinomios en coeficientes ascendentes (48a)."""
+
+    largo = max(len(izquierda), len(derecha))
+    return _podar_polinomio(
+        tuple(
+            (izquierda[indice] if indice < len(izquierda) else Fraction(0))
+            - (derecha[indice] if indice < len(derecha) else Fraction(0))
+            for indice in range(largo)
+        )
+    )
+
+
+def _multiplicar_polinomios_racionales(
+    izquierda: Sequence[Fraction], derecha: Sequence[Fraction]
+) -> Tuple[Fraction, ...]:
+    """Producto exacto de polinomios en coeficientes ascendentes (48a)."""
+
+    producto = [Fraction(0)] * (len(izquierda) + len(derecha) - 1)
+    for fila, primero in enumerate(izquierda):
+        if primero == 0:
+            continue
+        for columna, segundo in enumerate(derecha):
+            producto[fila + columna] += primero * segundo
+    return _podar_polinomio(producto)
+
+
+def _dividir_polinomios_racionales(
+    dividendo: Sequence[Fraction], divisor: Sequence[Fraction]
+) -> Tuple[Tuple[Fraction, ...], Tuple[Fraction, ...]]:
+    """Division exacta larga: devuelve `(cociente, resto)` (48a)."""
+
+    resto = [Fraction(valor) for valor in dividendo]
+    while len(resto) > 1 and resto[-1] == 0:
+        resto.pop()
+    normalizado = [Fraction(valor) for valor in divisor]
+    while len(normalizado) > 1 and normalizado[-1] == 0:
+        normalizado.pop()
+    if not normalizado or normalizado == [Fraction(0)]:
+        raise ContratoViolado("la division polinomica exige divisor no nulo")
+    if not resto:
+        resto = [Fraction(0)]
+    grado_divisor = len(normalizado) - 1
+    cociente = [Fraction(0)] * max(0, len(resto) - grado_divisor)
+    while len(resto) - 1 >= grado_divisor and resto != [Fraction(0)]:
+        factor = resto[-1] / normalizado[-1]
+        desplazamiento = len(resto) - 1 - grado_divisor
+        cociente[desplazamiento] = factor
+        if factor != 0:
+            for indice in range(len(normalizado)):
+                resto[indice + desplazamiento] -= (
+                    factor * normalizado[indice]
+                )
+        while len(resto) > 1 and resto[-1] == 0:
+            resto.pop()
+    return _podar_polinomio(cociente), _podar_polinomio(resto)
+
+
+def _monico_polinomio(
+    coeficientes: Sequence[Fraction],
+) -> Tuple[Fraction, ...]:
+    """Normaliza a coeficiente principal `1`; el cero queda `(0,)` (48a)."""
+
+    podado = _podar_polinomio(coeficientes)
+    if podado == (Fraction(0),):
+        return podado
+    principal = podado[-1]
+    return tuple(valor / principal for valor in podado)
+
+
+def _mcd_polinomios(
+    izquierda: Sequence[Fraction], derecha: Sequence[Fraction]
+) -> Tuple[Fraction, ...]:
+    """Maximo comun divisor monico exacto por Euclides (48a)."""
+
+    primero = _podar_polinomio(izquierda)
+    segundo = _podar_polinomio(derecha)
+    while segundo != (Fraction(0),):
+        _cociente, resto = _dividir_polinomios_racionales(primero, segundo)
+        primero, segundo = segundo, resto
+    return _monico_polinomio(primero)
+
+
+def _polinomio_libre_de_cuadrados(
+    coeficientes: Sequence[Fraction],
+) -> Tuple[Fraction, ...]:
+    """Parte libre de cuadrados monica `p / gcd(p, p')` (48a)."""
+
+    podado = _podar_polinomio(coeficientes)
+    if len(podado) <= 1:
+        return podado
+    derivada = _podar_polinomio(_derivar_polinomio(podado))
+    comun = _mcd_polinomios(podado, derivada)
+    if comun == (Fraction(0),):
+        return _monico_polinomio(podado)
+    cociente, _resto = _dividir_polinomios_racionales(podado, comun)
+    return _monico_polinomio(cociente)
+
+
+def _cadena_sturm(
+    coeficientes: Sequence[Fraction],
+) -> Tuple[Tuple[Fraction, ...], ...]:
+    """Cadena de Sturm de la parte libre de cuadrados (48a).
+
+    La cadena `p0 = p_sf`, `p1 = p_sf'`, `p_{k+1} = -resto(p_{k-1}, p_k)`
+    termina en una constante no nula. Contar variaciones de signo en los
+    extremos da el numero de raices **distintas** en el intervalo.
+    """
+
+    base = _polinomio_libre_de_cuadrados(coeficientes)
+    if len(base) <= 1:
+        return (base,)
+    cadena: List[Tuple[Fraction, ...]] = [
+        base,
+        _podar_polinomio(_derivar_polinomio(base)),
+    ]
+    while len(cadena[-1]) > 1:
+        _cociente, resto = _dividir_polinomios_racionales(cadena[-2], cadena[-1])
+        resto = _podar_polinomio(resto)
+        if resto == (Fraction(0),):
+            break
+        cadena.append(tuple(-valor for valor in resto))
+    return tuple(cadena)
+
+
+def _variaciones_de_la_cadena(
+    cadena: Sequence[Sequence[Fraction]], punto: Fraction
+) -> int:
+    """Cambios de signo de una cadena de Sturm en `punto` (48a)."""
+
+    signos: List[int] = []
+    for polinomio in cadena:
+        valor = _evaluar_polinomio(polinomio, punto)
+        if valor > 0:
+            signos.append(1)
+        elif valor < 0:
+            signos.append(-1)
+    return sum(
+        1
+        for indice in range(1, len(signos))
+        if signos[indice] != signos[indice - 1]
+    )
+
+
+def _contar_raices_abiertas(
+    cadena: Sequence[Sequence[Fraction]],
+    inferior: Fraction,
+    superior: Fraction,
+) -> int:
+    """Raices distintas en `(inferior, superior)` por Sturm (48a)."""
+
+    if inferior == superior:
+        return 0
+    total = _variaciones_de_la_cadena(
+        cadena, inferior
+    ) - _variaciones_de_la_cadena(cadena, superior)
+    if _evaluar_polinomio(cadena[0], superior) == 0:
+        total -= 1
+    return total
+
+
+def _aislar_raiz_minima(
+    coeficientes: Sequence[Fraction], cota: Fraction
+) -> Tuple[Fraction, Fraction]:
+    """Intervalo racional que aisla la menor raiz positiva (48a).
+
+    Arranca del sandwich de Rayleigh `(0, cota]`, duplica la cota hasta
+    encerrar una raiz y biseca hasta un ancho `<= 1/64`. Si una raiz cae
+    exactamente en un punto medio, devuelve `(r, r)`. El intervalo captura
+    siempre la raiz **menor**: al bisecar se baja el extremo superior solo
+    cuando la mitad contiene una raiz.
+    """
+
+    cadena = _cadena_sturm(coeficientes)
+    inferior = Fraction(0)
+    superior = Fraction(cota)
+    if superior <= 0:
+        return Fraction(0), Fraction(0)
+    while _contar_raices_abiertas(cadena, inferior, superior) == 0:
+        superior = superior * 2
+    if (
+        _evaluar_polinomio(cadena[0], superior) == 0
+        and _contar_raices_abiertas(cadena, inferior, superior) == 0
+    ):
+        return superior, superior
+    for _paso in range(400):
+        if superior - inferior <= Fraction(1, 64):
+            break
+        medio = (inferior + superior) / 2
+        if (
+            _evaluar_polinomio(cadena[0], medio) == 0
+            and _contar_raices_abiertas(cadena, inferior, medio) == 0
+        ):
+            return medio, medio
+        if _contar_raices_abiertas(cadena, inferior, medio) == 0:
+            inferior = medio
+        else:
+            superior = medio
+    return inferior, superior
+
+
+def _multiplicidad_de_la_raiz(
+    coeficientes: Sequence[Fraction],
+    inferior: Fraction,
+    superior: Fraction,
+) -> int:
+    """Multiplicidad de la unica raiz de `p` en el intervalo (48a).
+
+    `h_0 = p` y `h_{k+1} = gcd(h_k, h_k')`: la raiz sobrevive `k` veces
+    exactamente cuando su multiplicidad es al menos `k + 1`.
+    """
+
+    actual = _podar_polinomio(coeficientes)
+    multiplicidad = 0
+    while len(actual) > 1:
+        if inferior == superior:
+            if _evaluar_polinomio(actual, inferior) != 0:
+                break
+        else:
+            if (
+                _contar_raices_abiertas(
+                    _cadena_sturm(actual), inferior, superior
+                )
+                == 0
+            ):
+                break
+        multiplicidad += 1
+        actual = _mcd_polinomios(
+            actual, _podar_polinomio(_derivar_polinomio(actual))
+        )
+    return multiplicidad
 
 
 def _clasificar_aristas_kron(
@@ -25782,6 +26361,649 @@ def _espectro_steklov_frontera(
     )
 
 
+def _certificado_sturm_steklov(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> CertificadoSturmSteklov:
+    """Certificado exacto de Sturm para `lambda_2` de frontera (48a).
+
+    Sobre `Lambda_T = L_red` de 47c, con `P(t) = t q(t)`, se cuenta con la
+    secuencia de Sturm de la parte libre de cuadrados `q_sf` el numero de
+    raices **distintas** de `q` en `(0, t0)` con `t0 = |T| / K_f`. Si esa
+    cuenta es cero, ningun autovalor cae por debajo de `t0` y por tanto
+    `lambda_2 >= t0`; la igualdad se da exactamente cuando `q(t0) = 0`.
+    A diferencia del signo de 47c, la cuenta no admite falsos positivos.
+    Tambien se aisla `lambda_2` con un intervalo racional de ancho `<= 1/64`
+    (o exacto si la raiz es racional) y se publica su multiplicidad en `q`.
+    """
+
+    componentes, por_componente = _componentes_del_nervio_kron(
+        aristas, num_vertices
+    )
+    terminales: List[Tuple[int, ...]] = []
+    interiores: List[int] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    grados: List[int] = []
+    polinomios: List[Tuple[Fraction, ...]] = []
+    libres: List[Tuple[Fraction, ...]] = []
+    cuentas: List[int] = []
+    t0s: List[Fraction] = []
+    inferiores: List[Fraction] = []
+    superiores: List[Fraction] = []
+    anchos: List[Fraction] = []
+    multiplicidades: List[int] = []
+    certificados: List[bool] = []
+    sturm_cierra = True
+    aislamiento_cierra = True
+    multiplicidad_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron(tamano)
+        reducido, _pares, _conductancias = _seccion_de_la_reduccion(
+            _laplaciano_de_componente(locales, componente), elegidas
+        )
+        lado = len(elegidas)
+        polinomio = _polinomio_caracteristico_racional(reducido)
+        base_kirchhoff = _kirchhoff_de_frontera(reducido)
+        libre = _polinomio_libre_de_cuadrados(
+            _podar_polinomio(polinomio[1:])
+        )
+        cuenta = 0
+        t0 = Fraction(0)
+        inferior = Fraction(0)
+        superior = Fraction(0)
+        multiplicidad = 0
+        certificado = True
+        if lado >= 2:
+            if polinomio[0] != 0:
+                sturm_cierra = False
+            if base_kirchhoff <= 0:
+                sturm_cierra = False
+            else:
+                t0 = Fraction(lado) / base_kirchhoff
+                cuenta = _contar_raices_abiertas(
+                    _cadena_sturm(_podar_polinomio(polinomio[1:])),
+                    Fraction(0),
+                    t0,
+                )
+                certificado = cuenta == 0
+                if not certificado:
+                    sturm_cierra = False
+                inferior, superior = _aislar_raiz_minima(
+                    _podar_polinomio(polinomio[1:]),
+                    Fraction(lado * (lado - 1)) / base_kirchhoff,
+                )
+                multiplicidad = _multiplicidad_de_la_raiz(
+                    _podar_polinomio(polinomio[1:]), inferior, superior
+                )
+                if inferior > superior:
+                    aislamiento_cierra = False
+                if superior - inferior > Fraction(1, 64):
+                    aislamiento_cierra = False
+                if multiplicidad < 1:
+                    multiplicidad_cierra = False
+        else:
+            if polinomio != (Fraction(0), Fraction(1)):
+                sturm_cierra = False
+            if base_kirchhoff != 0:
+                sturm_cierra = False
+        terminales.append(
+            tuple(componente[posicion] for posicion in elegidas)
+        )
+        interiores.append(tamano - lado)
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        grados.append(lado)
+        polinomios.append(polinomio)
+        libres.append(libre)
+        cuentas.append(cuenta)
+        t0s.append(t0)
+        inferiores.append(inferior)
+        superiores.append(superior)
+        anchos.append(superior - inferior)
+        multiplicidades.append(multiplicidad)
+        certificados.append(certificado)
+    testigos = (
+        (
+            "estrella_3",
+            4,
+            ((0, 3), (1, 3), (2, 3)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(1), Fraction(-2), Fraction(1)),
+            Fraction(6),
+            Fraction(1, 2),
+            Fraction(1),
+            Fraction(1),
+            2,
+        ),
+        (
+            "delta_3",
+            3,
+            ((0, 1), (0, 2), (1, 2)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(9), Fraction(-6), Fraction(1)),
+            Fraction(2),
+            Fraction(3, 2),
+            Fraction(3),
+            Fraction(3),
+            2,
+        ),
+        (
+            "camino_oculto",
+            3,
+            ((0, 1), (1, 2)),
+            (0, 2),
+            (Fraction(0), Fraction(-1), Fraction(1)),
+            Fraction(2),
+            Fraction(1),
+            Fraction(1),
+            Fraction(1),
+            1,
+        ),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+            (
+                Fraction(0),
+                Fraction(-45),
+                Fraction(39),
+                Fraction(-11),
+                Fraction(1),
+            ),
+            Fraction(52, 15),
+            Fraction(15, 13),
+            Fraction(765, 256),
+            Fraction(4995, 1664),
+            2,
+        ),
+        (
+            "mezcla_b",
+            4,
+            ((0, 1), (1, 2), (0, 3), (2, 3)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(6), Fraction(-5), Fraction(1)),
+            Fraction(5, 2),
+            Fraction(6, 5),
+            Fraction(639, 320),
+            Fraction(321, 160),
+            1,
+        ),
+        (
+            "apendice",
+            4,
+            ((0, 1), (1, 2), (2, 3)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(3), Fraction(-4), Fraction(1)),
+            Fraction(4),
+            Fraction(3, 4),
+            Fraction(255, 256),
+            Fraction(129, 128),
+            1,
+        ),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_terminales: List[Tuple[int, ...]] = []
+    testigos_polinomios: List[Tuple[Fraction, ...]] = []
+    testigos_libres: List[Tuple[Fraction, ...]] = []
+    testigos_cuentas: List[int] = []
+    testigos_inferiores: List[Fraction] = []
+    testigos_superiores: List[Fraction] = []
+    testigos_anchos: List[Fraction] = []
+    testigos_multiplicidades: List[int] = []
+    for (
+        nombre,
+        tamano,
+        locales,
+        elegidas,
+        polinomio_esperado,
+        kirchhoff_esperado,
+        t0_esperado,
+        inferior_esperada,
+        superior_esperada,
+        multiplicidad_esperada,
+    ) in testigos:
+        componente = tuple(range(tamano))
+        reducido, _pares, _conductancias = _seccion_de_la_reduccion(
+            _laplaciano_de_componente(locales, componente), elegidas
+        )
+        lado = len(elegidas)
+        polinomio = _polinomio_caracteristico_racional(reducido)
+        base_kirchhoff = _kirchhoff_de_frontera(reducido)
+        t0 = Fraction(lado) / base_kirchhoff
+        libre = _polinomio_libre_de_cuadrados(
+            _podar_polinomio(polinomio[1:])
+        )
+        cuenta = _contar_raices_abiertas(
+            _cadena_sturm(_podar_polinomio(polinomio[1:])),
+            Fraction(0),
+            t0,
+        )
+        inferior, superior = _aislar_raiz_minima(
+            _podar_polinomio(polinomio[1:]),
+            Fraction(lado * (lado - 1)) / base_kirchhoff,
+        )
+        multiplicidad = _multiplicidad_de_la_raiz(
+            _podar_polinomio(polinomio[1:]), inferior, superior
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_terminales.append(tuple(elegidas))
+        testigos_polinomios.append(polinomio)
+        testigos_libres.append(libre)
+        testigos_cuentas.append(cuenta)
+        testigos_inferiores.append(inferior)
+        testigos_superiores.append(superior)
+        testigos_anchos.append(superior - inferior)
+        testigos_multiplicidades.append(multiplicidad)
+        if polinomio != polinomio_esperado:
+            sturm_cierra = False
+        if base_kirchhoff != kirchhoff_esperado or t0 != t0_esperado:
+            sturm_cierra = False
+        if cuenta != 0:
+            sturm_cierra = False
+        if inferior != inferior_esperada or superior != superior_esperada:
+            aislamiento_cierra = False
+        if multiplicidad != multiplicidad_esperada:
+            multiplicidad_cierra = False
+    return CertificadoSturmSteklov(
+        componentes=componentes,
+        terminales=tuple(terminales),
+        interiores=tuple(interiores),
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        grados=tuple(grados),
+        polinomios=tuple(polinomios),
+        polinomios_libres=tuple(libres),
+        cuentas=tuple(cuentas),
+        t0s=tuple(t0s),
+        intervalos_inferiores=tuple(inferiores),
+        intervalos_superiores=tuple(superiores),
+        anchos=tuple(anchos),
+        multiplicidades=tuple(multiplicidades),
+        certificados=tuple(certificados),
+        testigos=tuple(nombres),
+        testigos_vertices=tuple(testigos_vertices),
+        testigos_terminales=tuple(testigos_terminales),
+        testigos_polinomios=tuple(testigos_polinomios),
+        testigos_polinomios_libres=tuple(testigos_libres),
+        testigos_cuentas=tuple(testigos_cuentas),
+        testigos_intervalos_inferiores=tuple(testigos_inferiores),
+        testigos_intervalos_superiores=tuple(testigos_superiores),
+        testigos_anchos=tuple(testigos_anchos),
+        testigos_multiplicidades=tuple(testigos_multiplicidades),
+        sturm_cierra=sturm_cierra,
+        aislamiento_cierra=aislamiento_cierra,
+        multiplicidad_cierra=multiplicidad_cierra,
+    )
+
+
+def _matroide_circuitos_kron(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> MatroideCircuitosKron:
+    """Matroide columnar de la fibra de Kron y testigo Y-Delta (48b)."""
+
+    componentes, por_componente = _componentes_del_nervio_kron(
+        aristas, num_vertices
+    )
+    terminales: List[Tuple[int, ...]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    rangos: List[int] = []
+    grados: List[int] = []
+    coloops: List[Tuple[int, ...]] = []
+    clases: List[Tuple[Tuple[int, ...], ...]] = []
+    coloops_cierra = True
+    circuitos_cierra = True
+    particion_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron(tamano)
+        cantidad = len(locales)
+        jacobiano, _pares = _jacobiano_de_la_reduccion(
+            locales, componente, elegidas
+        )
+        rango, propios, particion = _matroide_de_columnas(
+            jacobiano, cantidad
+        )
+        terminales.append(
+            tuple(componente[posicion] for posicion in elegidas)
+        )
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        rangos.append(rango)
+        grados.append(cantidad - rango)
+        coloops.append(propios)
+        clases.append(particion)
+        for arista in range(cantidad):
+            menor = [
+                [
+                    jacobiano[fila][columna]
+                    for columna in range(cantidad)
+                    if columna != arista
+                ]
+                for fila in range(len(jacobiano))
+            ]
+            es_coloop = _rango_exacto(menor) == rango - 1
+            if es_coloop != (arista in propios):
+                coloops_cierra = False
+        if sum(len(clase) for clase in particion) != cantidad:
+            particion_cierra = False
+        for clase in particion:
+            if not clase:
+                circuitos_cierra = False
+        if sorted(
+            elemento for clase in particion for elemento in clase
+        ) != list(range(cantidad)):
+            circuitos_cierra = False
+    estrella = (
+        4,
+        ((0, 3), (1, 3), (2, 3)),
+        (Fraction(3), Fraction(3), Fraction(3)),
+    )
+    triangulo = (
+        3,
+        ((0, 1), (0, 2), (1, 2)),
+        (Fraction(1), Fraction(1), Fraction(1)),
+    )
+    medidos: List[
+        Tuple[
+            Tuple[Fraction, ...],
+            Fraction,
+            Tuple[int, ...],
+            Tuple[Tuple[int, ...], ...],
+        ]
+    ] = []
+    for tamano, locales, pesos in (estrella, triangulo):
+        componente = tuple(range(tamano))
+        elegidas = (0, 1, 2)
+        jacobiano, _pares = _jacobiano_ponderado_de_la_reduccion(
+            locales, componente, elegidas, pesos
+        )
+        _rango, propios, particion = _matroide_de_columnas(
+            jacobiano, len(locales)
+        )
+        ponderadas = [
+            (
+                primero,
+                segundo,
+                pesos[orden],
+            )
+            for orden, (primero, segundo) in enumerate(locales)
+        ]
+        reducido = _schur_exacto(
+            _laplaciano_ponderado(tamano, ponderadas), elegidas
+        )
+        polinomio = _polinomio_caracteristico_racional(reducido)
+        base_kirchhoff = _kirchhoff_de_frontera(reducido)
+        medidos.append((polinomio, base_kirchhoff, propios, particion))
+    yd_polinomios = tuple(medido[0] for medido in medidos)
+    yd_kirchhoff = tuple(medido[1] for medido in medidos)
+    yd_coloops = tuple(medido[2] for medido in medidos)
+    yd_clases = tuple(medido[3] for medido in medidos)
+    yd_cierra = (
+        yd_polinomios[0] == yd_polinomios[1]
+        and yd_kirchhoff[0] == yd_kirchhoff[1]
+        and yd_coloops[0] == yd_coloops[1]
+        and yd_clases[0] == yd_clases[1]
+        and yd_polinomios[0]
+        == (Fraction(0), Fraction(9), Fraction(-6), Fraction(1))
+        and yd_kirchhoff[0] == Fraction(2)
+    )
+    testigos = (
+        ("estrella_3", 4, ((0, 3), (1, 3), (2, 3)), (0, 1, 2), 3, (0, 1, 2),
+         ((0,), (1,), (2,))),
+        ("delta_3", 3, ((0, 1), (0, 2), (1, 2)), (0, 1, 2), 3, (0, 1, 2),
+         ((0,), (1,), (2,))),
+        ("camino_oculto", 3, ((0, 1), (1, 2)), (0, 2), 1, (),
+         ((0, 1),)),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+            6,
+            (),
+            ((0, 1, 2, 3, 4, 5, 6, 7),),
+        ),
+        ("mezcla_b", 4, ((0, 1), (1, 2), (0, 3), (2, 3)), (0, 1, 2), 3,
+         (0, 1), ((0,), (1,), (2, 3))),
+        ("apendice", 4, ((0, 1), (1, 2), (2, 3)), (0, 1, 2), 2, (0, 1),
+         ((0,), (1,), (2,))),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_rangos: List[int] = []
+    testigos_coloops: List[Tuple[int, ...]] = []
+    testigos_clases: List[Tuple[Tuple[int, ...], ...]] = []
+    for (
+        nombre,
+        tamano,
+        locales,
+        elegidas,
+        rango_esperado,
+        coloops_esperados,
+        clases_esperadas,
+    ) in testigos:
+        componente = tuple(range(tamano))
+        jacobiano, _pares = _jacobiano_de_la_reduccion(
+            locales, componente, elegidas
+        )
+        rango, propios, particion = _matroide_de_columnas(
+            jacobiano, len(locales)
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_rangos.append(rango)
+        testigos_coloops.append(propios)
+        testigos_clases.append(particion)
+        if rango != rango_esperado:
+            circuitos_cierra = False
+        if propios != coloops_esperados:
+            coloops_cierra = False
+        if particion != clases_esperadas:
+            particion_cierra = False
+    return MatroideCircuitosKron(
+        componentes=componentes,
+        terminales=tuple(terminales),
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        rangos=tuple(rangos),
+        grados_libertad=tuple(grados),
+        coloops=tuple(coloops),
+        clases=tuple(clases),
+        yd_polinomios=yd_polinomios,
+        yd_kirchhoff=yd_kirchhoff,
+        yd_coloops=yd_coloops,
+        yd_clases=yd_clases,
+        testigos=tuple(nombres),
+        testigos_vertices=tuple(testigos_vertices),
+        testigos_rangos=tuple(testigos_rangos),
+        testigos_coloops=tuple(testigos_coloops),
+        testigos_clases=tuple(testigos_clases),
+        coloops_cierra=coloops_cierra,
+        circuitos_cierra=circuitos_cierra,
+        particion_cierra=particion_cierra,
+        yd_cierra=yd_cierra,
+    )
+
+
+_PRIMOS_48: Tuple[int, ...] = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29)
+
+
+def _invariancia_pesos_primos(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> InvarianciaPesosPrimos:
+    """Rango y coloops del matroide bajo pesos primos (48c)."""
+
+    componentes, por_componente = _componentes_del_nervio_kron(
+        aristas, num_vertices
+    )
+    terminales: List[Tuple[int, ...]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    primos: List[Tuple[int, ...]] = []
+    rangos: List[int] = []
+    rangos_primos: List[int] = []
+    coloops: List[Tuple[int, ...]] = []
+    coloops_primos: List[Tuple[int, ...]] = []
+    clases: List[Tuple[Tuple[int, ...], ...]] = []
+    clases_primos: List[Tuple[Tuple[int, ...], ...]] = []
+    rango_invariante: List[bool] = []
+    coloops_invariante: List[bool] = []
+    clases_invariante: List[bool] = []
+    divergen: List[int] = []
+    rango_cierra = True
+    coloops_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron(tamano)
+        cantidad = len(locales)
+        jacobiano, _pares = _jacobiano_de_la_reduccion(
+            locales, componente, elegidas
+        )
+        rango, propios, particion = _matroide_de_columnas(
+            jacobiano, cantidad
+        )
+        pesos = tuple(
+            Fraction(_PRIMOS_48[arista % len(_PRIMOS_48)])
+            for arista in range(cantidad)
+        )
+        jacobiano_primo, _pares_primos = _jacobiano_ponderado_de_la_reduccion(
+            locales, componente, elegidas, pesos
+        )
+        rango_primo, propios_primos, particion_prima = (
+            _matroide_de_columnas(jacobiano_primo, cantidad)
+        )
+        terminales.append(
+            tuple(componente[posicion] for posicion in elegidas)
+        )
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        primos.append(
+            tuple(
+                _PRIMOS_48[arista % len(_PRIMOS_48)]
+                for arista in range(cantidad)
+            )
+        )
+        rangos.append(rango)
+        rangos_primos.append(rango_primo)
+        coloops.append(propios)
+        coloops_primos.append(propios_primos)
+        clases.append(particion)
+        clases_primos.append(particion_prima)
+        rango_invariante.append(rango == rango_primo)
+        coloops_invariante.append(propios == propios_primos)
+        clases_invariante.append(particion == particion_prima)
+        if rango != rango_primo:
+            rango_cierra = False
+        if propios != propios_primos:
+            coloops_cierra = False
+        if particion != particion_prima:
+            divergen.append(indice)
+    testigos = (
+        ("estrella_3", 4, ((0, 3), (1, 3), (2, 3)), (0, 1, 2)),
+        ("delta_3", 3, ((0, 1), (0, 2), (1, 2)), (0, 1, 2)),
+        ("camino_oculto", 3, ((0, 1), (1, 2)), (0, 2)),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+        ),
+        ("mezcla_b", 4, ((0, 1), (1, 2), (0, 3), (2, 3)), (0, 1, 2)),
+        ("apendice", 4, ((0, 1), (1, 2), (2, 3)), (0, 1, 2)),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_invariantes: List[bool] = []
+    testigos_cierra = True
+    for nombre, tamano, locales, elegidas in testigos:
+        componente = tuple(range(tamano))
+        cantidad = len(locales)
+        jacobiano, _pares = _jacobiano_de_la_reduccion(
+            locales, componente, elegidas
+        )
+        rango, propios, particion = _matroide_de_columnas(
+            jacobiano, cantidad
+        )
+        pesos = tuple(
+            Fraction(_PRIMOS_48[arista % len(_PRIMOS_48)])
+            for arista in range(cantidad)
+        )
+        jacobiano_primo, _pares_primos = _jacobiano_ponderado_de_la_reduccion(
+            locales, componente, elegidas, pesos
+        )
+        rango_primo, propios_primos, particion_prima = (
+            _matroide_de_columnas(jacobiano_primo, cantidad)
+        )
+        invariante = (
+            rango == rango_primo
+            and propios == propios_primos
+            and particion == particion_prima
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_invariantes.append(invariante)
+        if not invariante:
+            testigos_cierra = False
+    return InvarianciaPesosPrimos(
+        componentes=componentes,
+        terminales=tuple(terminales),
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        primos=tuple(primos),
+        rangos=tuple(rangos),
+        rangos_primos=tuple(rangos_primos),
+        coloops=tuple(coloops),
+        coloops_primos=tuple(coloops_primos),
+        clases=tuple(clases),
+        clases_primos=tuple(clases_primos),
+        rango_invariante=tuple(rango_invariante),
+        coloops_invariante=tuple(coloops_invariante),
+        clases_invariante=tuple(clases_invariante),
+        clases_divergen=tuple(divergen),
+        testigos=tuple(nombres),
+        testigos_vertices=tuple(testigos_vertices),
+        testigos_invariantes=tuple(testigos_invariantes),
+        rango_cierra=rango_cierra,
+        coloops_cierra=coloops_cierra,
+        testigos_cierra=testigos_cierra,
+    )
+
+
 def _balance_grados_libertad_kron(
     aristas: Sequence[Tuple[int, int]], num_vertices: int
 ) -> BalanceGradosLibertadKron:
@@ -26039,6 +27261,9 @@ def _descomposicion_mobius_de_corte(
     con_identificabilidad_aristas: bool = False,
     con_monotonicidad_rayleigh: bool = False,
     con_espectro_steklov: bool = False,
+    con_certificado_sturm: bool = False,
+    con_matroide_circuitos: bool = False,
+    con_invariancia_pesos: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -26209,6 +27434,9 @@ def _descomposicion_mobius_de_corte(
     identificabilidad = None
     monotonicidad_rayleigh = None
     espectro_steklov = None
+    certificado_sturm = None
+    matroide_circuitos = None
+    invariancia_pesos = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -26659,6 +27887,18 @@ def _descomposicion_mobius_de_corte(
         )
     if con_espectro_steklov:
         espectro_steklov = _espectro_steklov_frontera(aristas_nervio, k)
+    if con_certificado_sturm:
+        certificado_sturm = _certificado_sturm_steklov(
+            aristas_nervio, k
+        )
+    if con_matroide_circuitos:
+        matroide_circuitos = _matroide_circuitos_kron(
+            aristas_nervio, k
+        )
+    if con_invariancia_pesos:
+        invariancia_pesos = _invariancia_pesos_primos(
+            aristas_nervio, k
+        )
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -26774,6 +28014,9 @@ def _descomposicion_mobius_de_corte(
         identificabilidad_aristas_kron=identificabilidad,
         monotonicidad_rayleigh_schur=monotonicidad_rayleigh,
         espectro_steklov_frontera=espectro_steklov,
+        certificado_sturm_steklov=certificado_sturm,
+        matroide_circuitos_kron=matroide_circuitos,
+        invariancia_pesos_primos=invariancia_pesos,
     )
 
 
@@ -27875,6 +29118,9 @@ def _descomposicion_mobius_dict(
     identificabilidad_aristas_kron: bool = False,
     monotonicidad_rayleigh_schur: bool = False,
     espectro_steklov_frontera: bool = False,
+    certificado_sturm_steklov: bool = False,
+    matroide_circuitos_kron: bool = False,
+    invariancia_pesos_primos: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -30715,6 +31961,178 @@ def _descomposicion_mobius_dict(
         cuerpo["steklov_espectro_cierra"] = steklov.espectro_cierra
         cuerpo["steklov_kirchhoff_cierra"] = steklov.kirchhoff_cierra
         cuerpo["steklov_rayleigh_cierra"] = steklov.rayleigh_cierra
+    sturm = descomposicion.certificado_sturm_steklov
+    if certificado_sturm_steklov and sturm is not None:
+        cuerpo["sturm_componentes"] = [
+            list(componente) for componente in sturm.componentes
+        ]
+        cuerpo["sturm_terminales"] = [
+            list(terminales) for terminales in sturm.terminales
+        ]
+        cuerpo["sturm_interiores"] = list(sturm.interiores)
+        cuerpo["sturm_vertices"] = list(sturm.vertices)
+        cuerpo["sturm_aristas"] = list(sturm.aristas)
+        cuerpo["sturm_grados"] = list(sturm.grados)
+        cuerpo["sturm_polinomios"] = [
+            [[valor.numerator, valor.denominator] for valor in fila]
+            for fila in sturm.polinomios
+        ]
+        cuerpo["sturm_libres"] = [
+            [[valor.numerator, valor.denominator] for valor in fila]
+            for fila in sturm.polinomios_libres
+        ]
+        cuerpo["sturm_cuentas"] = list(sturm.cuentas)
+        cuerpo["sturm_t0s"] = [
+            [valor.numerator, valor.denominator] for valor in sturm.t0s
+        ]
+        cuerpo["sturm_inferiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sturm.intervalos_inferiores
+        ]
+        cuerpo["sturm_superiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sturm.intervalos_superiores
+        ]
+        cuerpo["sturm_anchos"] = [
+            [valor.numerator, valor.denominator] for valor in sturm.anchos
+        ]
+        cuerpo["sturm_multiplicidades"] = list(sturm.multiplicidades)
+        cuerpo["sturm_certificados"] = list(sturm.certificados)
+        cuerpo["sturm_testigos"] = list(sturm.testigos)
+        cuerpo["sturm_testigos_vertices"] = list(
+            sturm.testigos_vertices
+        )
+        cuerpo["sturm_testigos_terminales"] = [
+            list(terminales) for terminales in sturm.testigos_terminales
+        ]
+        cuerpo["sturm_testigos_polinomios"] = [
+            [[valor.numerator, valor.denominator] for valor in fila]
+            for fila in sturm.testigos_polinomios
+        ]
+        cuerpo["sturm_testigos_libres"] = [
+            [[valor.numerator, valor.denominator] for valor in fila]
+            for fila in sturm.testigos_polinomios_libres
+        ]
+        cuerpo["sturm_testigos_cuentas"] = list(sturm.testigos_cuentas)
+        cuerpo["sturm_testigos_inferiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sturm.testigos_intervalos_inferiores
+        ]
+        cuerpo["sturm_testigos_superiores"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sturm.testigos_intervalos_superiores
+        ]
+        cuerpo["sturm_testigos_anchos"] = [
+            [valor.numerator, valor.denominator]
+            for valor in sturm.testigos_anchos
+        ]
+        cuerpo["sturm_testigos_multiplicidades"] = list(
+            sturm.testigos_multiplicidades
+        )
+        cuerpo["sturm_sturm_cierra"] = sturm.sturm_cierra
+        cuerpo["sturm_aislamiento_cierra"] = sturm.aislamiento_cierra
+        cuerpo["sturm_multiplicidad_cierra"] = (
+            sturm.multiplicidad_cierra
+        )
+    matroide = descomposicion.matroide_circuitos_kron
+    if matroide_circuitos_kron and matroide is not None:
+        cuerpo["matroide_componentes"] = [
+            list(componente) for componente in matroide.componentes
+        ]
+        cuerpo["matroide_terminales"] = [
+            list(terminales) for terminales in matroide.terminales
+        ]
+        cuerpo["matroide_vertices"] = list(matroide.vertices)
+        cuerpo["matroide_aristas"] = list(matroide.aristas)
+        cuerpo["matroide_rangos"] = list(matroide.rangos)
+        cuerpo["matroide_grados_libertad"] = list(
+            matroide.grados_libertad
+        )
+        cuerpo["matroide_coloops"] = [
+            list(propios) for propios in matroide.coloops
+        ]
+        cuerpo["matroide_clases"] = [
+            [list(clase) for clase in particion]
+            for particion in matroide.clases
+        ]
+        cuerpo["matroide_yd_polinomios"] = [
+            [[valor.numerator, valor.denominator] for valor in fila]
+            for fila in matroide.yd_polinomios
+        ]
+        cuerpo["matroide_yd_kirchhoff"] = [
+            [valor.numerator, valor.denominator]
+            for valor in matroide.yd_kirchhoff
+        ]
+        cuerpo["matroide_yd_coloops"] = [
+            list(propios) for propios in matroide.yd_coloops
+        ]
+        cuerpo["matroide_yd_clases"] = [
+            [list(clase) for clase in particion]
+            for particion in matroide.yd_clases
+        ]
+        cuerpo["matroide_testigos"] = list(matroide.testigos)
+        cuerpo["matroide_testigos_vertices"] = list(
+            matroide.testigos_vertices
+        )
+        cuerpo["matroide_testigos_rangos"] = list(
+            matroide.testigos_rangos
+        )
+        cuerpo["matroide_testigos_coloops"] = [
+            list(propios) for propios in matroide.testigos_coloops
+        ]
+        cuerpo["matroide_testigos_clases"] = [
+            [list(clase) for clase in particion]
+            for particion in matroide.testigos_clases
+        ]
+        cuerpo["matroide_coloops_cierra"] = matroide.coloops_cierra
+        cuerpo["matroide_circuitos_cierra"] = matroide.circuitos_cierra
+        cuerpo["matroide_particion_cierra"] = matroide.particion_cierra
+        cuerpo["matroide_yd_cierra"] = matroide.yd_cierra
+    primos = descomposicion.invariancia_pesos_primos
+    if invariancia_pesos_primos and primos is not None:
+        cuerpo["primos_componentes"] = [
+            list(componente) for componente in primos.componentes
+        ]
+        cuerpo["primos_terminales"] = [
+            list(terminales) for terminales in primos.terminales
+        ]
+        cuerpo["primos_vertices"] = list(primos.vertices)
+        cuerpo["primos_aristas"] = list(primos.aristas)
+        cuerpo["primos_pesos"] = [list(fila) for fila in primos.primos]
+        cuerpo["primos_rangos"] = list(primos.rangos)
+        cuerpo["primos_rangos_primos"] = list(primos.rangos_primos)
+        cuerpo["primos_coloops"] = [
+            list(propios) for propios in primos.coloops
+        ]
+        cuerpo["primos_coloops_primos"] = [
+            list(propios) for propios in primos.coloops_primos
+        ]
+        cuerpo["primos_clases"] = [
+            [list(clase) for clase in particion]
+            for particion in primos.clases
+        ]
+        cuerpo["primos_clases_primos"] = [
+            [list(clase) for clase in particion]
+            for particion in primos.clases_primos
+        ]
+        cuerpo["primos_rango_invariante"] = list(primos.rango_invariante)
+        cuerpo["primos_coloops_invariante"] = list(
+            primos.coloops_invariante
+        )
+        cuerpo["primos_clases_invariante"] = list(
+            primos.clases_invariante
+        )
+        cuerpo["primos_clases_divergen"] = list(primos.clases_divergen)
+        cuerpo["primos_testigos"] = list(primos.testigos)
+        cuerpo["primos_testigos_vertices"] = list(
+            primos.testigos_vertices
+        )
+        cuerpo["primos_testigos_invariantes"] = list(
+            primos.testigos_invariantes
+        )
+        cuerpo["primos_rango_cierra"] = primos.rango_cierra
+        cuerpo["primos_coloops_cierra"] = primos.coloops_cierra
+        cuerpo["primos_testigos_cierra"] = primos.testigos_cierra
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -31846,6 +33264,15 @@ def _analisis_cortes(
                         ),
                         con_espectro_steklov=(
                             flujo_tipado.espectro_steklov_frontera
+                        ),
+                        con_certificado_sturm=(
+                            flujo_tipado.certificado_sturm_steklov
+                        ),
+                        con_matroide_circuitos=(
+                            flujo_tipado.matroide_circuitos_kron
+                        ),
+                        con_invariancia_pesos=(
+                            flujo_tipado.invariancia_pesos_primos
                         ),
                     )
                     if descomposicion is not None:
@@ -33588,6 +35015,16 @@ class ReciboRed:
                 ] = True
             if self.flujo_tipado.espectro_steklov_frontera:
                 cuerpo["flujo_tipado"]["espectro_steklov_frontera"] = True
+            if self.flujo_tipado.certificado_sturm_steklov:
+                cuerpo["flujo_tipado"][
+                    "certificado_sturm_steklov"
+                ] = True
+            if self.flujo_tipado.matroide_circuitos_kron:
+                cuerpo["flujo_tipado"]["matroide_circuitos_kron"] = True
+            if self.flujo_tipado.invariancia_pesos_primos:
+                cuerpo["flujo_tipado"][
+                    "invariancia_pesos_primos"
+                ] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -34017,6 +35454,15 @@ class ReciboRed:
                         ),
                         espectro_steklov_frontera=(
                             self.flujo_tipado.espectro_steklov_frontera
+                        ),
+                        certificado_sturm_steklov=(
+                            self.flujo_tipado.certificado_sturm_steklov
+                        ),
+                        matroide_circuitos_kron=(
+                            self.flujo_tipado.matroide_circuitos_kron
+                        ),
+                        invariancia_pesos_primos=(
+                            self.flujo_tipado.invariancia_pesos_primos
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -34998,6 +36444,27 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "el espectro de Steklov de frontera no es un booleano"
             )
+        crudo_certificado_sturm_steklov = crudo_tipado.get(
+            "certificado_sturm_steklov", False
+        )
+        if not isinstance(crudo_certificado_sturm_steklov, bool):
+            raise ContratoViolado(
+                "el certificado de Sturm de Steklov no es un booleano"
+            )
+        crudo_matroide_circuitos_kron = crudo_tipado.get(
+            "matroide_circuitos_kron", False
+        )
+        if not isinstance(crudo_matroide_circuitos_kron, bool):
+            raise ContratoViolado(
+                "el matroide de circuitos de Kron no es un booleano"
+            )
+        crudo_invariancia_pesos_primos = crudo_tipado.get(
+            "invariancia_pesos_primos", False
+        )
+        if not isinstance(crudo_invariancia_pesos_primos, bool):
+            raise ContratoViolado(
+                "la invariancia de pesos primos no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -35153,6 +36620,9 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_identificabilidad_aristas_kron,
             crudo_monotonicidad_rayleigh_schur,
             crudo_espectro_steklov_frontera,
+            crudo_certificado_sturm_steklov,
+            crudo_matroide_circuitos_kron,
+            crudo_invariancia_pesos_primos,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
