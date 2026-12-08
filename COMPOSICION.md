@@ -3588,6 +3588,130 @@ la mutación de un byte en cualquiera de ellos incluso después de rehashear el
 digest (P-461j). Con las nueve banderas encendidas —las seis del 44–45 y las
 tres del 46— la red de cuatro módulos firma `7bda4ecf…`.
 
+### La partición de aristas, la monotonía de Rayleigh–Schur y el operador de Steklov
+
+El anillo 47 no vuelve a medir la energía ni la curvatura: mide **qué aristas
+distinguen el borde y cuáles se pierden en la fibra interior**, cómo cae el
+índice de Kirchhoff al reforzar una conductancia y qué espectro de borde queda
+certificado. Tres lecturas opt-in sobre el 45–46, en `Fraction`:
+
+`balance_grados_libertad_kron` → `identificabilidad_aristas_kron` (47a) →
+`monotonicidad_rayleigh_schur` (47b) → `espectro_steklov_frontera` (47c).
+
+**47a — partición exacta de aristas y núcleo de calibre.** Con el jacobiano
+`J` del 45c (`P × m`, derivada de cada entrada de `L_red` respecto de cada
+peso), una arista `e` es **identificable** cuando el rango de `J` sin su
+columna baja en uno:
+
+    rango(J[:, ≠ e]) = rango(J) − 1
+    ⇔ todo v ∈ ker(J) cumple v_e = 0
+    ⇔ el peso w_e se lee en L_red (infinitesimalmente).
+
+En caso contrario la arista queda **acoplada a la fibra interior**: hay una
+dirección del núcleo que la mueve sin mover el borde. La identificación es
+local en los pesos declarados, no una inversión global. El recibo publica la
+partición, el rango, `dof = m − rango(J)`, la base exacta del núcleo y las
+columnas nulas. Seis testigos fijan la escala:
+
+| testigo | `n` | `m` | `\|T\|` | `P` | rango | `dof` | identificables | acopladas |
+|---|---|---|---|---|---|---|---|---|
+| estrella de tres | 4 | 3 | 3 | 3 | 3 | 0 | 3 | 0 |
+| `Δ` de tres | 3 | 3 | 3 | 3 | 3 | 0 | 3 | 0 |
+| camino oculto | 3 | 2 | 2 | 1 | 1 | 1 | 0 | 2 |
+| rueda de 5 | 5 | 8 | 4 | 6 | 6 | 2 | 0 | 8 |
+| `mezcla_b` | 4 | 4 | 3 | 3 | 3 | 1 | 2 | 2 |
+| apéndice | 4 | 3 | 3 | 3 | 2 | 1 | 2 | 1 |
+
+Sin interiores (`n = |T|`) no hay fibra y todas las aristas son
+identificables: la estrella y el `Δ` dan `3/3`. El camino oculto `(0,1),(1,2)`
+con terminales `(0,2)` tiene el núcleo generado por `(1, −1)` —mover los dos
+pesos en sentidos opuestos deja el borde intacto— y sus dos aristas quedan
+acopladas. En `mezcla_b`, con aristas `(0,1),(1,2),(0,3),(2,3)` y terminales
+`(0,1,2)`, el núcleo es `(0, −1, 0, 1)`: las dos primeras aristas son
+identificables y las dos que tocan el interior `3` quedan acopladas. En el
+apéndice `(0,1),(1,2),(2,3)` con terminales `(0,1,2)`, la arista colgante
+`(2,3)` es la única acoplada. **Acoplada no significa invisible**: significa
+que el núcleo la mueve; su columna puede seguir siendo no nula, como en
+`mezcla_b`, y entonces el borde sí la detecta (47b).
+
+**47b — monotonía exacta de Rayleigh–Schur.** Duplicar el peso de una arista
+(`w_e → 2 w_e`) no puede aumentar ninguna resistencia efectiva entre
+terminales: por monotonia de Rayleigh, `R_eff(i, j)` no crece, y por tanto el
+índice de Kirchhoff de frontera
+
+    K_f(L_red) = Σ_{i < j} R_eff(i, j)
+
+tampoco crece. El recibo publica `K_f`, los `m` valores perturbados, los
+deltas exactos `Δ_e = K_f(L_red(2 w_e)) − K_f(L_red) ≤ 0` y las resistencias
+perturbadas. El delta es **estrictamente negativo exactamente cuando la
+columna `e` del jacobiano no es nula**:
+
+| testigo | `K_f` | deltas `Δ_e` |
+|---|---|---|
+| estrella de tres | `6` | `(−1, −1, −1)` |
+| `Δ` de tres | `2` | `(−2/5, −2/5, −2/5)` |
+| camino oculto | `2` | `(−1/2, −1/2)` |
+| rueda de 5 | `52/15` | `(−136/345)⁴, (−59/330)⁴` |
+| `mezcla_b` | `5/2` | `(−1/2, −1/2, −3/14, −3/14)` |
+| apéndice | `4` | `(−1, −1, 0)` |
+
+El apéndice es el testigo del borde ciego: la arista colgante `(2,3)` no toca
+ninguna entrada de `L_red`, su columna es nula y `Δ = 0`. En `mezcla_b` las
+aristas `(0,3)` y `(2,3)` están acopladas al calibre y sin embargo mueven el
+borde (`Δ = −3/14`): la monotonía estricta **no** es la identificabilidad. La
+rueda reparte sus ocho caídas en dos grupos: `−136/345` en las cuatro aristas
+del ciclo y `−59/330` en los cuatro radios del centro oculto.
+
+**47c — operador de Steklov discreto y cota de Rayleigh.** Para una componente
+con terminales `T` e interiores `I`, el operador de Dirichlet–Neumann discreto
+(Steklov) es exactamente el laplaciano reducido de Kron:
+
+    Λ_T = L_TT − L_TI L_II⁻¹ L_IT = L_red.
+
+El recibo publica su polinomio característico monico exacto
+`P_{Λ_T}(t) = det(t I − L_red) = c_0 + c_1 t + … + c_s t^s` en coeficientes
+ascendentes, y certifica las identidades de Vieta `c_0 = 0`, `c_s = 1`,
+`c_{s−1} = −tr(L_red)` y `c_1 = (−1)^{s−1} s τ`, con `τ` el cofactor
+`(s−1) × (s−1)`. El índice de Kirchhoff de frontera se lee en los dos primeros
+coeficientes no nulos:
+
+    K_f(L_red) = −s c_2 / c_1,     s = |T| ≥ 2.
+
+| testigo | `P_{Λ_T}(t)` | `τ` | `K_f` | `λ₂ ≥` | `λ₂ ≤` |
+|---|---|---|---|---|---|
+| estrella de tres | `t − 2t² + t³` | `1/3` | `6` | `1/2` | `1` |
+| `Δ` de tres | `9t − 6t² + t³` | `3` | `2` | `3/2` | `3` |
+| camino oculto | `−t + t²` | `1/2` | `2` | `1` | `1` |
+| rueda de 5 | `−45t + 39t² − 11t³ + t⁴` | `45/4` | `52/15` | `15/13` | `45/13` |
+| `mezcla_b` | `6t − 5t² + t³` | `2` | `5/2` | `6/5` | `12/5` |
+| apéndice | `3t − 4t² + t³` | `1` | `4` | `3/4` | `3/2` |
+
+Como los valores propios no nulos de `L_red` son `0 < λ₂ ≤ … ≤ λ_s`, la suma
+`Σ_{k≥2} 1/λ_k = K_f/s` da el sándwich racional
+
+    s / K_f  ≤  λ₂(L_red)  ≤  s (s − 1) / K_f.
+
+La cota superior se sigue de `1/λ_k ≤ 1/λ₂`; la inferior se certifica **sin
+resolver el espectro**: con `q(t) = P(t)/t` se comprueba el signo
+`(−1)^{s−1} q(s/K_f) ≥ 0`, que fuerza `λ₂ ≥ s/K_f`. Para `s = 2` el sándwich
+colapsa (`1 ≤ λ₂ ≤ 1` en el camino oculto): solo hay un valor propio no nulo.
+El operador es el borde, no el grafo: `P` mide el espectro de `L_red`, no los
+pesos interiores que la sección olvidó.
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y exigen su
+dependencia; sin ellas no se emite ningún campo del 47 y los digests de los
+anillos 5 a 46 son idénticos byte a byte, con las firmas `7e0efde1…` del
+baseline, `44e8ca6c…` del 34, `4082107…` del 35, `05e2c231…` del 36,
+`65f46cc7…` del 37, `a8a71e74…` del 38, `59cadba4…` del 39, `c8ec77bf…` del
+40, `27b7de23…` del 41, `b309f445…` del 42, `7ca32027…` del 43,
+`1e87e9ec…` del 44, `32615d3e…` del 45 y `7bda4ecf…` del 46 intactas
+(P-471h). La cascada rechaza una bandera sin su lectura previa (P-471g) y el
+verificador autónomo recalcula la partición, la monotonía y el espectro,
+refutando la mutación de un byte en cualquiera de ellos incluso después de
+rehashear el digest (P-471i, P-471j). Con las doce banderas encendidas —las
+nueve del 44–46 y las tres del 47— la red de cuatro módulos firma
+`59cc3c81…`.
+
 
 ## 7. Lo que este objeto no hace — lista cerrada
 
@@ -3690,6 +3814,19 @@ tres del 46— la red de cuatro módulos firma `7bda4ecf…`.
    indistinguible del borde —`Δ` frente a la estrella— sigue siendo
    indistinguible después del 46: el recibo publica la energía y la curvatura
    que el borde conserva, no los pesos que nadie midió.
+15. **La partición, la monotonía y el espectro no reconstruyen el grafo.**
+   El anillo 47 clasifica cada arista como identificable o acoplada solo
+   **infinitesimalmente** y en los pesos declarados: una arista identificable
+   se lee en `L_red` cerca de ese punto, no en todo el dominio. Que una arista
+   esté acoplada no la vuelve invisible; `mezcla_b` lo demuestra con dos
+   aristas acopladas que aun así bajan `K_f`. La monotonía se mide duplicando
+   un peso cada vez, no en cualquier trayectoria, y el sándwich de Rayleigh
+   acota `λ₂(L_red)`, no el espectro entero ni los pesos interiores. El
+   polinomio característico es exacto, pero sus raíces no se publican como
+   racionales: el recibo certifica el polinomio y una cota inferior por signo,
+   no una diagonalización. Una red con el mismo `L_red`, el mismo `K_f` y el
+   mismo `P` puede tener interiores distintos; el 47 mide lo que el borde
+   distingue, no lo que el grafo era.
 
 ## 8. Falsadores
 
@@ -4125,3 +4262,13 @@ tres del 46— la red de cuatro módulos firma `7bda4ecf…`.
 | `Σ w_e R_eff(e) = \|T\| − 1`, y la rueda de 4 terminales da `3` | P-461h |
 | testigos `(rango, dof, β₁, Foster)` = `(3,0,0,2)`, `(3,0,1,2)`, `(1,1,0,1)`, `(6,2,4,3)` | P-461i |
 | la cascada 46a → 46b → 46c y las mutaciones rehasheadas refutan | P-461j |
+| sin fibra interior la estrella y el `Δ` identifican sus tres aristas | P-471a |
+| el camino oculto acopla sus dos aristas; `mezcla_b` separa `(0,1),(1,2)` de las interiores | P-471b |
+| duplicar una conductancia no aumenta `K_f` ni ninguna `R_eff` | P-471c |
+| `ΔK_f < 0` si y solo si la columna del jacobiano no es nula (apéndice: `0`) | P-471d |
+| `c₀ = 0`, `c_s = 1`, `c_{s−1} = −tr` y `(−1)^{s−1} c₁ = s τ` en seis testigos | P-471e |
+| `K_f = −s c₂ / c₁` y `s/K_f ≤ λ₂ ≤ s(s−1)/K_f` certificado por signo | P-471f |
+| la cascada 47a → 47b → 47c y el digest `59cc3c81…` | P-471g |
+| sin banderas el anillo 46 conserva su digest byte a byte | P-471h |
+| la partición de aristas mutada refuta aun rehasheada | P-471i |
+| `K_f` y `P_{Λ_T}` mutados refutan aun rehasheados | P-471j |

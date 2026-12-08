@@ -195,6 +195,9 @@ from protocol.composicion import (  # noqa: E402
     _energia_armonica_schur,
     _curvatura_hiperdual_kron,
     _balance_grados_libertad_kron,
+    _identificabilidad_aristas_kron,
+    _monotonicidad_rayleigh_schur,
+    _espectro_steklov_frontera,
     _HiperDualKron,
     _pseudo_de_la_red,
     _cuadrado_de_la_pseudo,
@@ -14489,6 +14492,9 @@ class TestRedAnillo31(_unittest.TestCase):
         energia_armonica_schur: bool = False,
         curvatura_hiperdual_kron: bool = False,
         balance_grados_libertad_kron: bool = False,
+        identificabilidad_aristas_kron: bool = False,
+        monotonicidad_rayleigh_schur: bool = False,
+        espectro_steklov_frontera: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14626,6 +14632,11 @@ class TestRedAnillo31(_unittest.TestCase):
                 energia_armonica_schur=energia_armonica_schur,
                 curvatura_hiperdual_kron=curvatura_hiperdual_kron,
                 balance_grados_libertad_kron=balance_grados_libertad_kron,
+                identificabilidad_aristas_kron=(
+                    identificabilidad_aristas_kron
+                ),
+                monotonicidad_rayleigh_schur=monotonicidad_rayleigh_schur,
+                espectro_steklov_frontera=espectro_steklov_frontera,
             ),
         )
 
@@ -22972,4 +22983,396 @@ class TestRedAnillo46(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-461j | cascada 46a -> 46b -> 46c y mutaciones "
             "rehasheadas | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo47(_unittest.TestCase):
+    """Falsadores del anillo 47: aristas, Rayleigh-Schur y Steklov."""
+
+    _red = TestRedAnillo43._red
+    _etapa = TestRedAnillo43._etapa
+    _plantilla = TestRedAnillo43._plantilla
+    _procedencia = TestRedAnillo43._procedencia
+
+    _K2 = TestRedAnillo43._K2
+    _K4 = TestRedAnillo43._K4
+    _C4 = TestRedAnillo43._C4
+    _STAR4 = TestRedAnillo46._STAR4
+    _WHEEL5 = TestRedAnillo46._WHEEL5
+
+    _HIBRIDO = ((0, 1), (1, 2), (0, 3), (2, 3))
+    _APENDICE = ((0, 1), (1, 2), (2, 3))
+    _CAMINO = ((0, 1), (1, 2))
+
+    _BASE47 = dict(TestRedAnillo46._BASE46)
+    _BASE47["identificabilidad_aristas_kron"] = True
+    _BASE47["monotonicidad_rayleigh_schur"] = True
+    _BASE47["espectro_steklov_frontera"] = True
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE47))
+
+    def test_p471a_la_frontera_identifica_todas_las_aristas_sin_fibra(
+        self,
+    ) -> None:
+        ide = _identificabilidad_aristas_kron(self._WHEEL5, 5)
+        self.assertEqual(
+            ide.testigos[:2], ("estrella_3", "delta_3")
+        )
+        self.assertEqual(
+            ide.testigos_etiquetas[0], ("identificable",) * 3
+        )
+        self.assertEqual(
+            ide.testigos_etiquetas[1], ("identificable",) * 3
+        )
+        self.assertEqual(ide.testigos_grados[:2], (0, 0))
+        self.assertEqual(ide.testigos_identificables[:2], (3, 3))
+        triangulo = _identificabilidad_aristas_kron(
+            ((0, 1), (0, 2), (1, 2)), 3
+        )
+        self.assertEqual(triangulo.grados_libertad, (0,))
+        self.assertEqual(triangulo.nucleos, ((),))
+        self.assertEqual(triangulo.columnas_nulas, ((),))
+        self.assertEqual(
+            triangulo.etiquetas, (("identificable",) * 3,)
+        )
+        self.assertTrue(triangulo.particion_cierra)
+        self.assertTrue(triangulo.nucleo_cierra)
+        self.assertTrue(triangulo.rango_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-471a | sin fibra interior el 100% de las aristas "
+            "es identificable | Fraction\n"
+        )
+
+    def test_p471b_la_fibra_interior_absorbe_solo_sus_aristas(
+        self,
+    ) -> None:
+        hibrido = _identificabilidad_aristas_kron(self._HIBRIDO, 4)
+        self.assertEqual(
+            hibrido.etiquetas,
+            (
+                (
+                    "identificable",
+                    "acoplada_a_fibra_interior",
+                    "identificable",
+                    "acoplada_a_fibra_interior",
+                ),
+            ),
+        )
+        self.assertEqual(hibrido.identificables, (2,))
+        self.assertEqual(hibrido.acopladas, (2,))
+        self.assertEqual(hibrido.grados_libertad, (1,))
+        self.assertEqual(
+            hibrido.nucleos,
+            (((_Fraction(0), _Fraction(-1), _Fraction(0), _Fraction(1)),),),
+        )
+        # La arista colgante es exactamente la que no toca la frontera.
+        self.assertEqual(hibrido.columnas_nulas, ((),))
+        camino = _identificabilidad_aristas_kron(self._CAMINO, 3)
+        self.assertEqual(
+            camino.etiquetas, (("identificable", "identificable"),)
+        )
+        testigos = _identificabilidad_aristas_kron(self._WHEEL5, 5)
+        self.assertEqual(
+            testigos.testigos_etiquetas[2],
+            ("acoplada_a_fibra_interior",) * 2,
+        )
+        self.assertEqual(
+            testigos.testigos_etiquetas[4],
+            (
+                "identificable",
+                "identificable",
+                "acoplada_a_fibra_interior",
+                "acoplada_a_fibra_interior",
+            ),
+        )
+        self.assertEqual(testigos.testigos_grados[2:5], (1, 2, 1))
+        self.assertTrue(testigos.particion_cierra)
+        self.assertTrue(testigos.nucleo_cierra)
+        self.assertTrue(testigos.rango_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-471b | en el hibrido (0,1),(1,2) son "
+            "identificables y las aristas al interior 3 absorben el nucleo | "
+            "Fraction\n"
+        )
+
+    def test_p471c_la_conductancia_duplicada_no_aumenta_la_resistencia(
+        self,
+    ) -> None:
+        mono = _monotonicidad_rayleigh_schur(self._WHEEL5, 5)
+        for indice in range(len(mono.componentes)):
+            for delta in mono.deltas[indice]:
+                self.assertLessEqual(delta, 0, indice)
+            for arista in range(mono.aristas[indice]):
+                for nueva, previa in zip(
+                    mono.resistencias_perturbadas[indice][arista],
+                    mono.resistencias[indice],
+                ):
+                    self.assertLessEqual(nueva, previa, indice)
+        self.assertTrue(mono.monotonia_cierra)
+        self.assertTrue(mono.resistencia_cierra)
+        self.assertEqual(mono.monotonias, (True,))
+        self.assertEqual(mono.resistencias_monotonas, (True,))
+        _sys.stderr.write(
+            "MEDICION | P-471c | K_f(2 w_e) <= K_f(w) y R_eff no crece en "
+            "cada arista | Fraction\n"
+        )
+
+    def test_p471d_el_incremento_estricto_es_la_columna_no_nula(
+        self,
+    ) -> None:
+        for aristas, numero in (
+            (self._WHEEL5, 5),
+            (self._HIBRIDO, 4),
+            (self._APENDICE, 4),
+        ):
+            mono = _monotonicidad_rayleigh_schur(aristas, numero)
+            for indice in range(len(mono.componentes)):
+                flojas = tuple(
+                    arista
+                    for arista in range(mono.aristas[indice])
+                    if not mono.estrictos[indice][arista]
+                )
+                self.assertEqual(
+                    flojas, mono.columnas_nulas[indice], (aristas, numero)
+                )
+        apendice = _monotonicidad_rayleigh_schur(self._APENDICE, 4)
+        self.assertEqual(apendice.deltas, ((-_Fraction(1), -_Fraction(1), _Fraction(0)),))
+        self.assertEqual(apendice.estrictos, ((True, True, False),))
+        self.assertEqual(apendice.columnas_nulas, ((2,),))
+        self.assertTrue(mono.estricto_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-471d | dK_f < 0 si y solo si J[:, e] != 0; el "
+            "apendice da delta 0 | Fraction\n"
+        )
+
+    def test_p471e_el_polinomio_de_steklov_y_la_traza(self) -> None:
+        steklov = _espectro_steklov_frontera(self._WHEEL5, 5)
+        esperados = (
+            (_Fraction(0), _Fraction(1), _Fraction(-2), _Fraction(1)),
+            (_Fraction(0), _Fraction(9), _Fraction(-6), _Fraction(1)),
+            (_Fraction(0), _Fraction(-1), _Fraction(1)),
+            (
+                _Fraction(0),
+                _Fraction(-45),
+                _Fraction(39),
+                _Fraction(-11),
+                _Fraction(1),
+            ),
+            (_Fraction(0), _Fraction(6), _Fraction(-5), _Fraction(1)),
+            (_Fraction(0), _Fraction(3), _Fraction(-4), _Fraction(1)),
+        )
+        self.assertEqual(steklov.testigos_polinomios, esperados)
+        for indice, polinomio in enumerate(steklov.polinomios):
+            lado = steklov.grados[indice]
+            self.assertEqual(len(polinomio), lado + 1, indice)
+            self.assertEqual(polinomio[0], 0, indice)
+            self.assertEqual(polinomio[lado], 1, indice)
+            self.assertEqual(
+                polinomio[lado - 1], -steklov.trazas[indice], indice
+            )
+            self.assertEqual(
+                (-1) ** (lado - 1) * polinomio[1],
+                lado * steklov.taus[indice],
+                indice,
+            )
+        self.assertTrue(steklov.espectro_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-471e | c0 = 0, c_s = 1, -c_{s-1} = traza y "
+            "(-1)^{s-1} c1 = s tau | Fraction\n"
+        )
+
+    def test_p471f_kirchhoff_de_frontera_y_cota_de_rayleigh(self) -> None:
+        steklov = _espectro_steklov_frontera(self._WHEEL5, 5)
+        for indice, lado in enumerate(steklov.grados):
+            if lado < 2:
+                continue
+            polinomio = steklov.polinomios[indice]
+            self.assertNotEqual(polinomio[1], 0, indice)
+            formula = -_Fraction(lado) * polinomio[2] / polinomio[1]
+            self.assertEqual(formula, steklov.kirchhoff[indice], indice)
+            self.assertEqual(
+                formula, steklov.kirchhoff_formula[indice], indice
+            )
+            inferior = _Fraction(lado) / steklov.kirchhoff[indice]
+            superior = (
+                _Fraction(lado * (lado - 1)) / steklov.kirchhoff[indice]
+            )
+            self.assertEqual(inferior, steklov.cotas_inferiores[indice])
+            self.assertEqual(superior, steklov.cotas_superiores[indice])
+            self.assertGreater(inferior, 0, indice)
+            self.assertLessEqual(inferior, superior, indice)
+            resto = polinomio[1:]
+            valor = _Fraction(0)
+            for coeficiente in reversed(resto):
+                valor = valor * inferior + coeficiente
+            self.assertGreaterEqual(
+                (-1) ** (lado - 1) * valor, 0, indice
+            )
+        self.assertTrue(steklov.kirchhoff_cierra)
+        self.assertTrue(steklov.rayleigh_cierra)
+        self.assertEqual(
+            steklov.testigos_kirchhoff,
+            (
+                _Fraction(6),
+                _Fraction(2),
+                _Fraction(2),
+                _Fraction(52, 15),
+                _Fraction(5, 2),
+                _Fraction(4),
+            ),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-471f | K_f = -s c2 / c1 y s/K_f certifica la "
+            "cota de Rayleigh | Fraction\n"
+        )
+
+    def test_p471g_la_cascada_es_estricta(self) -> None:
+        with self.assertRaises(ContratoViolado):
+            self._red(4, identificabilidad_aristas_kron=True)
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                energia_armonica_schur=True,
+                curvatura_hiperdual_kron=True,
+                balance_grados_libertad_kron=True,
+                monotonicidad_rayleigh_schur=True,
+            )
+        with self.assertRaises(ContratoViolado):
+            self._red(
+                4,
+                energia_armonica_schur=True,
+                curvatura_hiperdual_kron=True,
+                balance_grados_libertad_kron=True,
+                identificabilidad_aristas_kron=True,
+                espectro_steklov_frontera=True,
+            )
+        red = self._completa()
+        self.assertEqual(
+            red.digest(),
+            "59cc3c819edb48c06e3488b967a47e6e0f788d61ea68c4f026ddf5d7d1fa204c",
+        )
+        cuerpo = a_dict_red(red)
+        for clave in (
+            "identificabilidad_aristas_kron",
+            "monotonicidad_rayleigh_schur",
+            "espectro_steklov_frontera",
+        ):
+            self.assertTrue(cuerpo["flujo_tipado"][clave], clave)
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for clave in (
+            "id_aristas_etiquetas",
+            "monotonia_deltas",
+            "steklov_polinomios",
+        ):
+            self.assertIn(clave, descomposicion)
+        self.assertEqual(
+            desde_dict_red(_json.loads(_json.dumps(cuerpo))).digest(),
+            red.digest(),
+        )
+        _sys.stderr.write(
+            "MEDICION | P-471g | cascada 47a -> 47b -> 47c estricta y "
+            "digest 59cc3c... | ContratoViolado\n"
+        )
+
+    def test_p471h_sin_banderas_el_anillo_46_es_byte_a_byte(self) -> None:
+        red = self._red(
+            4,
+            **dict(TestRedAnillo46._BASE46),
+        )
+        self.assertEqual(
+            red.digest(),
+            "7bda4ecf57784374c1cc874a947646f8625978ea314f6baa8b888ea896fb2ee8",
+        )
+        cuerpo = a_dict_red(red)
+        descomposicion = cuerpo["descomposiciones_mobius"][0]
+        for prefijo in ("id_aristas_", "monotonia_", "steklov_"):
+            self.assertFalse(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        self.assertNotIn("identificabilidad_aristas_kron", cuerpo["flujo_tipado"])
+        _sys.stderr.write(
+            "MEDICION | P-471h | sin banderas el anillo 46 conserva su "
+            "digest exacto | Fraction\n"
+        )
+
+    def test_p471i_el_verificador_refuta_la_clasificacion_mutada(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        etiquetas = (
+            ("id_aristas_etiquetas", "identificable"),
+            ("id_aristas_testigos_etiquetas", "acoplada_a_fibra_interior"),
+        )
+        for clave, valor in etiquetas:
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            des[clave][0][0] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        plantilla.verificar_red(a_dict_red(red), procedencia)
+        _sys.stderr.write(
+            "MEDICION | P-471i | la particion de aristas mutada refuta aun "
+            "rehasheada | ContratoViolado\n"
+        )
+
+    def test_p471j_el_verificador_refuta_kirchhoff_y_polinomio(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        mutaciones = (
+            ("monotonia_kirchhoff", (0,), [99, 1]),
+            ("monotonia_deltas", (0,), [99, 1]),
+            ("steklov_kirchhoff", (0,), [99, 1]),
+            ("steklov_polinomios", (0, 1), [99, 1]),
+            ("steklov_cotas_inferiores", (0,), [99, 1]),
+        )
+        for clave, ruta, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            destino = des[clave]
+            for paso in ruta[:-1]:
+                destino = destino[paso]
+            destino[ruta[-1]] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        plantilla.verificar_red(a_dict_red(red), procedencia)
+        _sys.stderr.write(
+            "MEDICION | P-471j | K_f y P_{Lambda_T}(t) mutados refutan aun "
+            "rehasheados | ContratoViolado\n"
         )

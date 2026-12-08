@@ -17987,6 +17987,837 @@ def _balance_grados_libertad_kron_dict(
     }
 
 
+def _nucleo_exacto_dict(
+    matriz: Sequence[Sequence[object]], columnas: int
+) -> Tuple[Tuple[Fraction, ...], ...]:
+    if columnas < 0:
+        raise ValueError("el nucleo pide columnas negativas")
+    filas = len(matriz)
+    trabajo = [[Fraction(valor) for valor in fila] for fila in matriz]
+    if any(len(fila) != columnas for fila in trabajo):
+        raise ValueError("la matriz del nucleo no es rectangular")
+    pivotes: List[int] = []
+    rango = 0
+    for columna in range(columnas):
+        pivote = None
+        for fila in range(rango, filas):
+            if trabajo[fila][columna] != 0:
+                pivote = fila
+                break
+        if pivote is None:
+            continue
+        trabajo[rango], trabajo[pivote] = (
+            trabajo[pivote],
+            trabajo[rango],
+        )
+        pivote_valor = trabajo[rango][columna]
+        trabajo[rango] = [
+            valor / pivote_valor for valor in trabajo[rango]
+        ]
+        for fila in range(filas):
+            if fila == rango:
+                continue
+            factor = trabajo[fila][columna]
+            if factor == 0:
+                continue
+            trabajo[fila] = [
+                trabajo[fila][indice]
+                - factor * trabajo[rango][indice]
+                for indice in range(columnas)
+            ]
+        pivotes.append(columna)
+        rango += 1
+        if rango == filas:
+            break
+    libres = [
+        columna for columna in range(columnas) if columna not in pivotes
+    ]
+    base: List[Tuple[Fraction, ...]] = []
+    for libre in libres:
+        vector = [Fraction(0)] * columnas
+        vector[libre] = Fraction(1)
+        for fila, columna in enumerate(pivotes):
+            vector[columna] = -trabajo[fila][libre]
+        base.append(tuple(vector))
+    return tuple(base)
+
+
+def _polinomio_caracteristico_racional_dict(
+    matriz: Sequence[Sequence[Fraction]],
+) -> Tuple[Fraction, ...]:
+    tamano = len(matriz)
+    if any(len(fila) != tamano for fila in matriz):
+        raise ValueError("la matriz del polinomio no es cuadrada")
+    ascendentes = [Fraction(0)] * (tamano + 1)
+    if tamano == 0:
+        ascendentes[0] = Fraction(1)
+        return tuple(ascendentes)
+
+    def producto(
+        izquierda: Sequence[Sequence[Fraction]],
+        derecha: Sequence[Sequence[Fraction]],
+    ) -> List[List[Fraction]]:
+        return [
+            [
+                sum(
+                    (
+                        izquierda[fila][intermedio]
+                        * derecha[intermedio][columna]
+                        for intermedio in range(tamano)
+                    ),
+                    Fraction(0),
+                )
+                for columna in range(tamano)
+            ]
+            for fila in range(tamano)
+        ]
+
+    actual = [
+        [Fraction(1 if fila == columna else 0) for columna in range(tamano)]
+        for fila in range(tamano)
+    ]
+    potencias = [Fraction(0)] * (tamano + 1)
+    for orden in range(1, tamano + 1):
+        actual = producto(actual, matriz)
+        potencias[orden] = sum(
+            (actual[fila][fila] for fila in range(tamano)), Fraction(0)
+        )
+    ascendentes[tamano] = Fraction(1)
+    for orden in range(1, tamano + 1):
+        suma = potencias[orden] + sum(
+            (
+                ascendentes[tamano - orden + indice] * potencias[indice]
+                for indice in range(1, orden)
+            ),
+            Fraction(0),
+        )
+        ascendentes[tamano - orden] = -suma / orden
+    return tuple(ascendentes)
+
+
+def _kirchhoff_de_frontera_dict(
+    reducido: Sequence[Sequence[Fraction]],
+) -> Fraction:
+    return sum(_resistencias_del_reducido_dict(reducido), Fraction(0))
+
+
+def _clasificar_aristas_kron_dict(
+    locales: Sequence[Tuple[int, int]],
+    componente: Sequence[int],
+    terminales: Sequence[int],
+) -> Tuple[
+    int,
+    Tuple[Tuple[Fraction, ...], ...],
+    Tuple[str, ...],
+    Tuple[int, ...],
+]:
+    jacobiano, _pares = _jacobiano_de_la_reduccion_dict(
+        locales, componente, terminales
+    )
+    cantidad = len(locales)
+    filas = len(jacobiano)
+    rango = _rango_exacto_dict(jacobiano)
+    nucleo = _nucleo_exacto_dict(jacobiano, cantidad)
+    etiquetas: List[str] = []
+    for arista in range(cantidad):
+        if all(vector[arista] == 0 for vector in nucleo):
+            etiquetas.append("identificable")
+        else:
+            etiquetas.append("acoplada_a_fibra_interior")
+    columnas_nulas = tuple(
+        arista
+        for arista in range(cantidad)
+        if all(jacobiano[fila][arista] == 0 for fila in range(filas))
+    )
+    return rango, nucleo, tuple(etiquetas), columnas_nulas
+
+
+def _identificabilidad_aristas_kron_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares_totales: List[int] = []
+    rangos: List[int] = []
+    grados: List[int] = []
+    nucleos: List[List[List[List[int]]]] = []
+    etiquetas: List[List[str]] = []
+    identificables: List[int] = []
+    acopladas: List[int] = []
+    nulas: List[List[int]] = []
+    particion_cierra = True
+    nucleo_cierra = True
+    rango_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        jacobiano, pares = _jacobiano_de_la_reduccion_dict(
+            locales, componente, elegidas
+        )
+        cantidad = len(locales)
+        filas = len(jacobiano)
+        rango, nucleo, marcas, columnas_nulas = (
+            _clasificar_aristas_kron_dict(locales, componente, elegidas)
+        )
+        terminales.append(
+            [componente[posicion] for posicion in elegidas]
+        )
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        pares_totales.append(len(pares))
+        rangos.append(rango)
+        grados.append(cantidad - rango)
+        nucleos.append(
+            [
+                [_fraccion_dict(valor) for valor in vector]
+                for vector in nucleo
+            ]
+        )
+        etiquetas.append(list(marcas))
+        identificables.append(
+            sum(1 for marca in marcas if marca == "identificable")
+        )
+        acopladas.append(
+            sum(
+                1
+                for marca in marcas
+                if marca == "acoplada_a_fibra_interior"
+            )
+        )
+        nulas.append(list(columnas_nulas))
+        if len(nucleo) != cantidad - rango:
+            nucleo_cierra = False
+        for vector in nucleo:
+            for fila in range(filas):
+                producto = sum(
+                    (
+                        jacobiano[fila][columna] * vector[columna]
+                        for columna in range(cantidad)
+                    ),
+                    Fraction(0),
+                )
+                if producto != 0:
+                    nucleo_cierra = False
+        for arista in range(cantidad):
+            menor = [
+                [
+                    jacobiano[fila][columna]
+                    for columna in range(cantidad)
+                    if columna != arista
+                ]
+                for fila in range(filas)
+            ]
+            esperada = (
+                "identificable"
+                if _rango_exacto_dict(menor) == rango - 1
+                else "acoplada_a_fibra_interior"
+            )
+            if esperada != marcas[arista]:
+                rango_cierra = False
+        if identificables[-1] + acopladas[-1] != cantidad:
+            particion_cierra = False
+        for arista in columnas_nulas:
+            if marcas[arista] != "acoplada_a_fibra_interior":
+                particion_cierra = False
+    testigos = (
+        (
+            "estrella_3",
+            4,
+            ((0, 3), (1, 3), (2, 3)),
+            (0, 1, 2),
+            ("identificable",) * 3,
+        ),
+        (
+            "delta_3",
+            3,
+            ((0, 1), (0, 2), (1, 2)),
+            (0, 1, 2),
+            ("identificable",) * 3,
+        ),
+        (
+            "camino_oculto",
+            3,
+            ((0, 1), (1, 2)),
+            (0, 2),
+            ("acoplada_a_fibra_interior",) * 2,
+        ),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+            ("acoplada_a_fibra_interior",) * 8,
+        ),
+        (
+            "mezcla_b",
+            4,
+            ((0, 1), (1, 2), (0, 3), (2, 3)),
+            (0, 1, 2),
+            (
+                "identificable",
+                "identificable",
+                "acoplada_a_fibra_interior",
+                "acoplada_a_fibra_interior",
+            ),
+        ),
+        (
+            "apendice",
+            4,
+            ((0, 1), (1, 2), (2, 3)),
+            (0, 1, 2),
+            (
+                "identificable",
+                "identificable",
+                "acoplada_a_fibra_interior",
+            ),
+        ),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_aristas: List[int] = []
+    testigos_terminales: List[List[int]] = []
+    testigos_etiquetas: List[List[str]] = []
+    testigos_identificables: List[int] = []
+    testigos_grados: List[int] = []
+    for nombre, tamano, locales, elegidas, esperadas in testigos:
+        componente = tuple(range(tamano))
+        rango, _nucleo, marcas, _nulas = _clasificar_aristas_kron_dict(
+            locales, componente, elegidas
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_aristas.append(len(locales))
+        testigos_terminales.append(list(elegidas))
+        testigos_etiquetas.append(list(marcas))
+        testigos_identificables.append(
+            sum(1 for marca in marcas if marca == "identificable")
+        )
+        testigos_grados.append(len(locales) - rango)
+        if marcas != esperadas:
+            particion_cierra = False
+    return {
+        "id_aristas_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "id_aristas_terminales": terminales,
+        "id_aristas_vertices": vertices,
+        "id_aristas_total": cardinalidades,
+        "id_aristas_pares": pares_totales,
+        "id_aristas_rangos": rangos,
+        "id_aristas_dof": grados,
+        "id_aristas_nucleos": nucleos,
+        "id_aristas_etiquetas": etiquetas,
+        "id_aristas_identificables": identificables,
+        "id_aristas_acopladas": acopladas,
+        "id_aristas_columnas_nulas": nulas,
+        "id_aristas_testigos": nombres,
+        "id_aristas_testigos_vertices": testigos_vertices,
+        "id_aristas_testigos_aristas": testigos_aristas,
+        "id_aristas_testigos_terminales": testigos_terminales,
+        "id_aristas_testigos_etiquetas": testigos_etiquetas,
+        "id_aristas_testigos_identificables": testigos_identificables,
+        "id_aristas_testigos_grados": testigos_grados,
+        "id_aristas_particion_cierra": particion_cierra,
+        "id_aristas_nucleo_cierra": nucleo_cierra,
+        "id_aristas_rango_cierra": rango_cierra,
+    }
+
+
+def _monotonicidad_rayleigh_schur_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares_totales: List[int] = []
+    kirchhoff: List[List[int]] = []
+    kirchhoff_perturbado: List[List[List[int]]] = []
+    deltas: List[List[List[int]]] = []
+    estrictos: List[List[bool]] = []
+    nulas: List[List[int]] = []
+    resistencias: List[List[List[int]]] = []
+    resistencias_perturbadas: List[List[List[List[int]]]] = []
+    monotonias: List[bool] = []
+    resistencias_monotonas: List[bool] = []
+    monotonia_cierra = True
+    estricto_cierra = True
+    resistencia_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        cantidad = len(locales)
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        base, _pares = _seccion_de_la_reduccion_dict(
+            laplaciano, elegidas
+        )
+        base_resistencias = _resistencias_del_reducido_dict(base)
+        base_kirchhoff = _kirchhoff_de_frontera_dict(base)
+        _rango, _nucleo, _marcas, columnas_nulas = (
+            _clasificar_aristas_kron_dict(locales, componente, elegidas)
+        )
+        jacobiano, pares = _jacobiano_de_la_reduccion_dict(
+            locales, componente, elegidas
+        )
+        posicion = {
+            vertice: orden for orden, vertice in enumerate(componente)
+        }
+        filas = len(jacobiano)
+        valores: List[List[int]] = []
+        caidas: List[List[int]] = []
+        marcas: List[bool] = []
+        resistencias_arista: List[List[List[int]]] = []
+        monotona = True
+        monotona_resistencia = True
+        for arista in range(cantidad):
+            ponderadas = [
+                (
+                    posicion[primero],
+                    posicion[segundo],
+                    Fraction(2 if orden == arista else 1),
+                )
+                for orden, (primero, segundo) in enumerate(locales)
+            ]
+            laplaciano_perturbado = _laplaciano_ponderado_dict(
+                tamano, ponderadas
+            )
+            reducido = _schur_exacto_dict(laplaciano_perturbado, elegidas)
+            resistencias_nuevas = _resistencias_del_reducido_dict(reducido)
+            kirchhoff_nuevo = _kirchhoff_de_frontera_dict(reducido)
+            caida = kirchhoff_nuevo - base_kirchhoff
+            valores.append(_fraccion_dict(kirchhoff_nuevo))
+            caidas.append(_fraccion_dict(caida))
+            marcas.append(caida < 0)
+            resistencias_arista.append(
+                [_fraccion_dict(valor) for valor in resistencias_nuevas]
+            )
+            columna_nula = all(
+                jacobiano[fila][arista] == 0 for fila in range(filas)
+            )
+            if (caida < 0) != (not columna_nula):
+                estricto_cierra = False
+            if caida > 0:
+                monotona = False
+            if any(
+                nueva > previa
+                for nueva, previa in zip(
+                    resistencias_nuevas, base_resistencias
+                )
+            ):
+                monotona_resistencia = False
+        if not monotona:
+            monotonia_cierra = False
+        if not monotona_resistencia:
+            resistencia_cierra = False
+        if tuple(
+            arista for arista in range(cantidad) if not marcas[arista]
+        ) != columnas_nulas:
+            estricto_cierra = False
+        terminales.append([componente[posicion] for posicion in elegidas])
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        pares_totales.append(len(pares))
+        kirchhoff.append(_fraccion_dict(base_kirchhoff))
+        kirchhoff_perturbado.append(valores)
+        deltas.append(caidas)
+        estrictos.append(marcas)
+        nulas.append(list(columnas_nulas))
+        resistencias.append(
+            [_fraccion_dict(valor) for valor in base_resistencias]
+        )
+        resistencias_perturbadas.append(resistencias_arista)
+        monotonias.append(monotona)
+        resistencias_monotonas.append(monotona_resistencia)
+    testigos = (
+        (
+            "estrella_3",
+            4,
+            ((0, 3), (1, 3), (2, 3)),
+            (0, 1, 2),
+            (Fraction(-1),) * 3,
+        ),
+        (
+            "delta_3",
+            3,
+            ((0, 1), (0, 2), (1, 2)),
+            (0, 1, 2),
+            (Fraction(-2, 5),) * 3,
+        ),
+        (
+            "camino_oculto",
+            3,
+            ((0, 1), (1, 2)),
+            (0, 2),
+            (Fraction(-1, 2),) * 2,
+        ),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+            (Fraction(-136, 345),) * 4 + (Fraction(-59, 330),) * 4,
+        ),
+        (
+            "mezcla_b",
+            4,
+            ((0, 1), (1, 2), (0, 3), (2, 3)),
+            (0, 1, 2),
+            (
+                Fraction(-1, 2),
+                Fraction(-1, 2),
+                Fraction(-3, 14),
+                Fraction(-3, 14),
+            ),
+        ),
+        (
+            "apendice",
+            4,
+            ((0, 1), (1, 2), (2, 3)),
+            (0, 1, 2),
+            (Fraction(-1), Fraction(-1), Fraction(0)),
+        ),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_aristas: List[int] = []
+    testigos_terminales: List[List[int]] = []
+    testigos_kirchhoff: List[List[int]] = []
+    testigos_deltas: List[List[List[int]]] = []
+    testigos_estrictos: List[List[bool]] = []
+    for nombre, tamano, locales, elegidas, esperadas in testigos:
+        componente = tuple(range(tamano))
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        base, _pares = _seccion_de_la_reduccion_dict(
+            laplaciano, elegidas
+        )
+        base_kirchhoff = _kirchhoff_de_frontera_dict(base)
+        caidas: List[Fraction] = []
+        for arista in range(len(locales)):
+            ponderadas = [
+                (
+                    primero,
+                    segundo,
+                    Fraction(2 if orden == arista else 1),
+                )
+                for orden, (primero, segundo) in enumerate(locales)
+            ]
+            reducido = _schur_exacto_dict(
+                _laplaciano_ponderado_dict(tamano, ponderadas), elegidas
+            )
+            caidas.append(
+                _kirchhoff_de_frontera_dict(reducido) - base_kirchhoff
+            )
+        marcas = tuple(caida < 0 for caida in caidas)
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_aristas.append(len(locales))
+        testigos_terminales.append(list(elegidas))
+        testigos_kirchhoff.append(_fraccion_dict(base_kirchhoff))
+        testigos_deltas.append([_fraccion_dict(caida) for caida in caidas])
+        testigos_estrictos.append(list(marcas))
+        if tuple(caidas) != esperadas:
+            monotonia_cierra = False
+        if marcas != tuple(caida < 0 for caida in esperadas):
+            estricto_cierra = False
+    return {
+        "monotonia_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "monotonia_terminales": terminales,
+        "monotonia_vertices": vertices,
+        "monotonia_aristas": cardinalidades,
+        "monotonia_pares": pares_totales,
+        "monotonia_kirchhoff": kirchhoff,
+        "monotonia_kirchhoff_perturbado": kirchhoff_perturbado,
+        "monotonia_deltas": deltas,
+        "monotonia_estrictos": estrictos,
+        "monotonia_columnas_nulas": nulas,
+        "monotonia_resistencias": resistencias,
+        "monotonia_resistencias_perturbadas": resistencias_perturbadas,
+        "monotonia_componentes_monotonas": monotonias,
+        "monotonia_resistencias_monotonas": resistencias_monotonas,
+        "monotonia_testigos": nombres,
+        "monotonia_testigos_vertices": testigos_vertices,
+        "monotonia_testigos_aristas": testigos_aristas,
+        "monotonia_testigos_terminales": testigos_terminales,
+        "monotonia_testigos_kirchhoff": testigos_kirchhoff,
+        "monotonia_testigos_deltas": testigos_deltas,
+        "monotonia_testigos_estrictos": testigos_estrictos,
+        "monotonia_monotonia_cierra": monotonia_cierra,
+        "monotonia_estricto_cierra": estricto_cierra,
+        "monotonia_resistencia_cierra": resistencia_cierra,
+    }
+
+
+def _espectro_steklov_frontera_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    interiores: List[int] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    pares_totales: List[int] = []
+    grados: List[int] = []
+    polinomios: List[List[List[int]]] = []
+    trazas: List[List[int]] = []
+    taus: List[List[int]] = []
+    kirchhoff: List[List[int]] = []
+    formulas: List[List[int]] = []
+    inferiores: List[List[int]] = []
+    superiores: List[List[int]] = []
+    certificados: List[bool] = []
+    espectro_cierra = True
+    kirchhoff_cierra = True
+    rayleigh_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        laplaciano = _laplaciano_de_componente_dict(locales, componente)
+        reducido, pares = _seccion_de_la_reduccion_dict(
+            laplaciano, elegidas
+        )
+        lado = len(elegidas)
+        polinomio = _polinomio_caracteristico_racional_dict(reducido)
+        traza = sum(
+            (reducido[posicion][posicion] for posicion in range(lado)),
+            Fraction(0),
+        )
+        tau = _cofactor_de_laplaciano_dict(reducido)
+        base_kirchhoff = _kirchhoff_de_frontera_dict(reducido)
+        formula = Fraction(0)
+        inferior = Fraction(0)
+        superior = Fraction(0)
+        certificado = True
+        if lado >= 2:
+            if polinomio[0] != 0 or polinomio[lado] != 1:
+                espectro_cierra = False
+            if polinomio[lado - 1] != -traza:
+                espectro_cierra = False
+            if polinomio[1] != (-1) ** (lado - 1) * lado * tau:
+                espectro_cierra = False
+            if polinomio[1] == 0:
+                espectro_cierra = False
+                formula = Fraction(0)
+            else:
+                formula = -Fraction(lado) * polinomio[2] / polinomio[1]
+            if formula != base_kirchhoff:
+                kirchhoff_cierra = False
+            if base_kirchhoff > 0:
+                inferior = Fraction(lado) / base_kirchhoff
+                superior = Fraction(lado * (lado - 1)) / base_kirchhoff
+            resto = polinomio[1:]
+            valor = Fraction(0)
+            for coeficiente in reversed(resto):
+                valor = valor * inferior + coeficiente
+            certificado = (-1) ** (lado - 1) * valor >= 0
+            if not certificado:
+                rayleigh_cierra = False
+            if not (inferior <= superior and inferior > 0):
+                rayleigh_cierra = False
+        else:
+            if polinomio != (Fraction(0), Fraction(1)):
+                espectro_cierra = False
+            if base_kirchhoff != 0:
+                kirchhoff_cierra = False
+        terminales.append([componente[posicion] for posicion in elegidas])
+        interiores.append(tamano - lado)
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        pares_totales.append(len(pares))
+        grados.append(lado)
+        polinomios.append([_fraccion_dict(valor) for valor in polinomio])
+        trazas.append(_fraccion_dict(traza))
+        taus.append(_fraccion_dict(tau))
+        kirchhoff.append(_fraccion_dict(base_kirchhoff))
+        formulas.append(_fraccion_dict(formula))
+        inferiores.append(_fraccion_dict(inferior))
+        superiores.append(_fraccion_dict(superior))
+        certificados.append(certificado)
+    testigos = (
+        (
+            "estrella_3",
+            4,
+            ((0, 3), (1, 3), (2, 3)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(1), Fraction(-2), Fraction(1)),
+            Fraction(6),
+            Fraction(1, 2),
+            Fraction(1),
+        ),
+        (
+            "delta_3",
+            3,
+            ((0, 1), (0, 2), (1, 2)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(9), Fraction(-6), Fraction(1)),
+            Fraction(2),
+            Fraction(3, 2),
+            Fraction(3),
+        ),
+        (
+            "camino_oculto",
+            3,
+            ((0, 1), (1, 2)),
+            (0, 2),
+            (Fraction(0), Fraction(-1), Fraction(1)),
+            Fraction(2),
+            Fraction(1),
+            Fraction(1),
+        ),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+            (
+                Fraction(0),
+                Fraction(-45),
+                Fraction(39),
+                Fraction(-11),
+                Fraction(1),
+            ),
+            Fraction(52, 15),
+            Fraction(15, 13),
+            Fraction(45, 13),
+        ),
+        (
+            "mezcla_b",
+            4,
+            ((0, 1), (1, 2), (0, 3), (2, 3)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(6), Fraction(-5), Fraction(1)),
+            Fraction(5, 2),
+            Fraction(6, 5),
+            Fraction(12, 5),
+        ),
+        (
+            "apendice",
+            4,
+            ((0, 1), (1, 2), (2, 3)),
+            (0, 1, 2),
+            (Fraction(0), Fraction(3), Fraction(-4), Fraction(1)),
+            Fraction(4),
+            Fraction(3, 4),
+            Fraction(3, 2),
+        ),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_terminales: List[List[int]] = []
+    testigos_polinomios: List[List[List[int]]] = []
+    testigos_kirchhoff: List[List[int]] = []
+    testigos_inferiores: List[List[int]] = []
+    testigos_superiores: List[List[int]] = []
+    for (
+        nombre,
+        tamano,
+        locales,
+        elegidas,
+        polinomio_esperado,
+        kirchhoff_esperado,
+        inferior_esperada,
+        superior_esperada,
+    ) in testigos:
+        componente = tuple(range(tamano))
+        reducido, _pares = _seccion_de_la_reduccion_dict(
+            _laplaciano_de_componente_dict(locales, componente), elegidas
+        )
+        lado = len(elegidas)
+        polinomio = _polinomio_caracteristico_racional_dict(reducido)
+        base_kirchhoff = _kirchhoff_de_frontera_dict(reducido)
+        inferior = (
+            Fraction(lado) / base_kirchhoff if lado >= 2 else Fraction(0)
+        )
+        superior = (
+            Fraction(lado * (lado - 1)) / base_kirchhoff
+            if lado >= 2
+            else Fraction(0)
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_terminales.append(list(elegidas))
+        testigos_polinomios.append(
+            [_fraccion_dict(valor) for valor in polinomio]
+        )
+        testigos_kirchhoff.append(_fraccion_dict(base_kirchhoff))
+        testigos_inferiores.append(_fraccion_dict(inferior))
+        testigos_superiores.append(_fraccion_dict(superior))
+        if polinomio != polinomio_esperado:
+            espectro_cierra = False
+        if base_kirchhoff != kirchhoff_esperado:
+            kirchhoff_cierra = False
+        if inferior != inferior_esperada or superior != superior_esperada:
+            rayleigh_cierra = False
+    return {
+        "steklov_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "steklov_terminales": terminales,
+        "steklov_interiores": interiores,
+        "steklov_vertices": vertices,
+        "steklov_aristas": cardinalidades,
+        "steklov_pares": pares_totales,
+        "steklov_grados": grados,
+        "steklov_polinomios": polinomios,
+        "steklov_trazas": trazas,
+        "steklov_taus": taus,
+        "steklov_kirchhoff": kirchhoff,
+        "steklov_kirchhoff_formula": formulas,
+        "steklov_cotas_inferiores": inferiores,
+        "steklov_cotas_superiores": superiores,
+        "steklov_certificados": certificados,
+        "steklov_testigos": nombres,
+        "steklov_testigos_vertices": testigos_vertices,
+        "steklov_testigos_terminales": testigos_terminales,
+        "steklov_testigos_polinomios": testigos_polinomios,
+        "steklov_testigos_kirchhoff": testigos_kirchhoff,
+        "steklov_testigos_cotas_inferiores": testigos_inferiores,
+        "steklov_testigos_cotas_superiores": testigos_superiores,
+        "steklov_espectro_cierra": espectro_cierra,
+        "steklov_kirchhoff_cierra": kirchhoff_cierra,
+        "steklov_rayleigh_cierra": rayleigh_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -18110,6 +18941,9 @@ def _descomposicion_mobius_de_corte(
     con_energia_armonica: bool = False,
     con_curvatura_hiperdual: bool = False,
     con_balance_grados: bool = False,
+    con_identificabilidad_aristas: bool = False,
+    con_monotonicidad_rayleigh: bool = False,
+    con_espectro_steklov: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -18264,6 +19098,9 @@ def _descomposicion_mobius_de_corte(
     armonica_kron = None
     curvatura_kron = None
     balance_kron = None
+    identificabilidad_kron = None
+    monotonia_kron = None
+    steklov_kron = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -18708,6 +19545,16 @@ def _descomposicion_mobius_de_corte(
         balance_kron = _balance_grados_libertad_kron_dict(
             aristas_nervio, k
         )
+    if con_identificabilidad_aristas:
+        identificabilidad_kron = _identificabilidad_aristas_kron_dict(
+            aristas_nervio, k
+        )
+    if con_monotonicidad_rayleigh:
+        monotonia_kron = _monotonicidad_rayleigh_schur_dict(
+            aristas_nervio, k
+        )
+    if con_espectro_steklov:
+        steklov_kron = _espectro_steklov_frontera_dict(aristas_nervio, k)
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -19454,6 +20301,15 @@ def _descomposicion_mobius_de_corte(
     if balance_kron is not None:
         for clave, valor in balance_kron.items():
             cuerpo[clave] = valor
+    if identificabilidad_kron is not None:
+        for clave, valor in identificabilidad_kron.items():
+            cuerpo[clave] = valor
+    if monotonia_kron is not None:
+        for clave, valor in monotonia_kron.items():
+            cuerpo[clave] = valor
+    if steklov_kron is not None:
+        for clave, valor in steklov_kron.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -19580,6 +20436,9 @@ def _analisis_cortes_red(
     energia_armonica_schur: bool = False,
     curvatura_hiperdual_kron: bool = False,
     balance_grados_libertad_kron: bool = False,
+    identificabilidad_aristas_kron: bool = False,
+    monotonicidad_rayleigh_schur: bool = False,
+    espectro_steklov_frontera: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -20471,6 +21330,13 @@ def _analisis_cortes_red(
                         con_energia_armonica=energia_armonica_schur,
                         con_curvatura_hiperdual=curvatura_hiperdual_kron,
                         con_balance_grados=balance_grados_libertad_kron,
+                        con_identificabilidad_aristas=(
+                            identificabilidad_aristas_kron
+                        ),
+                        con_monotonicidad_rayleigh=(
+                            monotonicidad_rayleigh_schur
+                        ),
+                        con_espectro_steklov=espectro_steklov_frontera,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -21369,6 +22235,9 @@ def verificar_red(
             "energia_armonica_schur",
             "curvatura_hiperdual_kron",
             "balance_grados_libertad_kron",
+            "identificabilidad_aristas_kron",
+            "monotonicidad_rayleigh_schur",
+            "espectro_steklov_frontera",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -22810,6 +23679,48 @@ def verificar_red(
             raise ValueError(
                 "el balance de grados de libertad exige la curvatura hiperdual"
             )
+        identificabilidad_aristas_kron_red = flujo_tipado.get(
+            "identificabilidad_aristas_kron", False
+        )
+        if not isinstance(identificabilidad_aristas_kron_red, bool):
+            raise ValueError(
+                "la identificabilidad de aristas de Kron no es un booleano"
+            )
+        if (
+            identificabilidad_aristas_kron_red
+            and not balance_grados_libertad_kron_red
+        ):
+            raise ValueError(
+                "la identificabilidad de aristas exige el balance de grados"
+            )
+        monotonicidad_rayleigh_schur_red = flujo_tipado.get(
+            "monotonicidad_rayleigh_schur", False
+        )
+        if not isinstance(monotonicidad_rayleigh_schur_red, bool):
+            raise ValueError(
+                "la monotonia de Rayleigh-Schur no es un booleano"
+            )
+        if (
+            monotonicidad_rayleigh_schur_red
+            and not identificabilidad_aristas_kron_red
+        ):
+            raise ValueError(
+                "la monotonia de Rayleigh-Schur exige la identificabilidad"
+            )
+        espectro_steklov_frontera_red = flujo_tipado.get(
+            "espectro_steklov_frontera", False
+        )
+        if not isinstance(espectro_steklov_frontera_red, bool):
+            raise ValueError(
+                "el espectro de Steklov de frontera no es un booleano"
+            )
+        if (
+            espectro_steklov_frontera_red
+            and not monotonicidad_rayleigh_schur_red
+        ):
+            raise ValueError(
+                "el espectro de Steklov exige la monotonia de Rayleigh-Schur"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -23094,6 +24005,9 @@ def verificar_red(
             energia_armonica_schur_red,
             curvatura_hiperdual_kron_red,
             balance_grados_libertad_kron_red,
+            identificabilidad_aristas_kron_red,
+            monotonicidad_rayleigh_schur_red,
+            espectro_steklov_frontera_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
