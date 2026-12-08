@@ -224,3 +224,12 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=640f8bb
 ruta=examples/predicado-censo.json
+#
+# 2026-12-08: el anillo 46 anade la energia armonica de Schur con la brecha de
+# Dirichlet, la curvatura hiperdual de Kron en Q[e1,e2]/(e1^2,e2^2) y el balance
+# m = rango + dof con la ley de Foster reducida; la pagina del censo cambia de
+# digest (d670dd0c… -> 10bb5ad4…). Se reancla en el commit que publica la
+# pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=636e7f604b38c50d3f192f6fd5c5f8d9ec7b8366
+ruta=examples/predicado-censo.json
