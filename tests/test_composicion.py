@@ -21701,7 +21701,7 @@ class TestRedAnillo44(_unittest.TestCase):
             self.assertTrue(ley.triangulo_cierra, nombre)
             self.assertTrue(ley.separacion_cierra, nombre)
         _sys.stderr.write(
-            "MEDICION | P-441a | Delta >= 0 en 10 grafos y 9036 ternas | "
+            "MEDICION | P-441a | Delta >= 0 en 10 grafos y 8736 ternas | "
             "Fraction\n"
         )
 
