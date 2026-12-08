@@ -244,3 +244,14 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=3dd3c0ff2c60b77e3df759f1a81caa303ee44ba1
 ruta=examples/predicado-censo.json
+#
+# 2026-12-08: el anillo 48 certifica con Sturm que ninguna raiz de la parte
+# libre de cuadrados cae bajo la cota de Rayleigh y aisla lambda_2 en un
+# intervalo racional de ancho <= 1/64, parte las columnas del jacobiano en
+# coloops y circuitos, y mide que rango y coloops sobreviven a los pesos primos
+# mientras la particion de clases puede divergir; la pagina del censo cambia de
+# digest (44aff993… -> 1a6a4d2e…). Se reancla en el commit que publica la
+# pagina nueva.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=9983bab971e1db2358e3b44410038bd80c7d9921
+ruta=examples/predicado-censo.json

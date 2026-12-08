@@ -1,8 +1,8 @@
 {
-  "ancla": "3dd3c0ff2c60b77e3df759f1a81caa303ee44ba1",
+  "ancla": "9983bab971e1db2358e3b44410038bd80c7d9921",
   "contrafirma": {
-    "ancla": "github.com/alexisromtz-lab/protocol-core@3dd3c0ff2c60 · 2026-12-08T16:47:39Z",
-    "digest_del_predicado": "44aff993f39a039676757e63a7a86be5d679b230b4256b8b202e1f26d668a398",
+    "ancla": "github.com/alexisromtz-lab/protocol-core@9983bab971e1 · 2026-12-08T19:25:31Z",
+    "digest_del_predicado": "1a6a4d2e500bc5cbb0be242674b6885c163763a0e10e50028ce315f50378ed0d",
     "veredicto": "confirma",
     "verificador": "protocol-core/examples/contrafirmar_censo.py (auto-contrafirma)"
   },
