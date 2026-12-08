@@ -201,6 +201,9 @@ from protocol.composicion import (  # noqa: E402
     _certificado_sturm_steklov,
     _matroide_circuitos_kron,
     _invariancia_pesos_primos,
+    _anatomia_degeneracion_rref,
+    _ley_exacta_ydelta_parametrica,
+    _cota_cheeger_steklov,
     _cadena_sturm,
     _contar_raices_abiertas,
     _podar_polinomio,
@@ -14504,6 +14507,9 @@ class TestRedAnillo31(_unittest.TestCase):
         certificado_sturm_steklov: bool = False,
         matroide_circuitos_kron: bool = False,
         invariancia_pesos_primos: bool = False,
+        anatomia_degeneracion_rref: bool = False,
+        ley_exacta_ydelta_parametrica: bool = False,
+        cota_cheeger_steklov: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14649,6 +14655,11 @@ class TestRedAnillo31(_unittest.TestCase):
                 certificado_sturm_steklov=certificado_sturm_steklov,
                 matroide_circuitos_kron=matroide_circuitos_kron,
                 invariancia_pesos_primos=invariancia_pesos_primos,
+                anatomia_degeneracion_rref=anatomia_degeneracion_rref,
+                ley_exacta_ydelta_parametrica=(
+                    ley_exacta_ydelta_parametrica
+                ),
+                cota_cheeger_steklov=cota_cheeger_steklov,
             ),
         )
 
@@ -23696,5 +23707,297 @@ class TestRedAnillo48(_unittest.TestCase):
         plantilla.verificar_red(a_dict_red(red), procedencia)
         _sys.stderr.write(
             "MEDICION | P-481j | Sturm, matroide y primos mutados refutan "
+            "aun rehasheados | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo49(_unittest.TestCase):
+    """Falsadores del anillo 49: degeneracion, Y-Delta y Cheeger-Steklov."""
+
+    _red = TestRedAnillo43._red
+    _etapa = TestRedAnillo43._etapa
+    _plantilla = TestRedAnillo43._plantilla
+    _procedencia = TestRedAnillo43._procedencia
+
+    _K2 = TestRedAnillo43._K2
+    _K4 = TestRedAnillo43._K4
+    _C4 = TestRedAnillo43._C4
+    _STAR4 = TestRedAnillo46._STAR4
+    _WHEEL5 = TestRedAnillo46._WHEEL5
+
+    _HIBRIDO = TestRedAnillo48._HIBRIDO
+    _APENDICE = TestRedAnillo48._APENDICE
+    _CAMINO = TestRedAnillo48._CAMINO
+    _DELTA3 = TestRedAnillo48._DELTA3
+    _ESTRELLA3 = TestRedAnillo48._ESTRELLA3
+    _CRUZ = TestRedAnillo48._CRUZ
+
+    _BASE49 = dict(TestRedAnillo48._BASE48)
+    _BASE49["anatomia_degeneracion_rref"] = True
+    _BASE49["ley_exacta_ydelta_parametrica"] = True
+    _BASE49["cota_cheeger_steklov"] = True
+
+    _TESTIGOS = TestRedAnillo48._TESTIGOS
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE49))
+
+    def test_p491a_la_particion_intrinseca_igual_a_la_fundamental(
+        self,
+    ) -> None:
+        for nombre, aristas, vertices in self._TESTIGOS:
+            anatomia = _anatomia_degeneracion_rref(aristas, vertices)
+            matroide = _matroide_circuitos_kron(aristas, vertices)
+            self.assertEqual(anatomia.coloops, matroide.coloops, nombre)
+            self.assertEqual(anatomia.clases, matroide.clases, nombre)
+            self.assertEqual(
+                anatomia.clases_intrinsecas, matroide.clases, nombre
+            )
+            self.assertEqual(
+                anatomia.clases, anatomia.clases_intrinsecas, nombre
+            )
+            self.assertTrue(all(anatomia.intrinseca_igual), nombre)
+            self.assertTrue(anatomia.intrinseca_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-491a | todos los circuitos minimales dan la misma "
+            "particion que los fundamentales en los seis testigos | Fraction\n"
+        )
+
+    def test_p491b_los_dos_lotes_primos_son_indistinguibles(self) -> None:
+        for nombre, aristas, vertices in self._TESTIGOS:
+            anatomia = _anatomia_degeneracion_rref(aristas, vertices)
+            self.assertEqual(anatomia.rangos_a, anatomia.rangos_b, nombre)
+            self.assertEqual(anatomia.coloops_a, anatomia.coloops_b, nombre)
+            self.assertEqual(anatomia.clases_a, anatomia.clases_b, nombre)
+            self.assertEqual(anatomia.rangos, anatomia.rangos_a, nombre)
+            self.assertEqual(anatomia.coloops, anatomia.coloops_a, nombre)
+            self.assertTrue(all(anatomia.rango_invariante), nombre)
+            self.assertTrue(all(anatomia.coloops_invariante), nombre)
+            self.assertTrue(all(anatomia.clases_ab_invariante), nombre)
+            self.assertTrue(anatomia.primos_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-491b | rango, coloops y clases son identicos para "
+            "los lotes primos A = 2..29 y B = 31..71 | Fraction\n"
+        )
+
+    def test_p491c_los_pesos_unitarios_refinan_la_particion(self) -> None:
+        anatomia = _anatomia_degeneracion_rref(self._CRUZ, 5)
+        self.assertEqual(
+            anatomia.clases, (((0, 1), (2, 3), (4, 5)),)
+        )
+        self.assertEqual(anatomia.clases_a, (((0, 1, 2, 3, 4, 5),),))
+        self.assertEqual(
+            anatomia.clases_intrinsecas, anatomia.clases
+        )
+        self.assertEqual(anatomia.unidad_refina, (True,))
+        self.assertEqual(anatomia.degeneran, (0,))
+        self.assertTrue(anatomia.degeneracion_cierra)
+        generica = set(anatomia.clases_a[0][0])
+        for bloque in anatomia.clases[0]:
+            self.assertTrue(set(bloque) <= generica, bloque)
+        self.assertNotEqual(anatomia.clases, anatomia.clases_a)
+        _sys.stderr.write(
+            "MEDICION | P-491c | la cruz n=5 pasa de 3 clases unitarias a 1 "
+            "generica: los pesos unitarios solo refinan | Fraction\n"
+        )
+
+    def test_p491d_la_transformada_ydelta_es_inversible(self) -> None:
+        ley = _ley_exacta_ydelta_parametrica(self._WHEEL5, 5)
+        self.assertEqual(
+            ley.y3,
+            (_Fraction(1), _Fraction(2), _Fraction(3)),
+        )
+        self.assertEqual(
+            ley.delta3,
+            (_Fraction(1, 3), _Fraction(1, 2), _Fraction(1)),
+        )
+        self.assertEqual(ley.y3_recuperada, ley.y3)
+        self.assertEqual(
+            ley.delta4,
+            (
+                _Fraction(2, 11),
+                _Fraction(3, 11),
+                _Fraction(5, 11),
+                _Fraction(6, 11),
+                _Fraction(10, 11),
+                _Fraction(15, 11),
+            ),
+        )
+        self.assertEqual(ley.y4_recuperada, ley.y4)
+        self.assertTrue(ley.inversa_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-491d | y=(1,2,3) y (1,2,3,5) vuelven exactas tras "
+            "pasar por Delta y por la inversa terminal a terminal | Fraction\n"
+        )
+
+    def test_p491e_estrella_y_delta_comparten_espectro(self) -> None:
+        ley = _ley_exacta_ydelta_parametrica(self._WHEEL5, 5)
+        self.assertEqual(ley.polinomio_estrella, ley.polinomio_delta)
+        self.assertEqual(
+            ley.polinomio_estrella,
+            (
+                _Fraction(0),
+                _Fraction(3),
+                _Fraction(-11, 3),
+                _Fraction(1),
+            ),
+        )
+        self.assertEqual(ley.kirchhoff_estrella, _Fraction(11, 3))
+        self.assertEqual(
+            ley.kirchhoff_estrella, ley.kirchhoff_delta
+        )
+        self.assertEqual(ley.cuenta_estrella, 0)
+        self.assertEqual(ley.cuenta_estrella, ley.cuenta_delta)
+        self.assertTrue(ley.espectro_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-491e | estrella (1,2,3) y Delta (1/3,1/2,1) dan el "
+            "mismo P=(0,3,-11/3,1), K_f=11/3 y cuenta de Sturm 0 | Fraction\n"
+        )
+
+    def test_p491f_el_hessiano_separa_estrella_y_delta(self) -> None:
+        ley = _ley_exacta_ydelta_parametrica(self._WHEEL5, 5)
+        self.assertTrue(ley.afin_delta)
+        self.assertTrue(ley.no_lineal_estrella)
+        self.assertEqual(
+            ley.hessiano_delta,
+            (
+                (_Fraction(0), _Fraction(0), _Fraction(0)),
+                (_Fraction(0), _Fraction(0), _Fraction(0)),
+                (_Fraction(0), _Fraction(0), _Fraction(0)),
+            ),
+        )
+        self.assertEqual(ley.hessiano_estrella[0][0], _Fraction(5, 54))
+        self.assertEqual(ley.hessiano_estrella[0][1], _Fraction(-11, 108))
+        self.assertNotEqual(ley.hessiano_estrella, ley.hessiano_delta)
+        self.assertTrue(ley.hessiano_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-491f | en hiperduales la Delta tiene hessiano nulo "
+            "y la estrella no: primer orden no basta | Fraction\n"
+        )
+
+    def test_p491g_el_sandwich_cheeger_steklov_cierra(self) -> None:
+        cota = _cota_cheeger_steklov(self._WHEEL5, 5)
+        self.assertEqual(cota.grados_maximos, (_Fraction(30, 11),))
+        self.assertEqual(cota.cheegers, (_Fraction(24, 11),))
+        self.assertEqual(cota.cotas_inferiores, (_Fraction(48, 55),))
+        self.assertEqual(cota.cotas_superiores, (_Fraction(36, 11),))
+        self.assertEqual(cota.cuentas_inferiores, (0,))
+        self.assertEqual(cota.cuentas_superiores, (1,))
+        self.assertTrue(cota.intercalados[0])
+        self.assertTrue(cota.dobles_cheeger[0])
+        self.assertLessEqual(
+            cota.cotas_inferiores[0], _Fraction(3)
+        )
+        self.assertLessEqual(
+            _Fraction(3), cota.cotas_superiores[0]
+        )
+        indice = cota.testigos.index("rueda_5")
+        self.assertEqual(cota.testigos_cheegers[indice], _Fraction(3, 2))
+        self.assertEqual(
+            cota.testigos_grados_maximos[indice], _Fraction(11, 4)
+        )
+        self.assertEqual(
+            cota.testigos_inferiores[indice], _Fraction(9, 22)
+        )
+        self.assertEqual(cota.testigos_superiores[indice], _Fraction(3))
+        self.assertEqual(
+            cota.testigos_cuentas_inferiores[indice], 0
+        )
+        self.assertEqual(
+            cota.testigos_cuentas_superiores[indice], 1
+        )
+        self.assertTrue(cota.testigos_intercalados[indice])
+        self.assertTrue(cota.cheeger_cierra)
+        self.assertTrue(cota.rayleigh_cierra)
+        self.assertTrue(cota.intercalado_cierra)
+        _sys.stderr.write(
+            "MEDICION | P-491g | rueda_5 con T=(0,1,2,3) da h=3/2, d_max=11/4, "
+            "L=9/22 <= lambda_2=3 <= U=3 | Fraction\n"
+        )
+
+    def test_p491h_la_cascada_49_es_estricta(self) -> None:
+        base = dict(TestRedAnillo48._BASE48)
+        base["invariancia_pesos_primos"] = False
+        base["anatomia_degeneracion_rref"] = True
+        with self.assertRaises(ContratoViolado):
+            self._red(4, **base)
+        base = dict(self._BASE49)
+        base["anatomia_degeneracion_rref"] = False
+        with self.assertRaises(ContratoViolado):
+            self._red(4, **base)
+        base = dict(self._BASE49)
+        base["ley_exacta_ydelta_parametrica"] = False
+        with self.assertRaises(ContratoViolado):
+            self._red(4, **base)
+        _sys.stderr.write(
+            "MEDICION | P-491h | 49a exige la invariancia, 49b la anatomia y "
+            "49c la ley Y-Delta | ContratoViolado\n"
+        )
+
+    def test_p491i_sin_banderas_el_anillo_48_es_byte_a_byte(self) -> None:
+        red = self._red(4, **dict(TestRedAnillo48._BASE48))
+        self.assertEqual(
+            red.digest(),
+            "9842d1a5cb8400a0e48465368bbf32fd02a3ed69d075232e6b74ad3f1a6241bc",
+        )
+        descomposicion = a_dict_red(red)["descomposiciones_mobius"][0]
+        for prefijo in ("anatomia_", "ydelta_", "cota_cheeger_"):
+            self.assertFalse(
+                any(
+                    clave.startswith(prefijo) for clave in descomposicion
+                ),
+                prefijo,
+            )
+        _sys.stderr.write(
+            "MEDICION | P-491i | sin banderas 49 el anillo 48 conserva su "
+            "digest exacto | Fraction\n"
+        )
+
+    def test_p491j_el_verificador_refuta_cada_bloque_49(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        mutaciones = (
+            ("anatomia_rangos", (0,), 9),
+            ("anatomia_clases_intrinsecas", (0,), [[0]]),
+            ("anatomia_unidad_refina", (0,), True),
+            ("ydelta_cuenta_estrella", (), 1),
+            ("ydelta_hessiano_estrella", (0, 0), [9, 1]),
+            ("ydelta_afin_delta", (), False),
+            ("cota_cheeger_cheegers", (0,), [9, 1]),
+            ("cota_cheeger_cuentas_inferiores", (0,), 1),
+            ("cota_cheeger_intercalados", (0,), False),
+        )
+        for clave, ruta, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            destino = des[clave]
+            for paso in ruta[:-1]:
+                destino = destino[paso]
+            if ruta:
+                destino[ruta[-1]] = valor
+            else:
+                des[clave] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        plantilla.verificar_red(a_dict_red(red), procedencia)
+        _sys.stderr.write(
+            "MEDICION | P-491j | anatomia, Y-Delta y Cheeger mutados refutan "
             "aun rehasheados | ContratoViolado\n"
         )

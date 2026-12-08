@@ -3815,6 +3815,106 @@ refutando la mutación de un byte en cualquiera de ellos incluso después de
 rehashear el digest (P-481j).
 
 
+### La degeneración intrínseca, la ley Y–Δ y el sándwich de Cheeger–Steklov
+
+El anillo 49 profundiza el 48 sin volver a medir el borde: enumera **todos**
+los circuitos para quitar el sesgo de la base de pivotes, escribe la
+transformada estrella–Delta como una ley exacta e invertible, y certifica un
+sándwich de Cheeger–Steklov para `λ₂` con las cuentas de Sturm del 48a. Tres
+lecturas opt-in sobre el 48, todas en `Fraction`:
+
+`invariancia_pesos_primos` → `anatomia_degeneracion_rref` (49a) →
+`ley_exacta_ydelta_parametrica` (49b) → `cota_cheeger_steklov` (49c).
+
+**49a — anatomía de la degeneración.** El 48b parte las columnas del jacobiano
+con los **circuitos fundamentales** de una base de pivotes. El 49a enumera en
+su lugar **todos** los subconjuntos minimales dependientes —los circuitos del
+matroide— y repite la unión-find sobre ellos. La partición **intrínseca**
+resultante coincide con la fundamental en cada componente y en los seis
+testigos (P-491a): la base elegida no sesga la anatomía. Se comparan tres
+especializaciones de los pesos:
+
+* unitarios (`w_e = 1`), la matriz del 48b;
+* lote primo A, los diez primos `{2, 3, 5, …, 29}` ciclados;
+* lote primo B, los diez primos `{31, 37, …, 71}` ciclados.
+
+El **rango** y los **coloops** son idénticos en las tres, y la partición en
+clases es idéntica entre A y B (P-491b). Los pesos unitarios, en cambio,
+pueden **refinarla**: en la cruz `n = 5` con aristas
+`(0,3),(0,4),(1,3),(1,4),(2,3),(2,4)` la partición unitaria es
+`(0 1)(2 3)(4 5)` y la genérica colapsa a `(0 1 2 3 4 5)` (P-491c). Ese
+refinamiento se publica como `unidad_refina` y `degeneran`, no como fallo: los
+pesos unitarios son una especialización degenerada del matroide genérico. El
+barrido exhaustivo `n ≤ 5` (1.099 grafos, 1.513 componentes) encuentra el
+refinamiento en 27 componentes con `n = 5`, siempre estricto; rango, coloops y
+partición A/B no cambian en ninguno.
+
+**49b — ley exacta estrella–Delta.** Con terminales `T` y pesos de estrella
+`y_a > 0`, la reducción de Kron de `K_{1,|T|}` sobre `T` es
+
+    (L_red)_{aa} = y_a − y_a² / S,   (L_red)_{ab} = − y_a y_b / S,
+    S = Σ_a y_a,
+
+que es **exactamente** el laplaciano de la Delta completa con aristas
+`w_ab = y_a y_b / S`. La inversa sobre la imagen se escribe terminal a
+terminal: con `b, c` otros dos terminales,
+
+    y_a = Σ_{j≠a} w_aj + (w_ab w_ac) / w_bc.
+
+Para `|T| = 2` la imagen tiene un solo grado de libertad y se fija
+`y_0 = y_1 = 2 w_01`. La ida y vuelta es exacta para `y = (1,2,3)` y
+`y = (1,2,3,5)`: `Δ = (1/3,1/2,1)` y `(2/11,3/11,5/11,6/11,10/11,15/11)`
+(P-491d). Estrella y Delta comparten `L_red`, el polinomio característico, el
+Kirchhoff de frontera y la cuenta de Sturm; con `y = (1,2,3)` ambos dan
+`P = (0, 3, −11/3, 1)`, `K_f = 11/3` y cero raíces bajo `t0` (P-491e).
+
+La separación no está en el primer orden sino en la segunda derivada: en
+hiperduales `Q[ε₁,ε₂]/(ε₁²,ε₂²)` el hessiano de la sección respecto de los
+pesos de arista es **no nulo** para la estrella —su entrada `(0,0)` vale
+`5/54`— e **idénticamente cero** para la Delta, cuyas conductancias de sección
+son afines en `w` (P-491f). Igualar sólo `L_red`, `P` y `K_f` confunde dos
+objetos con curvaturas distintas.
+
+**49c — sándwich de Cheeger–Steklov.** Sobre `L_red`, con conductancias de
+frontera `w_ab = −(L_red)_{ab}` y grado ponderado `d_a = Σ_b w_ab`, se define
+la constante de Cheeger restringida a cortes con `|S| ≤ |T|/2` y el grado
+máximo:
+
+    h_T = min_{|S| ≤ |T|/2} cap(S, T\S) / |S|,   d_max = max_a d_a,
+    L = h_T² / (2 d_max) ≤ λ₂(L_red).
+
+Para la cota superior se usa que, para todo corte no trivial,
+
+    λ₂ ≤ |T| cap(S, T\S) / (|S| (|T| − |S|)),
+
+de modo que el mínimo sobre los mismos cortes da
+
+    U = min_S |T| cap(S, T\S) / (|S| (|T| − |S|)).
+
+El sándwich `L ≤ λ₂ ≤ U` se certifica **sin diagonalizar** con las cuentas de
+Sturm del 48a: `cuenta(0, L) = 0` y `cuenta(0, U] ≥ 1`; el intervalo racional
+`[lo, hi]` del 48a se publica como información, pero en el caso frontera
+`U = λ₂` puede sobresalir por arriba de `U` y por eso **no** se usa como
+certificado. El testigo de cuatro terminales de `rueda_5`
+(`T = (0,1,2,3)`) da `h_T = 3/2`, `d_max = 11/4`, `L = 9/22`, `U = 3` y
+`λ₂ = 3` (P-491g): la cota superior del borrador de la especificación (`1/2`)
+es falsa y no se reproduce. Para `|T| < 2` no existe `λ₂` y las tres
+cantidades son `0`.
+
+**La forma vieja no se rompe.** Las tres banderas son opt-in y forman una
+cadena estricta: sin `invariancia_pesos_primos` no hay 49a, sin 49a no hay 49b
+y sin 49b no hay 49c (P-491h). Las dieciocho banderas de cascada son lineales,
+de modo que el flujo alcanza exactamente **19 estados** (ninguno, cada prefijo
+de la cadena); no hay 2¹⁸ combinaciones válidas. Sin las tres banderas nuevas
+no se emite ningún campo del 49 y el anillo 48 conserva su digest byte a byte,
+`9842d1a5…` (P-491i). Con las dieciocho encendidas la red de cuatro módulos
+firma `f5b87ee5…`. El verificador autónomo recalcula la anatomía, la ley Y–Δ y
+el sándwich, y refuta la mutación de un byte en cualquiera de los tres bloques
+incluso después de rehashear el digest (P-491j). El barrido `n ≤ 5` compara
+las tres implementaciones del núcleo con las del verificador autónomo en las
+1.513 componentes (1.152 con `λ₂`): cero discrepancias.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -3942,6 +4042,19 @@ rehashear el digest (P-481j).
    de clases cambia en 27 de 1.513 componentes del barrido, y el recibo lo
    publica en `clases_divergen` en vez de esconderlo. Ninguna de las tres
    lecturas reconstruye los pesos interiores ni el grafo que los produjo.
+17. **La anatomía intrínseca, la ley Y–Δ y Cheeger–Steklov siguen sin devolver
+   el grafo ni el espectro.** El 49a enumera todos los circuitos, pero sigue
+   siendo el matroide del jacobiano **en un punto** y con pesos declarados: la
+   partición intrínseca coincide con la fundamental porque ambas leen el mismo
+   rango, no porque el grafo sea único. Que los pesos unitarios refinen la
+   partición en 27 componentes se publica como degeneración, no como error ni
+   como reconstrucción. El 49b es una igualdad **en la frontera**: estrella y
+   Delta comparten `L_red`, `P` y `K_f`, y sólo el hessiano hiperdual las
+   separa; la ley no recupera los pesos interiores que la sección olvidó. El
+   49c acota `λ₂` por arriba y por abajo con cortes, pero `U` puede tocar
+   `λ₂` y la cota no se convierte en el resto del espectro; `h_T` y `d_max`
+   dependen de la sección canónica elegida. Ninguna de las tres lecturas
+   convierte la ambigüedad del interior en una medición del grafo.
 
 ## 8. Falsadores
 
@@ -4398,3 +4511,13 @@ rehashear el digest (P-481j).
 | la cascada 48a → 48b → 48c es estricta | P-481h |
 | sin banderas el anillo 47 conserva su digest byte a byte | P-481i |
 | Sturm, matroide y primos mutados refutan aun rehasheados | P-481j |
+| todos los circuitos dan la misma partición que los fundamentales | P-491a |
+| rango, coloops y clases idénticos para los lotes primos A y B | P-491b |
+| la cruz `n=5` pasa de 3 clases unitarias a 1 genérica: sólo refina | P-491c |
+| `y=(1,2,3)` y `(1,2,3,5)` vuelven exactas por `Δ` y su inversa | P-491d |
+| estrella `(1,2,3)` y `Δ` `(1/3,1/2,1)` dan el mismo `P`, `K_f` y cuenta | P-491e |
+| en hiperduales la `Δ` tiene hessiano nulo y la estrella no | P-491f |
+| `rueda_5` da `h=3/2`, `L=9/22 ≤ λ₂=3 ≤ U=3` | P-491g |
+| la cascada 49a → 49b → 49c es estricta | P-491h |
+| sin banderas el anillo 48 conserva su digest byte a byte | P-491i |
+| anatomía, Y–Δ y Cheeger mutados refutan aun rehasheados | P-491j |

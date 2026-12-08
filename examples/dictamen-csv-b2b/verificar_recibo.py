@@ -19873,6 +19873,850 @@ def _invariancia_pesos_primos_dict(
     }
 
 
+_PRIMOS_49B_DICT: Tuple[int, ...] = (
+    31,
+    37,
+    41,
+    43,
+    47,
+    53,
+    59,
+    61,
+    67,
+    71,
+)
+
+
+def _refina_particion_dict(
+    fina: Sequence[Sequence[int]], gruesa: Sequence[Sequence[int]]
+) -> bool:
+    posicion: Dict[int, int] = {}
+    for indice, bloque in enumerate(gruesa):
+        for elemento in bloque:
+            posicion[elemento] = indice
+    for bloque in fina:
+        indices = {posicion[elemento] for elemento in bloque}
+        if len(indices) != 1:
+            return False
+    return True
+
+
+def _particion_intrinseca_dict(
+    matriz: Sequence[Sequence[Fraction]], columnas: int
+) -> Tuple[Tuple[int, ...], Tuple[Tuple[int, ...], ...]]:
+    if columnas < 0:
+        raise ValueError("la particion intrinseca pide columnas negativas")
+    rangos: Dict[int, int] = {0: 0}
+    for mascara in range(1, 1 << columnas):
+        elegidas = [
+            indice for indice in range(columnas) if mascara >> indice & 1
+        ]
+        submatriz = [
+            [fila[indice] for indice in elegidas] for fila in matriz
+        ]
+        rangos[mascara] = _rango_exacto_dict(submatriz)
+    padre = list(range(columnas))
+
+    def encontrar(elemento: int) -> int:
+        while padre[elemento] != elemento:
+            padre[elemento] = padre[padre[elemento]]
+            elemento = padre[elemento]
+        return elemento
+
+    def unir(primero: int, segundo: int) -> None:
+        raiz_primera = encontrar(primero)
+        raiz_segunda = encontrar(segundo)
+        if raiz_primera != raiz_segunda:
+            padre[raiz_segunda] = raiz_primera
+
+    en_circuito: set = set()
+    for mascara in range(1, 1 << columnas):
+        tamano = bin(mascara).count("1")
+        if rangos[mascara] == tamano:
+            continue
+        minimal = True
+        for indice in range(columnas):
+            if not mascara >> indice & 1:
+                continue
+            if rangos[mascara & ~(1 << indice)] != tamano - 1:
+                minimal = False
+                break
+        if not minimal:
+            continue
+        elementos = [
+            indice for indice in range(columnas) if mascara >> indice & 1
+        ]
+        en_circuito |= set(elementos)
+        base = min(elementos)
+        for elemento in elementos:
+            unir(base, elemento)
+    grupos: Dict[int, List[int]] = {}
+    for elemento in range(columnas):
+        grupos.setdefault(encontrar(elemento), []).append(elemento)
+    clases = tuple(
+        sorted(tuple(sorted(grupo)) for grupo in grupos.values())
+    )
+    coloops = tuple(
+        elemento
+        for elemento in range(columnas)
+        if elemento not in en_circuito
+    )
+    return coloops, clases
+
+
+def _anatomia_degeneracion_rref_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    rangos: List[int] = []
+    coloops: List[List[int]] = []
+    clases: List[List[List[int]]] = []
+    rangos_a: List[int] = []
+    coloops_a: List[List[int]] = []
+    clases_a: List[List[List[int]]] = []
+    rangos_b: List[int] = []
+    coloops_b: List[List[int]] = []
+    clases_b: List[List[List[int]]] = []
+    intrinsecas: List[List[List[int]]] = []
+    intrinseca_igual: List[bool] = []
+    rango_invariante: List[bool] = []
+    coloops_invariante: List[bool] = []
+    clases_ab_invariante: List[bool] = []
+    unidad_refina: List[bool] = []
+    degeneran: List[int] = []
+    intrinseca_cierra = True
+    primos_cierra = True
+    degeneracion_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        cantidad = len(locales)
+        jacobiano, _pares = _jacobiano_de_la_reduccion_dict(
+            locales, componente, elegidas
+        )
+        rango, propios, particion = _matroide_de_columnas_dict(
+            jacobiano, cantidad
+        )
+        propios_intrinsecos, particion_intrinseca = (
+            _particion_intrinseca_dict(jacobiano, cantidad)
+        )
+        pesos_a = tuple(
+            Fraction(_PRIMOS_48_DICT[arista % len(_PRIMOS_48_DICT)])
+            for arista in range(cantidad)
+        )
+        jacobiano_a, _pares_a = _jacobiano_ponderado_de_la_reduccion_dict(
+            locales, componente, elegidas, pesos_a
+        )
+        rango_a, propios_a, particion_a = _matroide_de_columnas_dict(
+            jacobiano_a, cantidad
+        )
+        pesos_b = tuple(
+            Fraction(_PRIMOS_49B_DICT[arista % len(_PRIMOS_49B_DICT)])
+            for arista in range(cantidad)
+        )
+        jacobiano_b, _pares_b = _jacobiano_ponderado_de_la_reduccion_dict(
+            locales, componente, elegidas, pesos_b
+        )
+        rango_b, propios_b, particion_b = _matroide_de_columnas_dict(
+            jacobiano_b, cantidad
+        )
+        igual_intrinseca = (
+            propios_intrinsecos == propios
+            and particion_intrinseca == particion
+        )
+        refina = (
+            particion != particion_a
+            and _refina_particion_dict(particion, particion_a)
+        )
+        terminales.append([componente[posicion] for posicion in elegidas])
+        vertices.append(tamano)
+        cardinalidades.append(cantidad)
+        rangos.append(rango)
+        coloops.append(list(propios))
+        clases.append([list(clase) for clase in particion])
+        rangos_a.append(rango_a)
+        coloops_a.append(list(propios_a))
+        clases_a.append([list(clase) for clase in particion_a])
+        rangos_b.append(rango_b)
+        coloops_b.append(list(propios_b))
+        clases_b.append([list(clase) for clase in particion_b])
+        intrinsecas.append([list(clase) for clase in particion_intrinseca])
+        intrinseca_igual.append(igual_intrinseca)
+        rango_invariante.append(rango == rango_a and rango == rango_b)
+        coloops_invariante.append(
+            propios == propios_a and propios == propios_b
+        )
+        clases_ab_invariante.append(particion_a == particion_b)
+        unidad_refina.append(refina)
+        if not igual_intrinseca:
+            intrinseca_cierra = False
+        if not (rango == rango_a == rango_b):
+            primos_cierra = False
+        if not (propios == propios_a == propios_b):
+            primos_cierra = False
+        if particion_a != particion_b:
+            primos_cierra = False
+        if particion != particion_a:
+            degeneran.append(indice)
+            if not refina:
+                degeneracion_cierra = False
+    testigos = (
+        ("estrella_3", 4, ((0, 3), (1, 3), (2, 3)), (0, 1, 2)),
+        ("delta_3", 3, ((0, 1), (0, 2), (1, 2)), (0, 1, 2)),
+        ("camino_oculto", 3, ((0, 1), (1, 2)), (0, 2)),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+        ),
+        ("mezcla_b", 4, ((0, 1), (1, 2), (0, 3), (2, 3)), (0, 1, 2)),
+        ("apendice", 4, ((0, 1), (1, 2), (2, 3)), (0, 1, 2)),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_rangos: List[int] = []
+    testigos_coloops: List[List[int]] = []
+    testigos_clases: List[List[List[int]]] = []
+    testigos_intrinsecas: List[List[List[int]]] = []
+    testigos_refina: List[bool] = []
+    testigos_degeneran: List[bool] = []
+    for nombre, tamano, locales, elegidas in testigos:
+        componente = tuple(range(tamano))
+        cantidad = len(locales)
+        jacobiano, _pares = _jacobiano_de_la_reduccion_dict(
+            locales, componente, elegidas
+        )
+        rango, _propios, particion = _matroide_de_columnas_dict(
+            jacobiano, cantidad
+        )
+        propios_intrinsecos, particion_intrinseca = (
+            _particion_intrinseca_dict(jacobiano, cantidad)
+        )
+        pesos_a = tuple(
+            Fraction(_PRIMOS_48_DICT[arista % len(_PRIMOS_48_DICT)])
+            for arista in range(cantidad)
+        )
+        jacobiano_a, _pares_a = _jacobiano_ponderado_de_la_reduccion_dict(
+            locales, componente, elegidas, pesos_a
+        )
+        _rango_a, _propios_a, particion_a = _matroide_de_columnas_dict(
+            jacobiano_a, cantidad
+        )
+        refina = (
+            particion != particion_a
+            and _refina_particion_dict(particion, particion_a)
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_rangos.append(rango)
+        testigos_coloops.append(list(propios_intrinsecos))
+        testigos_clases.append([list(clase) for clase in particion])
+        testigos_intrinsecas.append(
+            [list(clase) for clase in particion_intrinseca]
+        )
+        testigos_refina.append(refina)
+        testigos_degeneran.append(particion != particion_a)
+        if propios_intrinsecos != _propios:
+            intrinseca_cierra = False
+        if particion_intrinseca != particion:
+            intrinseca_cierra = False
+    return {
+        "anatomia_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "anatomia_terminales": terminales,
+        "anatomia_vertices": vertices,
+        "anatomia_aristas": cardinalidades,
+        "anatomia_rangos": rangos,
+        "anatomia_coloops": coloops,
+        "anatomia_clases": clases,
+        "anatomia_rangos_a": rangos_a,
+        "anatomia_coloops_a": coloops_a,
+        "anatomia_clases_a": clases_a,
+        "anatomia_rangos_b": rangos_b,
+        "anatomia_coloops_b": coloops_b,
+        "anatomia_clases_b": clases_b,
+        "anatomia_clases_intrinsecas": intrinsecas,
+        "anatomia_intrinseca_igual": intrinseca_igual,
+        "anatomia_rango_invariante": rango_invariante,
+        "anatomia_coloops_invariante": coloops_invariante,
+        "anatomia_clases_ab_invariante": clases_ab_invariante,
+        "anatomia_unidad_refina": unidad_refina,
+        "anatomia_degeneran": degeneran,
+        "anatomia_testigos": nombres,
+        "anatomia_testigos_vertices": testigos_vertices,
+        "anatomia_testigos_rangos": testigos_rangos,
+        "anatomia_testigos_coloops": testigos_coloops,
+        "anatomia_testigos_clases": testigos_clases,
+        "anatomia_testigos_intrinsecas": testigos_intrinsecas,
+        "anatomia_testigos_unidad_refina": testigos_refina,
+        "anatomia_testigos_degeneran": testigos_degeneran,
+        "anatomia_intrinseca_cierra": intrinseca_cierra,
+        "anatomia_primos_cierra": primos_cierra,
+        "anatomia_degeneracion_cierra": degeneracion_cierra,
+    }
+
+
+def _pares_de_terminales_dict(lado: int) -> Tuple[Tuple[int, int], ...]:
+    return tuple(
+        (primero, segundo)
+        for primero in range(lado)
+        for segundo in range(primero + 1, lado)
+    )
+
+
+def _ydelta_imagen_dict(y: Sequence[Fraction]) -> Tuple[Fraction, ...]:
+    total = sum(y, Fraction(0))
+    if total == 0:
+        raise ValueError("la transformada estrella-Delta divide por cero")
+    return tuple(
+        Fraction(y[primero]) * Fraction(y[segundo]) / total
+        for primero, segundo in _pares_de_terminales_dict(len(y))
+    )
+
+
+def _ydelta_inversa_dict(
+    delta: Sequence[Fraction], lado: int
+) -> Tuple[Fraction, ...]:
+    if lado == 2:
+        if len(delta) != 1:
+            raise ValueError("la inversa de dos terminales pide una arista")
+        return (Fraction(2) * delta[0], Fraction(2) * delta[0])
+    indice = {
+        (primero, segundo): posicion
+        for posicion, (primero, segundo) in enumerate(
+            _pares_de_terminales_dict(lado)
+        )
+    }
+    recuperada: List[Fraction] = []
+    for terminal in range(lado):
+        otros = [otro for otro in range(lado) if otro != terminal]
+        primero, segundo = otros[0], otros[1]
+
+        def arista(izquierda: int, derecha: int) -> Fraction:
+            clave = (
+                (izquierda, derecha)
+                if izquierda < derecha
+                else (derecha, izquierda)
+            )
+            return Fraction(delta[indice[clave]])
+
+        divisor = arista(primero, segundo)
+        if divisor == 0:
+            raise ValueError(
+                "la inversa estrella-Delta divide por una conductancia nula"
+            )
+        recuperada.append(
+            sum(
+                (arista(terminal, otro) for otro in otros),
+                Fraction(0),
+            )
+            + arista(terminal, primero) * arista(terminal, segundo) / divisor
+        )
+    return tuple(recuperada)
+
+
+def _ley_exacta_ydelta_parametrica_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    secciones: List[List[List[int]]] = []
+    imagenes: List[bool] = []
+    recuperadas: List[List[List[int]]] = []
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        reducido, pares = _seccion_de_la_reduccion_dict(
+            _laplaciano_de_componente_dict(locales, componente), elegidas
+        )
+        lado = len(elegidas)
+        seccion = tuple(-reducido[a][b] for a, b in pares)
+        imagen = True
+        recuperada: Tuple[Fraction, ...] = tuple()
+        if lado == 2:
+            if seccion and seccion[0] > 0:
+                recuperada = _ydelta_inversa_dict(seccion, 2)
+                imagen = _ydelta_imagen_dict(recuperada) == seccion
+            else:
+                imagen = False
+        elif lado >= 3:
+            if seccion and min(seccion) > 0:
+                recuperada = _ydelta_inversa_dict(seccion, lado)
+                imagen = _ydelta_imagen_dict(recuperada) == seccion
+            else:
+                imagen = False
+        terminales.append([componente[posicion] for posicion in elegidas])
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        secciones.append([_fraccion_dict(valor) for valor in seccion])
+        imagenes.append(imagen)
+        recuperadas.append([_fraccion_dict(valor) for valor in recuperada])
+    y3 = (Fraction(1), Fraction(2), Fraction(3))
+    delta3 = _ydelta_imagen_dict(y3)
+    y3_recuperada = _ydelta_inversa_dict(delta3, 3)
+    y4 = (Fraction(1), Fraction(2), Fraction(3), Fraction(5))
+    delta4 = _ydelta_imagen_dict(y4)
+    y4_recuperada = _ydelta_inversa_dict(delta4, 4)
+    estrella3 = tuple(
+        (terminal, 3, y3[terminal]) for terminal in range(3)
+    )
+    pares3 = _pares_de_terminales_dict(3)
+    triangulo3 = tuple(
+        (primero, segundo, delta3[posicion])
+        for posicion, (primero, segundo) in enumerate(pares3)
+    )
+    reducido_estrella = _seccion_de_la_reduccion_dict(
+        _laplaciano_ponderado_dict(4, estrella3), (0, 1, 2)
+    )[0]
+    reducido_delta = _seccion_de_la_reduccion_dict(
+        _laplaciano_ponderado_dict(3, triangulo3), (0, 1, 2)
+    )[0]
+    polinomio_estrella = _polinomio_caracteristico_racional_dict(
+        reducido_estrella
+    )
+    polinomio_delta = _polinomio_caracteristico_racional_dict(reducido_delta)
+    kirchhoff_estrella = _kirchhoff_de_frontera_dict(reducido_estrella)
+    kirchhoff_delta = _kirchhoff_de_frontera_dict(reducido_delta)
+    t0_estrella = Fraction(3) / kirchhoff_estrella
+    cuenta_estrella = _contar_raices_abiertas_dict(
+        _cadena_sturm_dict(_podar_polinomio_dict(polinomio_estrella[1:])),
+        Fraction(0),
+        t0_estrella,
+    )
+    t0_delta = Fraction(3) / kirchhoff_delta
+    cuenta_delta = _contar_raices_abiertas_dict(
+        _cadena_sturm_dict(_podar_polinomio_dict(polinomio_delta[1:])),
+        Fraction(0),
+        t0_delta,
+    )
+    hessiano_estrella, _pares_estrella = _hessiano_de_schur_dict(
+        4, estrella3, (0, 1, 2)
+    )
+    hessiano_delta, _pares_delta = _hessiano_de_schur_dict(
+        3, triangulo3, (0, 1, 2)
+    )
+    afin_delta = all(
+        valor == [0, 1] for fila in hessiano_delta for valor in fila
+    )
+    no_lineal_estrella = any(
+        valor != [0, 1] for fila in hessiano_estrella for valor in fila
+    )
+    estrella4 = tuple(
+        (terminal, 4, y4[terminal]) for terminal in range(4)
+    )
+    pares4 = _pares_de_terminales_dict(4)
+    triangulo4 = tuple(
+        (primero, segundo, delta4[posicion])
+        for posicion, (primero, segundo) in enumerate(pares4)
+    )
+    reducido_estrella4 = _seccion_de_la_reduccion_dict(
+        _laplaciano_ponderado_dict(5, estrella4), (0, 1, 2, 3)
+    )[0]
+    reducido_delta4 = _seccion_de_la_reduccion_dict(
+        _laplaciano_ponderado_dict(4, triangulo4), (0, 1, 2, 3)
+    )[0]
+    inversa_cierra = (
+        y3_recuperada == y3
+        and y4_recuperada == y4
+        and reducido_estrella == reducido_delta
+        and reducido_estrella4 == reducido_delta4
+    )
+    espectro_cierra = (
+        polinomio_estrella == polinomio_delta
+        and kirchhoff_estrella == kirchhoff_delta
+        and cuenta_estrella == cuenta_delta
+    )
+    hessiano_cierra = afin_delta and no_lineal_estrella
+    return {
+        "ydelta_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "ydelta_terminales": terminales,
+        "ydelta_vertices": vertices,
+        "ydelta_aristas": cardinalidades,
+        "ydelta_secciones": secciones,
+        "ydelta_imagenes": imagenes,
+        "ydelta_y_recuperadas": recuperadas,
+        "ydelta_y3": [_fraccion_dict(valor) for valor in y3],
+        "ydelta_delta3": [_fraccion_dict(valor) for valor in delta3],
+        "ydelta_y3_recuperada": [
+            _fraccion_dict(valor) for valor in y3_recuperada
+        ],
+        "ydelta_y4": [_fraccion_dict(valor) for valor in y4],
+        "ydelta_delta4": [_fraccion_dict(valor) for valor in delta4],
+        "ydelta_y4_recuperada": [
+            _fraccion_dict(valor) for valor in y4_recuperada
+        ],
+        "ydelta_polinomio_estrella": [
+            _fraccion_dict(valor) for valor in polinomio_estrella
+        ],
+        "ydelta_polinomio_delta": [
+            _fraccion_dict(valor) for valor in polinomio_delta
+        ],
+        "ydelta_kirchhoff_estrella": _fraccion_dict(kirchhoff_estrella),
+        "ydelta_kirchhoff_delta": _fraccion_dict(kirchhoff_delta),
+        "ydelta_cuenta_estrella": cuenta_estrella,
+        "ydelta_cuenta_delta": cuenta_delta,
+        "ydelta_hessiano_estrella": hessiano_estrella,
+        "ydelta_hessiano_delta": hessiano_delta,
+        "ydelta_afin_delta": afin_delta,
+        "ydelta_no_lineal_estrella": no_lineal_estrella,
+        "ydelta_inversa_cierra": inversa_cierra,
+        "ydelta_espectro_cierra": espectro_cierra,
+        "ydelta_hessiano_cierra": hessiano_cierra,
+    }
+
+
+def _cortes_de_frontera_dict(lado: int) -> Tuple[Tuple[int, ...], ...]:
+    cortes: List[Tuple[int, ...]] = []
+    for mascara in range(1, (1 << lado) - 1):
+        if bin(mascara).count("1") * 2 > lado:
+            continue
+        cortes.append(
+            tuple(
+                indice for indice in range(lado) if mascara >> indice & 1
+            )
+        )
+    return tuple(cortes)
+
+
+def _cota_cheeger_steklov_dict(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> Dict[str, object]:
+    sturm = _certificado_sturm_steklov_dict(aristas, num_vertices)
+    componentes, por_componente = _componentes_del_nervio_kron_dict(
+        aristas, num_vertices
+    )
+    terminales: List[List[int]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    grados: List[int] = []
+    grados_maximos: List[List[int]] = []
+    cheegers: List[List[int]] = []
+    inferiores: List[List[int]] = []
+    superiores: List[List[int]] = []
+    sturm_inferiores: List[List[int]] = []
+    sturm_superiores: List[List[int]] = []
+    intercalados: List[bool] = []
+    cuentas_inferiores: List[int] = []
+    cuentas_superiores: List[int] = []
+    dobles: List[bool] = []
+    cheeger_cierra = True
+    rayleigh_cierra = True
+    intercalado_cierra = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        locales = por_componente[indice]
+        elegidas = _terminales_canonicos_kron_dict(tamano)
+        reducido, pares = _seccion_de_la_reduccion_dict(
+            _laplaciano_de_componente_dict(locales, componente), elegidas
+        )
+        lado = len(elegidas)
+        seccion = tuple(-reducido[a][b] for a, b in pares)
+        matriz = [[Fraction(0)] * lado for _ in range(lado)]
+        for (primero, segundo), valor in zip(
+            _pares_de_terminales_dict(lado), seccion
+        ):
+            matriz[primero][segundo] = valor
+            matriz[segundo][primero] = valor
+        grados_locales = [
+            sum(matriz[fila], Fraction(0)) for fila in range(lado)
+        ]
+        grado_maximo = (
+            max(grados_locales) if grados_locales else Fraction(0)
+        )
+        cheeger = Fraction(0)
+        cota_inferior = Fraction(0)
+        cota_superior = Fraction(0)
+        inferior_sturm = Fraction(0)
+        superior_sturm = Fraction(0)
+        intercalado = True
+        cuenta_inferior = 0
+        cuenta_superior = 0
+        doble = True
+        if lado >= 2:
+            inferior_sturm = Fraction(*sturm["sturm_inferiores"][indice])
+            superior_sturm = Fraction(*sturm["sturm_superiores"][indice])
+            polinomio = tuple(
+                Fraction(*coeficiente)
+                for coeficiente in sturm["sturm_polinomios"][indice]
+            )
+            libre = _polinomio_libre_de_cuadrados_dict(
+                _podar_polinomio_dict(polinomio[1:])
+            )
+            cadena = _cadena_sturm_dict(_podar_polinomio_dict(polinomio[1:]))
+            cortes = _cortes_de_frontera_dict(lado)
+            if cortes and grado_maximo > 0:
+                cheeger = min(
+                    sum(
+                        matriz[izquierda][derecha]
+                        for izquierda in corte
+                        for derecha in range(lado)
+                        if derecha not in corte
+                    )
+                    / Fraction(len(corte))
+                    for corte in cortes
+                )
+                cota_superior = min(
+                    Fraction(lado)
+                    * sum(
+                        matriz[izquierda][derecha]
+                        for izquierda in corte
+                        for derecha in range(lado)
+                        if derecha not in corte
+                    )
+                    / Fraction(len(corte) * (lado - len(corte)))
+                    for corte in cortes
+                )
+                cota_inferior = cheeger * cheeger / (
+                    Fraction(2) * grado_maximo
+                )
+                cuenta_inferior = _contar_raices_abiertas_dict(
+                    cadena, Fraction(0), cota_inferior
+                )
+                cuenta_superior = _contar_raices_abiertas_dict(
+                    cadena, Fraction(0), cota_superior
+                )
+                if _evaluar_polinomio_dict(libre, cota_superior) == 0:
+                    cuenta_superior += 1
+                intercalado = (
+                    cota_inferior <= cota_superior
+                    and cuenta_inferior == 0
+                    and cuenta_superior >= 1
+                )
+                doble = cota_superior <= Fraction(2) * cheeger
+            else:
+                intercalado = False
+            if cuenta_inferior != 0:
+                rayleigh_cierra = False
+            if cuenta_superior < 1:
+                rayleigh_cierra = False
+            if not doble:
+                rayleigh_cierra = False
+            if not intercalado:
+                intercalado_cierra = False
+            if cota_inferior > cota_superior:
+                cheeger_cierra = False
+        terminales.append([componente[posicion] for posicion in elegidas])
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        grados.append(lado)
+        grados_maximos.append(_fraccion_dict(grado_maximo))
+        cheegers.append(_fraccion_dict(cheeger))
+        inferiores.append(_fraccion_dict(cota_inferior))
+        superiores.append(_fraccion_dict(cota_superior))
+        sturm_inferiores.append(_fraccion_dict(inferior_sturm))
+        sturm_superiores.append(_fraccion_dict(superior_sturm))
+        intercalados.append(intercalado)
+        cuentas_inferiores.append(cuenta_inferior)
+        cuentas_superiores.append(cuenta_superior)
+        dobles.append(doble)
+    testigos = (
+        ("estrella_3", 4, ((0, 3), (1, 3), (2, 3)), (0, 1, 2)),
+        ("delta_3", 3, ((0, 1), (0, 2), (1, 2)), (0, 1, 2)),
+        ("camino_oculto", 3, ((0, 1), (1, 2)), (0, 2)),
+        (
+            "rueda_5",
+            5,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 3),
+                (3, 0),
+                (4, 0),
+                (4, 1),
+                (4, 2),
+                (4, 3),
+            ),
+            (0, 1, 2, 3),
+        ),
+        ("mezcla_b", 4, ((0, 1), (1, 2), (0, 3), (2, 3)), (0, 1, 2)),
+        ("apendice", 4, ((0, 1), (1, 2), (2, 3)), (0, 1, 2)),
+    )
+    nombres: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_grados: List[int] = []
+    testigos_grados_maximos: List[List[int]] = []
+    testigos_cheegers: List[List[int]] = []
+    testigos_inferiores: List[List[int]] = []
+    testigos_superiores: List[List[int]] = []
+    testigos_sturm_inferiores: List[List[int]] = []
+    testigos_sturm_superiores: List[List[int]] = []
+    testigos_intercalados: List[bool] = []
+    testigos_cuentas_inferiores: List[int] = []
+    testigos_cuentas_superiores: List[int] = []
+    for nombre, tamano, locales, elegidas in testigos:
+        componente = tuple(range(tamano))
+        reducido, pares = _seccion_de_la_reduccion_dict(
+            _laplaciano_de_componente_dict(locales, componente), elegidas
+        )
+        lado = len(elegidas)
+        seccion = tuple(-reducido[a][b] for a, b in pares)
+        matriz = [[Fraction(0)] * lado for _ in range(lado)]
+        for (primero, segundo), valor in zip(
+            _pares_de_terminales_dict(lado), seccion
+        ):
+            matriz[primero][segundo] = valor
+            matriz[segundo][primero] = valor
+        grados_locales = [
+            sum(matriz[fila], Fraction(0)) for fila in range(lado)
+        ]
+        grado_maximo = (
+            max(grados_locales) if grados_locales else Fraction(0)
+        )
+        cortes = _cortes_de_frontera_dict(lado)
+        cheeger = min(
+            sum(
+                matriz[izquierda][derecha]
+                for izquierda in corte
+                for derecha in range(lado)
+                if derecha not in corte
+            )
+            / Fraction(len(corte))
+            for corte in cortes
+        ) if cortes and grado_maximo > 0 else Fraction(0)
+        cota_superior = min(
+            Fraction(lado)
+            * sum(
+                matriz[izquierda][derecha]
+                for izquierda in corte
+                for derecha in range(lado)
+                if derecha not in corte
+            )
+            / Fraction(len(corte) * (lado - len(corte)))
+            for corte in cortes
+        ) if cortes and grado_maximo > 0 else Fraction(0)
+        cota_inferior = (
+            cheeger * cheeger / (Fraction(2) * grado_maximo)
+            if grado_maximo > 0
+            else Fraction(0)
+        )
+        polinomio = tuple(
+            _polinomio_caracteristico_racional_dict(reducido)
+        )
+        base_kirchhoff = _kirchhoff_de_frontera_dict(reducido)
+        inferior_sturm = Fraction(0)
+        superior_sturm = Fraction(0)
+        if lado >= 2 and base_kirchhoff > 0:
+            inferior_sturm, superior_sturm = _aislar_raiz_minima_dict(
+                _podar_polinomio_dict(polinomio[1:]),
+                Fraction(lado * (lado - 1)) / base_kirchhoff,
+            )
+        libre = _polinomio_libre_de_cuadrados_dict(
+            _podar_polinomio_dict(polinomio[1:])
+        )
+        cadena = _cadena_sturm_dict(_podar_polinomio_dict(polinomio[1:]))
+        cuenta_inferior = (
+            _contar_raices_abiertas_dict(
+                cadena, Fraction(0), cota_inferior
+            )
+            if lado >= 2
+            else 0
+        )
+        cuenta_superior = (
+            _contar_raices_abiertas_dict(
+                cadena, Fraction(0), cota_superior
+            )
+            if lado >= 2
+            else 0
+        )
+        if lado >= 2 and _evaluar_polinomio_dict(libre, cota_superior) == 0:
+            cuenta_superior += 1
+        intercalado = (
+            lado >= 2
+            and cota_inferior <= cota_superior
+            and cuenta_inferior == 0
+            and cuenta_superior >= 1
+        )
+        nombres.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_grados.append(lado)
+        testigos_grados_maximos.append(_fraccion_dict(grado_maximo))
+        testigos_cheegers.append(_fraccion_dict(cheeger))
+        testigos_inferiores.append(_fraccion_dict(cota_inferior))
+        testigos_superiores.append(_fraccion_dict(cota_superior))
+        testigos_sturm_inferiores.append(_fraccion_dict(inferior_sturm))
+        testigos_sturm_superiores.append(_fraccion_dict(superior_sturm))
+        testigos_intercalados.append(intercalado)
+        testigos_cuentas_inferiores.append(cuenta_inferior)
+        testigos_cuentas_superiores.append(cuenta_superior)
+        if not intercalado:
+            intercalado_cierra = False
+        if lado >= 2:
+            if cuenta_inferior != 0 or cuenta_superior < 1:
+                rayleigh_cierra = False
+            if cota_superior > Fraction(2) * cheeger:
+                rayleigh_cierra = False
+        if cota_inferior > cota_superior:
+            cheeger_cierra = False
+    return {
+        "cota_cheeger_componentes": [
+            list(componente) for componente in componentes
+        ],
+        "cota_cheeger_terminales": terminales,
+        "cota_cheeger_vertices": vertices,
+        "cota_cheeger_aristas": cardinalidades,
+        "cota_cheeger_grados": grados,
+        "cota_cheeger_grados_maximos": grados_maximos,
+        "cota_cheeger_cheegers": cheegers,
+        "cota_cheeger_inferiores": inferiores,
+        "cota_cheeger_superiores": superiores,
+        "cota_cheeger_sturm_inferiores": sturm_inferiores,
+        "cota_cheeger_sturm_superiores": sturm_superiores,
+        "cota_cheeger_intercalados": intercalados,
+        "cota_cheeger_cuentas_inferiores": cuentas_inferiores,
+        "cota_cheeger_cuentas_superiores": cuentas_superiores,
+        "cota_cheeger_dobles_cheeger": dobles,
+        "cota_cheeger_testigos": nombres,
+        "cota_cheeger_testigos_vertices": testigos_vertices,
+        "cota_cheeger_testigos_grados": testigos_grados,
+        "cota_cheeger_testigos_grados_maximos": (
+            testigos_grados_maximos
+        ),
+        "cota_cheeger_testigos_cheegers": testigos_cheegers,
+        "cota_cheeger_testigos_inferiores": testigos_inferiores,
+        "cota_cheeger_testigos_superiores": testigos_superiores,
+        "cota_cheeger_testigos_sturm_inferiores": (
+            testigos_sturm_inferiores
+        ),
+        "cota_cheeger_testigos_sturm_superiores": (
+            testigos_sturm_superiores
+        ),
+        "cota_cheeger_testigos_intercalados": testigos_intercalados,
+        "cota_cheeger_testigos_cuentas_inferiores": (
+            testigos_cuentas_inferiores
+        ),
+        "cota_cheeger_testigos_cuentas_superiores": (
+            testigos_cuentas_superiores
+        ),
+        "cota_cheeger_cierra": cheeger_cierra,
+        "cota_cheeger_rayleigh_cierra": rayleigh_cierra,
+        "cota_cheeger_intercalado_cierra": intercalado_cierra,
+    }
+
+
 def _cargas_de_terminales(
     pseudo: Sequence[Sequence[Fraction]],
     primera: Sequence[int],
@@ -20002,6 +20846,9 @@ def _descomposicion_mobius_de_corte(
     con_certificado_sturm: bool = False,
     con_matroide_circuitos: bool = False,
     con_invariancia_pesos: bool = False,
+    con_anatomia_degeneracion: bool = False,
+    con_ley_ydelta: bool = False,
+    con_cota_cheeger: bool = False,
 ) -> Optional[Dict[str, object]]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c)."""
 
@@ -20162,6 +21009,9 @@ def _descomposicion_mobius_de_corte(
     sturm_kron = None
     matroide_kron = None
     primos_kron = None
+    anatomia_kron = None
+    ydelta_kron = None
+    cheeger_kron = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -20622,6 +21472,16 @@ def _descomposicion_mobius_de_corte(
         matroide_kron = _matroide_circuitos_kron_dict(aristas_nervio, k)
     if con_invariancia_pesos:
         primos_kron = _invariancia_pesos_primos_dict(aristas_nervio, k)
+    if con_anatomia_degeneracion:
+        anatomia_kron = _anatomia_degeneracion_rref_dict(
+            aristas_nervio, k
+        )
+    if con_ley_ydelta:
+        ydelta_kron = _ley_exacta_ydelta_parametrica_dict(
+            aristas_nervio, k
+        )
+    if con_cota_cheeger:
+        cheeger_kron = _cota_cheeger_steklov_dict(aristas_nervio, k)
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -21386,6 +22246,15 @@ def _descomposicion_mobius_de_corte(
     if primos_kron is not None:
         for clave, valor in primos_kron.items():
             cuerpo[clave] = valor
+    if anatomia_kron is not None:
+        for clave, valor in anatomia_kron.items():
+            cuerpo[clave] = valor
+    if ydelta_kron is not None:
+        for clave, valor in ydelta_kron.items():
+            cuerpo[clave] = valor
+    if cheeger_kron is not None:
+        for clave, valor in cheeger_kron.items():
+            cuerpo[clave] = valor
     espectro = espectro_gram
     if espectro is not None:
         if con_espectro:
@@ -21518,6 +22387,9 @@ def _analisis_cortes_red(
     certificado_sturm_steklov: bool = False,
     matroide_circuitos_kron: bool = False,
     invariancia_pesos_primos: bool = False,
+    anatomia_degeneracion_rref: bool = False,
+    ley_exacta_ydelta_parametrica: bool = False,
+    cota_cheeger_steklov: bool = False,
 ) -> Tuple[
     List[Dict[str, object]],
     List[Dict[str, object]],
@@ -22419,6 +23291,11 @@ def _analisis_cortes_red(
                         con_certificado_sturm=certificado_sturm_steklov,
                         con_matroide_circuitos=matroide_circuitos_kron,
                         con_invariancia_pesos=invariancia_pesos_primos,
+                        con_anatomia_degeneracion=(
+                            anatomia_degeneracion_rref
+                        ),
+                        con_ley_ydelta=ley_exacta_ydelta_parametrica,
+                        con_cota_cheeger=cota_cheeger_steklov,
                     )
                     if descomposicion is not None:
                         descomposiciones_mobius.append(descomposicion)
@@ -23323,6 +24200,9 @@ def verificar_red(
             "certificado_sturm_steklov",
             "matroide_circuitos_kron",
             "invariancia_pesos_primos",
+            "anatomia_degeneracion_rref",
+            "ley_exacta_ydelta_parametrica",
+            "cota_cheeger_steklov",
         }
         if not set(flujo_tipado) <= permitidas:
             raise ValueError("el caudal tipado no declara solo sus campos")
@@ -24848,6 +25728,48 @@ def verificar_red(
             raise ValueError(
                 "la invariancia de pesos primos exige el matroide"
             )
+        anatomia_degeneracion_rref_red = flujo_tipado.get(
+            "anatomia_degeneracion_rref", False
+        )
+        if not isinstance(anatomia_degeneracion_rref_red, bool):
+            raise ValueError(
+                "la anatomia de degeneracion no es un booleano"
+            )
+        if (
+            anatomia_degeneracion_rref_red
+            and not invariancia_pesos_primos_red
+        ):
+            raise ValueError(
+                "la anatomia de degeneracion exige la invariancia de pesos"
+            )
+        ley_exacta_ydelta_parametrica_red = flujo_tipado.get(
+            "ley_exacta_ydelta_parametrica", False
+        )
+        if not isinstance(ley_exacta_ydelta_parametrica_red, bool):
+            raise ValueError(
+                "la ley estrella-Delta parametrica no es un booleano"
+            )
+        if (
+            ley_exacta_ydelta_parametrica_red
+            and not anatomia_degeneracion_rref_red
+        ):
+            raise ValueError(
+                "la ley estrella-Delta exige la anatomia de degeneracion"
+            )
+        cota_cheeger_steklov_red = flujo_tipado.get(
+            "cota_cheeger_steklov", False
+        )
+        if not isinstance(cota_cheeger_steklov_red, bool):
+            raise ValueError(
+                "la cota de Cheeger-Steklov no es un booleano"
+            )
+        if (
+            cota_cheeger_steklov_red
+            and not ley_exacta_ydelta_parametrica_red
+        ):
+            raise ValueError(
+                "la cota de Cheeger-Steklov exige la ley estrella-Delta"
+            )
 
         capacidad_balance_red: List[Dict[str, object]] = []
         if "perturbaciones_capacidad_balance" in flujo_tipado:
@@ -25138,6 +26060,9 @@ def verificar_red(
             certificado_sturm_steklov_red,
             matroide_circuitos_kron_red,
             invariancia_pesos_primos_red,
+            anatomia_degeneracion_rref_red,
+            ley_exacta_ydelta_parametrica_red,
+            cota_cheeger_steklov_red,
         )
         for clave, recomputado in (
             ("cortes_con_fuga", cortes),
