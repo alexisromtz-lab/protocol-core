@@ -204,6 +204,9 @@ from protocol.composicion import (  # noqa: E402
     _anatomia_degeneracion_rref,
     _ley_exacta_ydelta_parametrica,
     _cota_cheeger_steklov,
+    _ley_veronese_schur,
+    _medir_veronese_schur,
+    _corredor_total,
     _cadena_sturm,
     _contar_raices_abiertas,
     _podar_polinomio,
@@ -14510,6 +14513,7 @@ class TestRedAnillo31(_unittest.TestCase):
         anatomia_degeneracion_rref: bool = False,
         ley_exacta_ydelta_parametrica: bool = False,
         cota_cheeger_steklov: bool = False,
+        veronese_schur_kron: bool = False,
         acoplamientos=None,
     ) -> "ReciboRed":
         pagina = _pagina("a.tsv", "b.tsv")
@@ -14660,6 +14664,7 @@ class TestRedAnillo31(_unittest.TestCase):
                     ley_exacta_ydelta_parametrica
                 ),
                 cota_cheeger_steklov=cota_cheeger_steklov,
+                veronese_schur_kron=veronese_schur_kron,
             ),
         )
 
@@ -24000,4 +24005,213 @@ class TestRedAnillo49(_unittest.TestCase):
         _sys.stderr.write(
             "MEDICION | P-491j | anatomia, Y-Delta y Cheeger mutados refutan "
             "aun rehasheados | ContratoViolado\n"
+        )
+
+
+class TestRedAnillo53(_unittest.TestCase):
+    """Falsadores del anillo 53: Veronese, Schur, corredor y Cauchy-Binet."""
+
+    _red = TestRedAnillo43._red
+    _etapa = TestRedAnillo43._etapa
+    _plantilla = TestRedAnillo43._plantilla
+    _procedencia = TestRedAnillo43._procedencia
+
+    _WHEEL5 = TestRedAnillo46._WHEEL5
+    _CRUZ = TestRedAnillo48._CRUZ
+    _ESTRELLA3 = TestRedAnillo48._ESTRELLA3
+    _DELTA3 = TestRedAnillo48._DELTA3
+    _CAMINO = TestRedAnillo48._CAMINO
+    _HIBRIDO = TestRedAnillo48._HIBRIDO
+    _APENDICE = TestRedAnillo48._APENDICE
+
+    _BASE53 = dict(TestRedAnillo49._BASE49)
+    _BASE53["veronese_schur_kron"] = True
+
+    _TESTIGOS = TestRedAnillo48._TESTIGOS
+
+    _KATR = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+
+    def _completa(self):
+        return self._red(4, **dict(self._BASE53))
+
+    def test_p531a_el_rango_es_dimension_mas_frontera(self) -> None:
+        for nombre, aristas, vertices in self._TESTIGOS:
+            ley = _ley_veronese_schur(aristas, vertices)
+            for indice in range(len(ley.componentes)):
+                self.assertEqual(
+                    ley.rangos[indice],
+                    ley.dimensiones[indice] + ley.fronteras[indice],
+                    nombre,
+                )
+                self.assertLessEqual(
+                    ley.rangos[indice], ley.techos[indice], nombre
+                )
+                self.assertTrue(ley.invariancias[indice], nombre)
+                self.assertTrue(ley.veronese_cierres[indice], nombre)
+            self.assertTrue(ley.veronese_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-531a | en los seis testigos rango = |E(G[I])| + "
+            "|I_frontera| bajo los tres lotes de pesos | Fraction\n"
+        )
+
+    def test_p531b_la_rueda54_alcanza_el_techo(self) -> None:
+        ley = _ley_veronese_schur(self._WHEEL5, 5)
+        self.assertEqual(ley.rangos, (3,))
+        self.assertEqual(ley.dimensiones, (1,))
+        self.assertEqual(ley.fronteras, (2,))
+        self.assertEqual(ley.techos, (3,))
+        self.assertEqual(ley.interiores, (2,))
+        self.assertTrue(ley.invariancias[0])
+        _sys.stderr.write(
+            "MEDICION | P-531b | rueda_5 con T=(0,1,2): rango 3 = 1 arista "
+            "interior + 2 vertices de frontera, y el techo 3 | Fraction\n"
+        )
+
+    def test_p531c_el_exponente_k_no_es_invariante(self) -> None:
+        rueda = _ley_veronese_schur(self._WHEEL5, 5)
+        cruz = _ley_veronese_schur(self._CRUZ, 5)
+        delta = _ley_veronese_schur(self._DELTA3, 3)
+        self.assertEqual(rueda.exponentes, (3,))
+        self.assertEqual(cruz.exponentes, (2,))
+        self.assertEqual(delta.exponentes, (0,))
+        self.assertEqual(len({rueda.exponentes, cruz.exponentes,
+                              delta.exponentes}), 3)
+        for ley in (rueda, cruz, delta):
+            self.assertEqual(
+                ley.exponentes[0] == 0, ley.hessianos_nulos[0]
+            )
+            self.assertTrue(ley.ceros_cierres[0])
+        _sys.stderr.write(
+            "MEDICION | P-531c | k vale 0, 2 y 3 en tres testigos: k es el "
+            "punto w, no un invariante del grafo | Fraction\n"
+        )
+
+    def test_p531d_cauchy_binet_iguala_kirchhoff(self) -> None:
+        for nombre, aristas, vertices in self._TESTIGOS:
+            ley = _ley_veronese_schur(aristas, vertices)
+            for indice in range(len(ley.componentes)):
+                self.assertEqual(
+                    ley.bases[indice],
+                    ley.determinantes[indice],
+                    nombre,
+                )
+                self.assertTrue(ley.volumenes_cierres[indice], nombre)
+            self.assertTrue(ley.volumen_cierra, nombre)
+        rueda = _ley_veronese_schur(self._WHEEL5, 5)
+        self.assertEqual(rueda.bases, (11,))
+        self.assertEqual(rueda.determinantes, (11,))
+        _sys.stderr.write(
+            "MEDICION | P-531d | sum_S det(B_S)^2 = det L_II en los seis "
+            "testigos; rueda_5 da 11 bases y 11 bosques | int\n"
+        )
+
+    def test_p531e_el_soporte_cae_en_el_corredor_total(self) -> None:
+        for nombre, aristas, vertices in self._TESTIGOS:
+            ley = _ley_veronese_schur(aristas, vertices)
+            self.assertTrue(ley.soporte_cierra, nombre)
+        _sys.stderr.write(
+            "MEDICION | P-531e | todo par cruzado vivo cae en el corredor "
+            "total y todo bloque muerto se apaga por vista o por puerta | "
+            "Fraction\n"
+        )
+
+    def test_p531f_la_cascada_exige_cheeger(self) -> None:
+        base = dict(self._BASE53)
+        base["veronese_schur_kron"] = True
+        base["cota_cheeger_steklov"] = False
+        with self.assertRaises(ContratoViolado):
+            self._red(4, **base)
+        _sys.stderr.write(
+            "MEDICION | P-531f | 53 exige la cota de Cheeger-Steklov, y esta "
+            "exige la ley Y-Delta | ContratoViolado\n"
+        )
+
+    def test_p531g_sin_bandera_el_anillo_49_es_byte_a_byte(self) -> None:
+        red = self._red(4, **dict(TestRedAnillo49._BASE49))
+        self.assertEqual(
+            red.digest(),
+            "f5b87ee54bab9cf6325836818576438a00c020a4c8a3b3aed970506b368e4bfd",
+        )
+        descomposicion = a_dict_red(red)["descomposiciones_mobius"][0]
+        self.assertFalse(
+            any(
+                clave.startswith("veronese_") for clave in descomposicion
+            )
+        )
+        _sys.stderr.write(
+            "MEDICION | P-531g | sin bandera 53 el anillo 49 conserva su "
+            "digest exacto | Fraction\n"
+        )
+
+    def test_p531h_con_bandera_publica_las_cuatro_leyes(self) -> None:
+        red = self._completa()
+        descomposicion = a_dict_red(red)["descomposiciones_mobius"][0]
+        for clave in (
+            "veronese_rangos",
+            "veronese_dimensiones",
+            "veronese_fronteras",
+            "veronese_techos",
+            "veronese_bases",
+            "veronese_determinantes",
+            "veronese_exponentes",
+            "veronese_cubiertos",
+            "veronese_ceros_cubiertos",
+        ):
+            self.assertIn(clave, descomposicion)
+        self.assertTrue(descomposicion["veronese_cierra"])
+        self.assertTrue(descomposicion["veronese_soporte_cierra"])
+        self.assertTrue(descomposicion["veronese_volumen_cierra"])
+        self.assertTrue(descomposicion["veronese_ceros_cierra"])
+        self.assertTrue(descomposicion["veronese_testigos_cierra"])
+        self.assertTrue(descomposicion["veronese_completo"])
+        self.assertTrue(descomposicion["veronese_ceros_completo"])
+        _sys.stderr.write(
+            "MEDICION | P-531h | con la bandera el recibo publica rango, "
+            "soporte, volumen, k y sus presupuestos | bool\n"
+        )
+
+    def test_p531i_el_verificador_refuta_cada_bloque_53(self) -> None:
+        red = self._completa()
+        datos = a_dict_red(red)
+        plantilla = self._plantilla()
+        procedencia = self._procedencia(red)
+
+        def rehash(alterado):
+            alterado["digest_red"] = _hashlib.sha256(
+                _json.dumps(
+                    alterado,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            ).hexdigest()
+            return alterado
+
+        mutaciones = (
+            ("veronese_rangos", (0,), 9),
+            ("veronese_dimensiones", (0,), 9),
+            ("veronese_bases", (0,), 99),
+            ("veronese_determinantes", (0,), 99),
+            ("veronese_exponentes", (0,), 9),
+            ("veronese_volumen_cierra", (), False),
+            ("veronese_soporte_cierra", (), False),
+            ("veronese_ceros_cierra", (), False),
+            ("veronese_testigos_cierra", (), False),
+        )
+        for clave, ruta, valor in mutaciones:
+            alterado = _json.loads(_json.dumps(datos))
+            des = alterado["descomposiciones_mobius"][0]
+            if ruta:
+                des[clave][ruta[0]] = valor
+            else:
+                des[clave] = valor
+            with self.assertRaises(ValueError):
+                plantilla.verificar_red(alterado, procedencia)
+            alterado = rehash(alterado)
+            with self.assertRaises(ContratoViolado):
+                desde_dict_red(alterado)
+        plantilla.verificar_red(a_dict_red(red), procedencia)
+        _sys.stderr.write(
+            "MEDICION | P-531i | rango, base, k, volumen, soporte y testigos "
+            "mutados refutan aun rehasheados | ContratoViolado\n"
         )

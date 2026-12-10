@@ -142,6 +142,12 @@ distribución es `{0: plano, 2, 3}`. En la muestra `n = 5` (120 casos, pesos
 aleatorios), `k_det < k_e` en 17 de los 40 casos con `e < det`, y
 `k_det > k_e` en ninguno — como debe ser, porque `e | det`.
 
+**Corolario de lectura.** Un censo que publique `k` con la base `det` declarará
+`k ∈ {0,1,2,3}` y llamará «afín» a una clase que no lo es: en `n ≤ 4` son los
+doce casos con `e < det`, y con la base `e` suben todos a `k = 2`. El `1` no
+mide acoplamiento; mide la razón `det/e`, que es un invariante del grupo crítico
+y no de la curvatura. Con la base honesta la clase vuelve a `{0, 2, 3}`.
+
 ## 1ter · H6b — el denominador divide a `e · d_P²`, y la constante fina sigue abierta
 
 Ninguna de las dos bases anteriores es la constante fina. La identidad maestra

@@ -3915,6 +3915,90 @@ las tres implementaciones del núcleo con las del verificador autónomo en las
 1.513 componentes (1.152 con `λ₂`): cero discrepancias.
 
 
+### El rango de Veronese, Cauchy–Binet y el corredor total
+
+El anillo 53 no vuelve a medir el borde: mide **cuánto del interior sobrevive
+al segundo orden**. Fija las terminales canónicas `T`, escribe el interior
+`I = V \ T` y lee la incidencia de cada arista restringida a `I`. Una arista
+interior aporta `e_i − e_j`; una de frontera, `e_i`; una terminal–terminal, el
+vector nulo. La lectura es opt-in sobre el 49:
+
+`cota_cheeger_steklov` → `veronese_schur_kron` (53).
+
+**53a — el rango es la dimensión de un span de Veroneses.** Cada arista aporta
+`χ_e ⊗ χ_e` en las coordenadas `i ≤ j` de `Sym²`. Las interiores tienen punto
+fuera de diagonal único por par de vértices y suma de filas nula; las de
+frontera aportan diagonales `e_i e_iᵀ`; y `diag ∩ {filas nulas} = {0}`. De ahí
+la identidad, **demostrada** y no sólo medida:
+
+    rango = |E(G[I])| + |I_∂|,   I_∂ = vértices interiores tocados por frontera,
+
+con techo `|I|(|I|+1)/2`. El rango se mide con tres lotes de pesos —unitario,
+doble y `(1,2,3)`— y ninguno lo mueve: es el único invariante de este anillo
+**libre de pesos**. `k`, `supp(H)` y la forma de Smith son diagnósticos del
+punto `w`, no del grafo.
+
+**53b — forma cerrada del Hessiano y corredor honesto.** Con `G = L_II⁻¹`,
+`w_0 = −L_{I,0}`, `w_1 = −L_{I,1}`, la segunda derivada mixta de la sección
+respecto de dos aristas es
+
+    H_ab = −g_ab (A_a B_b + A_b B_a),   A_a = w_0ᵀ G χ_a,   B_a = χ_aᵀ G w_1,
+
+que reproduce el hiperdual de producción. El soporte vivo se mide **sólo sobre
+aristas interiores** y contra el **corredor total**: las aristas de algún camino
+simple entre dos terminales distintos. El corredor 0–1 de la lectura ajena es
+demasiado estrecho: el ensayo deja **197 de 1.716** pares cruzados vivos fuera
+del corredor 0–1 y dentro del total, y **ninguno** fuera del total; la diagonal
+se comporta igual, con 384 de 3.511 autoacoplamientos fuera del 0–1 y dentro del
+total. Un bloque de `G[I]` se
+apaga por una de tres causas necesarias —no toca un terminal (vista), una sola
+puerta, o simetría— y ninguna se publica como gratis.
+
+**53c — Cauchy–Binet, bosques y bases.** La matriz de incidencia local es
+totalmente unimodular, de modo que `det(B_S)² ∈ {0,1}` para todo subconjunto
+`S` de `|I|` aristas. Sumar los cuadrados de todos los menores da
+
+    Σ_S det(B_S)² = det L_II = número de bosques generadores con raíz en T,
+
+el teorema de Kirchhoff: los menores no nulos son exactamente las bases, y cada
+base pesa uno. El objeto geométrico honesto no es un politopo de pesos: es el
+zonoedro de las columnas `χ_e`, y su volumen entero es `det L_II`. La
+log-concavidad que la lectura ajena atribuía a `H` es Hodge–Riemann sobre el
+matroide, no una propiedad del punto.
+
+**53d — `k = 0` si y solo si `H = 0`.** El ensayo mide los denominadores de
+`H` con la base `det L_II` y confirma la dicotomía de planitud: si `k = 0` el
+hessiano es idénticamente nulo y recíprocamente. `k` **no** es un invariante:
+en el ensayo completo se reparte `0: 102`, `1: 9`, `2: 36` y `3: 89` sobre 236
+componentes, y tres testigos fijos dan `3`, `2` y `0` (P-531c). El 53 lo
+publica como diagnóstico del punto, con el exponente `4` reservado para «la
+base no alcanza», nunca como clase del grafo.
+
+**Los presupuestos se publican.** Enumerar bases y caminos es exponencial; en
+vez de devolver un número a medias, el 53 corta por `presupuesto_aristas = 24`,
+`presupuesto_bases = 4096` y `presupuesto_corredor = 12` y marca
+`cubierto`/`cero_cubierto`/`completo`/`ceros_completo`. Una ley no medida no se
+publica como ley: el agregado dice qué quedó fuera.
+
+**La forma vieja no se rompe.** La bandera exige `cota_cheeger_steklov`, que a
+su vez exige 49a y 49b: la cascada sigue siendo lineal y pasa de 19 a 20
+estados. Sin la bandera el anillo 49 conserva su digest byte a byte,
+`f5b87ee5…` (P-531g). Con la bandera la red de cuatro módulos firma
+`9318b1fa…`. El verificador autónomo recalcula rango, base, `k`, volumen,
+soporte y testigos, y refuta la mutación de cualquiera de ellos incluso después
+de rehashear el digest (P-531i). El ensayo completo barre 33.867 grafos y
+33.168 componentes con cero discrepancias entre las cuatro leyes y el
+verificador.
+
+**Lectura de conjunto.** El 53 separa tres objetos que la intuición mezclaba:
+el **rango** —dimensión de un span de Veroneses, independiente de `w`—; la
+**base** —`det L_II`, número de bosques, independiente de `w`—; y el **punto**
+—`k`, `supp(H)` y la forma de Smith—. Los «grados de libertad» del potencial no
+son el rango del Hessiano: son el número de bases. El rango de `H` llega a 4 y
+no distingue árboles de ciclos; la base sí cuenta los bosques. Confundirlos
+publicaría un invariante falso.
+
+
 ## 7. Lo que este objeto no hace — lista cerrada
 
 1. **No certifica la transformación.** Que B leyera lo que A dejó no dice nada
@@ -4055,6 +4139,18 @@ las tres implementaciones del núcleo con las del verificador autónomo en las
    `λ₂` y la cota no se convierte en el resto del espectro; `h_T` y `d_max`
    dependen de la sección canónica elegida. Ninguna de las tres lecturas
    convierte la ambigüedad del interior en una medición del grafo.
+18. **El rango de Veronese, la base y el punto no reconstruyen el interior.**
+   El 53a mide la dimensión del span de `χ_e ⊗ χ_e`, y esa dimensión no ve los
+   pesos: un árbol y una red cíclica con el mismo interior y la misma frontera
+   pueden compartir rango. El 53c cuenta bosques con raíz en `T`, que es
+   `det L_II`, no los pesos del interior que la sección olvidó. El 53b y el
+   53d describen el Hessiano **en el punto `w`**: `k` vale `0`, `1`, `2` o `3`
+   en componentes distintas —`1` aparece en 9 de 236 del ensayo—, de modo que
+   publicarlo como invariante sería el falso verde que la nota del hessiano ya
+   había señalado. Los presupuestos `24/4096/12` dejan lecturas sin cubrir, y
+   el recibo las publica como no medidas en vez de completarlas por analogía.
+   Que el corredor total contenga todo soporte vivo no dice qué pesos lo
+   produjeron: dice dónde puede estar, no qué es.
 
 ## 8. Falsadores
 
@@ -4521,3 +4617,12 @@ las tres implementaciones del núcleo con las del verificador autónomo en las
 | la cascada 49a → 49b → 49c es estricta | P-491h |
 | sin banderas el anillo 48 conserva su digest byte a byte | P-491i |
 | anatomía, Y–Δ y Cheeger mutados refutan aun rehasheados | P-491j |
+| en los seis testigos `rango = \|E(G[I])\| + \|I_∂\|` bajo tres lotes de pesos | P-531a |
+| `rueda_5` con `T=(0,1,2)`: `rango 3 = 1` arista interior `+ 2` de frontera y alcanza el techo | P-531b |
+| `k` vale `3`, `2` y `0` en tres testigos: no es un invariante del grafo | P-531c |
+| `Σ_S det(B_S)² = det L_II`; `rueda_5` da `11` bases y `11` bosques | P-531d |
+| todo par vivo del soporte cae en el corredor total | P-531e |
+| el 53 exige Cheeger–Steklov y éste exige la ley Y–Δ | P-531f |
+| sin la bandera el anillo 49 conserva su digest `f5b87ee5…` | P-531g |
+| con la bandera el recibo publica rango, soporte, volumen y `k` con sus presupuestos | P-531h |
+| rango, base, `k`, volumen, soporte y testigos mutados refutan aun rehasheados | P-531i |

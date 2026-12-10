@@ -77,7 +77,7 @@ from enum import Enum
 from fractions import Fraction
 from functools import lru_cache
 from math import factorial, gcd, isqrt
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .ausencia import Testigo, VeredictoDeAusencia
 from .types import ALGORITMO, ContratoViolado, Hash
@@ -2443,6 +2443,10 @@ class FlujoTipado:
     #: Anillo 49c: sandwich exacto de Cheeger-Steklov para `lambda_2` de
     #: frontera. Exige `ley_exacta_ydelta_parametrica`.
     cota_cheeger_steklov: bool = False
+    #: Anillo 53: rango de Veronese `|E(G[I])| + |I_frontera|`, forma cerrada
+    #: del Hessiano de Schur, soporte en el corredor total y coeficientes
+    #: Cauchy-Binet. Exige `cota_cheeger_steklov`.
+    veronese_schur_kron: bool = False
 
     def __post_init__(self) -> None:
         if not self.partidas:
@@ -3045,6 +3049,11 @@ class FlujoTipado:
                 "cota_cheeger_steklov",
                 self.cota_cheeger_steklov,
                 self.ley_exacta_ydelta_parametrica,
+            ),
+            (
+                "veronese_schur_kron",
+                self.veronese_schur_kron,
+                self.cota_cheeger_steklov,
             ),
         ):
             if not isinstance(valor, bool):
@@ -7267,6 +7276,147 @@ class CotaCheegerSteklov:
 
 
 @dataclass(frozen=True)
+class LeyVeroneseSchur:
+    """Rango de Veronese, soporte del Schur y volumenes de bases (53a-53d).
+
+    Con `G = L_II^-1` y `chi_a` la incidencia de la arista `a` restringida al
+    interior, el gradiente y el Hessiano de `log F_T = log det L_II` son
+
+        d log F_T / dw_a = g_aa,     d^2 log F_T / dw_a dw_b = -g_ab^2,
+
+    con `g_ab = chi_a^T G chi_b`. El Hessiano es la Gram de las Veroneses
+    `chi_a (x) chi_a` cambiada de signo, y su rango es
+
+        rango(Gram o Gram) = |E(G[I])| + |I_frontera|.
+
+    La igualdad es exacta y no una cota: toda Veronese de arista interior
+    tiene suma de filas nula, toda diagonal de frontera no la tiene, y una
+    matriz simetrica con filas nulas y fuera de la diagonal nula es cero. El
+    rango es la dimension de un span, luego **no depende de los pesos**: es el
+    invariante que el exponente `k` del anillo 52 no era.
+
+    El Hessiano de produccion es otro objeto: el de la entrada `(0,1)` del
+    Schur, con forma cerrada
+
+        H_ab = -g_ab (A_a B_b + A_b B_a),   A_a = w_0^T G chi_a,
+                                            B_a = chi_a^T G w_1,
+
+    donde `w_t` es la columna `-L_{I,t}`. Su soporte cae en el corredor total
+    (todo par de terminales, no solo el 0-1) y se apaga por bloque cuando el
+    bloque no ve el terminal 0, no ve el 1, o los ve por una sola puerta. Sus
+    entradas son aritmetica del punto, no un invariante del grafo.
+
+    Como `L_II = B diag(w) B^T` con `B` la incidencia reducida, Cauchy-Binet
+    da `F_T = sum_S det(B_S)^2 w_S` sobre las bases del matroide de columnas.
+    `B` es totalmente unimodular, asi que cada coeficiente es `0` o `1`: el
+    polinomio genera las bases del matroide grafico de `G/T`, y a `w = 1` vale
+    el volumen del zonoedro de sus columnas, que es el numero de bases y el
+    numero de bosques con una raiz por terminal. `bases` publica ese numero y
+    `determinantes` el `det L_II` de Kirchhoff; la ley exige que coincidan.
+
+    `k = 0` equivale a `H = 0`: ningun Hessiano de produccion no nulo del
+    catalogo es entero. `k` se publica como diagnostico del punto `w`, nunca
+    como invariante topologico.
+
+    Presupuesto. Las tres partes caras —el corredor por enumeracion de caminos,
+    las bases por `C(m, |I|)` y el hiperdual de produccion por `|E|^2`— se
+    cortan por tamano. Lo que no cabe **no se inventa**: `cubiertos` y
+    `ceros_cubiertos` marcan componente por componente que la parte se midio,
+    `completo` y `ceros_completo` son su conjuncion, y una componente no
+    cubierta nunca se cuenta como que cierra.
+    """
+
+    componentes: Tuple[Tuple[int, ...], ...] = ()
+    terminales: Tuple[Tuple[int, ...], ...] = ()
+    vertices: Tuple[int, ...] = ()
+    aristas: Tuple[int, ...] = ()
+    interiores: Tuple[int, ...] = ()
+    rangos: Tuple[int, ...] = ()
+    dimensiones: Tuple[int, ...] = ()
+    fronteras: Tuple[int, ...] = ()
+    techos: Tuple[int, ...] = ()
+    invariancias: Tuple[bool, ...] = ()
+    veronese_cierres: Tuple[bool, ...] = ()
+    formas_cerradas: Tuple[bool, ...] = ()
+    comparados: Tuple[bool, ...] = ()
+    soportes: Tuple[bool, ...] = ()
+    aristas_muertas: Tuple[int, ...] = ()
+    bloques: Tuple[int, ...] = ()
+    bloques_muertos: Tuple[int, ...] = ()
+    apagados_por_vista: Tuple[int, ...] = ()
+    apagados_por_puerta: Tuple[int, ...] = ()
+    apagados_por_simetria: Tuple[int, ...] = ()
+    bases: Tuple[int, ...] = ()
+    determinantes: Tuple[int, ...] = ()
+    volumenes_cierres: Tuple[bool, ...] = ()
+    exponentes: Tuple[int, ...] = ()
+    hessianos_nulos: Tuple[bool, ...] = ()
+    ceros_cierres: Tuple[bool, ...] = ()
+    cubiertos: Tuple[bool, ...] = ()
+    ceros_cubiertos: Tuple[bool, ...] = ()
+    testigos: Tuple[str, ...] = ()
+    testigos_vertices: Tuple[int, ...] = ()
+    testigos_rangos: Tuple[int, ...] = ()
+    testigos_dimensiones: Tuple[int, ...] = ()
+    testigos_fronteras: Tuple[int, ...] = ()
+    testigos_bases: Tuple[int, ...] = ()
+    testigos_cierran: Tuple[bool, ...] = ()
+    veronese_cierra: bool = True
+    soporte_cierra: bool = True
+    volumen_cierra: bool = True
+    ceros_cierra: bool = True
+    testigos_cierra: bool = True
+    completo: bool = True
+    ceros_completo: bool = True
+
+
+@dataclass(frozen=True)
+class _MedidaVeronese:
+    """Una componente medida por el anillo 53 (auxiliar interno)."""
+
+    rango: int = 0
+    dimension: int = 0
+    frontera: int = 0
+    techo: int = 0
+    invariante: bool = True
+    forma_cerrada: bool = True
+    comparado: bool = True
+    soporte_en_corredor: bool = True
+    muertas: int = 0
+    bloques: int = 0
+    bloques_muertos: int = 0
+    por_vista: int = 0
+    por_puerta: int = 0
+    por_simetria: int = 0
+    bases: int = 0
+    determinante: int = 0
+    volumen_cierra: bool = True
+    exponente: int = 0
+    hessiano_nulo: bool = True
+    cero_cierra: bool = True
+    cero_cubierto: bool = True
+    cubierto: bool = True
+
+    @property
+    def veronese_cierra(self) -> bool:
+        return (
+            self.invariante
+            and self.rango <= self.techo
+            and self.rango == self.dimension + self.frontera
+        )
+
+    @property
+    def cierra(self) -> bool:
+        return (
+            self.veronese_cierra
+            and self.forma_cerrada
+            and self.soporte_en_corredor
+            and self.volumen_cierra
+            and self.cero_cierra
+        )
+
+
+@dataclass(frozen=True)
 class DescomposicionMobius:
     """Descomposicion exacta de un defecto sobre `k = 3, 4` modulos (18c).
 
@@ -7617,6 +7767,10 @@ class DescomposicionMobius:
     #: Anillo 49c: sandwich de Cheeger-Steklov para `lambda_2` de frontera.
     #: Exige `ley_exacta_ydelta_parametrica`.
     cota_cheeger_steklov: Optional[CotaCheegerSteklov] = None
+    #: Anillo 53: rango de Veronese, forma cerrada del Hessiano de Schur,
+    #: soporte en el corredor total y coeficientes Cauchy-Binet. Exige
+    #: `cota_cheeger_steklov`.
+    veronese_schur_kron: Optional[LeyVeroneseSchur] = None
 
 
 def _granularidad_de_conversiones(
@@ -28086,6 +28240,781 @@ def _cota_cheeger_steklov(
     )
 
 
+# ---------------------------------------------------------------------------
+# Anillo 53 — rango de Veronese, soporte del Schur y volumenes de bases
+# ---------------------------------------------------------------------------
+
+
+def _veronese_de_arista(
+    forma: Sequence[Fraction],
+) -> Tuple[Fraction, ...]:
+    """`chi (x) chi` en las coordenadas `i <= j` de `Sym^2` (53a)."""
+
+    tamano = len(forma)
+    return tuple(
+        forma[izquierda] * forma[derecha]
+        for izquierda in range(tamano)
+        for derecha in range(izquierda, tamano)
+    )
+
+
+def _incidencia_local(
+    locales: Sequence[Tuple[int, int]], interior: Sequence[int]
+) -> List[Tuple[Fraction, ...]]:
+    """Incidencia de cada arista restringida al interior (53a).
+
+    Una arista interior aporta `e_i - e_j`; una de frontera aporta `e_i` en
+    su vertice interior; una terminal-terminal aporta el vector nulo.
+    """
+
+    posicion = {vertice: orden for orden, vertice in enumerate(interior)}
+    formas: List[Tuple[Fraction, ...]] = []
+    for primero, segundo in locales:
+        forma = [Fraction(0)] * len(interior)
+        primero_dentro = primero in posicion
+        segundo_dentro = segundo in posicion
+        if primero_dentro and segundo_dentro:
+            forma[posicion[primero]] += 1
+            forma[posicion[segundo]] -= 1
+        elif primero_dentro:
+            forma[posicion[primero]] += 1
+        elif segundo_dentro:
+            forma[posicion[segundo]] += 1
+        formas.append(tuple(forma))
+    return formas
+
+
+def _clasificar_aristas(
+    locales: Sequence[Tuple[int, int]], interior: Sequence[int]
+) -> Tuple[List[int], List[int], List[int]]:
+    """Separa aristas interiores, de frontera e inertes (53a)."""
+
+    dentro = set(interior)
+    interiores: List[int] = []
+    frontera: List[int] = []
+    inertes: List[int] = []
+    for orden, (primero, segundo) in enumerate(locales):
+        uno = primero in dentro
+        otro = segundo in dentro
+        if uno and otro:
+            interiores.append(orden)
+        elif uno or otro:
+            frontera.append(orden)
+        else:
+            inertes.append(orden)
+    return interiores, frontera, inertes
+
+
+def _laplaciano_ponderado_de_aristas(
+    tamano: int,
+    locales: Sequence[Tuple[int, int]],
+    pesos: Sequence[Fraction],
+) -> List[List[Fraction]]:
+    """Laplaciano exacto con una conductancia por arista local (53a)."""
+
+    matriz = [[Fraction(0)] * tamano for _ in range(tamano)]
+    for (primero, segundo), peso in zip(locales, pesos):
+        valor = Fraction(peso)
+        matriz[primero][primero] += valor
+        matriz[segundo][segundo] += valor
+        matriz[primero][segundo] -= valor
+        matriz[segundo][primero] -= valor
+    return matriz
+
+
+def _medidas_del_schur(
+    tamano: int,
+    locales: Sequence[Tuple[int, int]],
+    terminales: Sequence[int],
+    pesos: Sequence[Fraction],
+) -> Tuple[
+    List[Tuple[Fraction, Fraction]],
+    List[List[Fraction]],
+    List[int],
+    List[int],
+]:
+    """Medidas armonicas `(A_a, B_a)`, la Gram y el recorte interior (53b).
+
+    `A_a = w_0^T G chi_a` y `B_a = chi_a^T G w_1`, con `w_t` la columna
+    `-L_{I,t}`. La Gram es `g_ab = chi_a^T G chi_b` sobre **todas** las
+    aristas locales, que es lo que necesita la forma cerrada.
+    """
+
+    interior = [
+        vertice for vertice in range(tamano) if vertice not in terminales
+    ]
+    laplaciano = _laplaciano_ponderado_de_aristas(tamano, locales, pesos)
+    formas = _incidencia_local(locales, interior)
+    gram = [
+        [Fraction(0)] * len(locales) for _ in range(len(locales))
+    ]
+    medidas: List[Tuple[Fraction, Fraction]] = [
+        (Fraction(0), Fraction(0)) for _ in locales
+    ]
+    if interior:
+        bloque = [
+            [laplaciano[fila][columna] for columna in interior]
+            for fila in interior
+        ]
+        inversa = _inversa_exacta(bloque)
+        gram = [
+            [
+                sum(
+                    (
+                        formas[izquierda][x]
+                        * inversa[x][y]
+                        * formas[derecha][y]
+                        for x in range(len(interior))
+                        for y in range(len(interior))
+                    ),
+                    Fraction(0),
+                )
+                for derecha in range(len(locales))
+            ]
+            for izquierda in range(len(locales))
+        ]
+        if len(terminales) >= 2:
+            armonicas: List[List[Fraction]] = []
+            for terminal in terminales[:2]:
+                columna = [
+                    -laplaciano[fila][terminal] for fila in interior
+                ]
+                armonicas.append(
+                    [
+                        sum(
+                            (
+                                inversa[fila][paso] * columna[paso]
+                                for paso in range(len(interior))
+                            ),
+                            Fraction(0),
+                        )
+                        for fila in range(len(interior))
+                    ]
+                )
+            ceros, unos = armonicas
+            medidas = [
+                (
+                    sum(
+                        (
+                            formas[orden][paso] * ceros[paso]
+                            for paso in range(len(interior))
+                        ),
+                        Fraction(0),
+                    ),
+                    sum(
+                        (
+                            formas[orden][paso] * unos[paso]
+                            for paso in range(len(interior))
+                        ),
+                        Fraction(0),
+                    ),
+                )
+                for orden in range(len(locales))
+            ]
+    return medidas, gram, interior, formas
+
+
+def _hessiano_cerrado_de_schur(
+    medidas: Sequence[Tuple[Fraction, Fraction]],
+    gram: Sequence[Sequence[Fraction]],
+) -> List[List[Fraction]]:
+    """`-g_ab (A_a B_b + A_b B_a)` sobre las aristas dadas (53b)."""
+
+    total = len(medidas)
+    salida = [[Fraction(0)] * total for _ in range(total)]
+    for izquierda in range(total):
+        a_uno, b_uno = medidas[izquierda]
+        for derecha in range(izquierda, total):
+            a_dos, b_dos = medidas[derecha]
+            valor = -gram[izquierda][derecha] * (
+                a_uno * b_dos + a_dos * b_uno
+            )
+            salida[izquierda][derecha] = valor
+            salida[derecha][izquierda] = valor
+    return salida
+
+
+def _soporte_del_hessiano(
+    medidas: Sequence[Tuple[Fraction, Fraction]],
+    gram: Sequence[Sequence[Fraction]],
+) -> Set[Tuple[int, int]]:
+    """Pares con entrada no nula en el Hessiano cerrado (53b)."""
+
+    salida: Set[Tuple[int, int]] = set()
+    for izquierda in range(len(medidas)):
+        a_uno, b_uno = medidas[izquierda]
+        for derecha in range(izquierda, len(medidas)):
+            a_dos, b_dos = medidas[derecha]
+            if gram[izquierda][derecha] == 0:
+                continue
+            if a_uno * b_dos + a_dos * b_uno != 0:
+                salida.add((izquierda, derecha))
+    return salida
+
+
+def _corredor_total(
+    locales: Sequence[Tuple[int, int]],
+    terminales: Sequence[int],
+    presupuesto: int = 20000,
+) -> Optional[Set[Tuple[int, int]]]:
+    """Aristas de algun camino simple entre dos terminales distintos (53b).
+
+    No se usa el corredor 0-1: una rama que drena al tercer terminal acopla
+    igual. El corredor honesto es el total, y el ensayo lo confirma con 197
+    pares vivos fuera del 0-1 y ninguno fuera del total.
+
+    La enumeracion de caminos simples es exponencial en el peor caso, asi que
+    se corta por numero de pasos y devuelve `None` en vez de un conjunto
+    incompleto: un corredor a medias haria fallar la ley por una arista que si
+    estaba en el camino. `None` significa **no medido**, y se publica como tal.
+    """
+
+    adyacencia: Dict[int, List[int]] = {}
+    for primero, segundo in locales:
+        adyacencia.setdefault(primero, []).append(segundo)
+        adyacencia.setdefault(segundo, []).append(primero)
+    total: Set[Tuple[int, int]] = set()
+    estado = {"pasos": 0, "agotado": False}
+    for izquierda in range(len(terminales)):
+        for derecha in range(izquierda + 1, len(terminales)):
+            inicio = terminales[izquierda]
+            fin = terminales[derecha]
+            prohibidos = set(terminales) - {inicio, fin}
+            encontradas: Set[Tuple[int, int]] = set()
+
+            def _recorrer(
+                actual: int,
+                visitados: Set[int],
+                usadas: Set[Tuple[int, int]],
+            ) -> None:
+                estado["pasos"] += 1
+                if estado["pasos"] > presupuesto:
+                    estado["agotado"] = True
+                    return
+                if actual == fin:
+                    encontradas.update(usadas)
+                    return
+                for vecino in adyacencia.get(actual, []):
+                    if estado["agotado"]:
+                        return
+                    if vecino in visitados or vecino in prohibidos:
+                        continue
+                    arista = (min(actual, vecino), max(actual, vecino))
+                    _recorrer(
+                        vecino,
+                        visitados | {vecino},
+                        usadas | {arista},
+                    )
+
+            if inicio in adyacencia:
+                _recorrer(inicio, {inicio}, set())
+            total |= encontradas
+            if estado["agotado"]:
+                return None
+    return total
+
+
+def _bloques_del_interior(
+    locales: Sequence[Tuple[int, int]], interior: Sequence[int]
+) -> List[Set[int]]:
+    """Componentes conexas de `G[I]` (53b)."""
+
+    dentro = set(interior)
+    adyacencia: Dict[int, Set[int]] = {vertice: set() for vertice in interior}
+    for primero, segundo in locales:
+        if primero in dentro and segundo in dentro:
+            adyacencia[primero].add(segundo)
+            adyacencia[segundo].add(primero)
+    bloques: List[Set[int]] = []
+    vistos: Set[int] = set()
+    for vertice in interior:
+        if vertice in vistos:
+            continue
+        bloque: Set[int] = set()
+        pila = [vertice]
+        while pila:
+            actual = pila.pop()
+            if actual in bloque:
+                continue
+            bloque.add(actual)
+            pila.extend(adyacencia[actual] - bloque)
+        vistos |= bloque
+        bloques.append(bloque)
+    return bloques
+
+
+def _exponente_de_denominadores(
+    determinante: int, hessiano: Sequence[Sequence[Fraction]]
+) -> int:
+    """Menor `k` en `0..3` con `(det L_II)^k H` entero (53d)."""
+
+    if not hessiano:
+        return 0
+    for exponente in range(4):
+        if all(
+            (determinante**exponente * valor).denominator == 1
+            for fila in hessiano
+            for valor in fila
+        ):
+            return exponente
+    return 4
+
+
+def _ley_de_bloque(
+    muerto: bool, toca_cero: bool, toca_uno: bool, una_puerta: bool
+) -> bool:
+    """53b: las tres causas necesarias de apagon de un bloque de `G[I]`."""
+
+    if not toca_cero or not toca_uno or una_puerta:
+        return muerto
+    return True
+
+
+def _medir_veronese_schur(
+    tamano: int,
+    locales: Sequence[Tuple[int, int]],
+    terminales: Sequence[int],
+    presupuesto_aristas: int = 24,
+    presupuesto_bases: int = 4096,
+    presupuesto_corredor: int = 12,
+) -> _MedidaVeronese:
+    """Mide 53a-53d en una componente local (auxiliar del anillo 53).
+
+    Los presupuestos no eligen el resultado: lo que no cabe se marca como no
+    cubierto y el agregado lo publica. Un presupuesto que devolviera un numero
+    a medias convertiria una omision en una ley.
+    """
+
+    interior = [
+        vertice for vertice in range(tamano) if vertice not in terminales
+    ]
+    interiores, frontera, _inertes = _clasificar_aristas(locales, interior)
+    formas = _incidencia_local(locales, interior)
+    tocados: Set[int] = set()
+    for orden in frontera:
+        primero, segundo = locales[orden]
+        if primero in interior:
+            tocados.add(primero)
+        if segundo in interior:
+            tocados.add(segundo)
+    dimension = (
+        _rango_exacto(
+            [_veronese_de_arista(formas[orden]) for orden in interiores]
+        )
+        if interiores
+        else 0
+    )
+    # Tres lecturas de pesos: unitaria, doble y una tercera no uniforme. El
+    # rango es la dimension de un span de Veroneses y ninguna puede moverlo; la
+    # tercera es el falsador que una simetria de escala no cubre.
+    patrones: Tuple[Tuple[Fraction, ...], ...] = (
+        (Fraction(1),),
+        (Fraction(2),),
+        (Fraction(1), Fraction(2), Fraction(3)),
+    )
+    rangos: List[int] = []
+    medidas: List[Tuple[Fraction, Fraction]] = []
+    gram: List[List[Fraction]] = []
+    for patron in patrones:
+        pesos = tuple(
+            patron[orden % len(patron)] for orden in range(len(locales))
+        )
+        medidas_patron, gram_patron, _interior, _formas = _medidas_del_schur(
+            tamano, locales, terminales, pesos
+        )
+        rangos.append(
+            _rango_exacto(
+                [
+                    [
+                        gram_patron[fila][columna]
+                        * gram_patron[fila][columna]
+                        for columna in range(len(locales))
+                    ]
+                    for fila in range(len(locales))
+                ]
+            )
+        )
+        if patron == (Fraction(1),):
+            medidas = medidas_patron
+            gram = gram_patron
+    rango = rangos[0]
+    invariante = all(lectura == rango for lectura in rangos)
+    techo = len(interior) * (len(interior) + 1) // 2
+
+    recortada = [[gram[a][b] for b in interiores] for a in interiores]
+    cerrado = _hessiano_cerrado_de_schur(
+        [medidas[orden] for orden in interiores], recortada
+    )
+    comparado = False
+    forma_cerrada = True
+    hessiano = cerrado
+    nulo = all(valor == 0 for fila in cerrado for valor in fila)
+    if len(locales) <= presupuesto_aristas:
+        ponderadas = [
+            (primero, segundo, Fraction(1))
+            for primero, segundo in locales
+        ]
+        produccion, pares = _hessiano_de_schur(
+            tamano, ponderadas, terminales
+        )
+        if pares:
+            comparado = True
+            hessiano = [list(fila) for fila in produccion]
+            recorte = [
+                [hessiano[a][b] for b in interiores] for a in interiores
+            ]
+            forma_cerrada = recorte == cerrado
+            nulo = all(valor == 0 for fila in hessiano for valor in fila)
+    cero_cubierto = comparado
+
+    soporte_en_corredor = True
+    corredor: Optional[Set[Tuple[int, int]]] = None
+    if tamano <= presupuesto_corredor:
+        corredor = _corredor_total(locales, terminales)
+    arista_de = {
+        posicion: (min(locales[orden]), max(locales[orden]))
+        for posicion, orden in enumerate(interiores)
+    }
+    soporte = _soporte_del_hessiano(
+        [medidas[orden] for orden in interiores], recortada
+    )
+    pares_vivos = {
+        (arista_de[izquierda], arista_de[derecha])
+        for izquierda, derecha in soporte
+        if izquierda != derecha
+    }
+    if corredor is None:
+        soporte_en_corredor = False
+    else:
+        dentro = set(interior)
+        corredor_total = {
+            arista
+            for arista in corredor
+            if arista[0] in dentro and arista[1] in dentro
+        }
+        soporte_en_corredor = all(
+            primera in corredor_total and segunda in corredor_total
+            for primera, segunda in pares_vivos
+        )
+
+    muertas = sum(1 for orden in interiores if medidas[orden] == (0, 0))
+    bloques = _bloques_del_interior(locales, interior)
+    muertos = 0
+    por_vista = 0
+    por_puerta = 0
+    por_simetria = 0
+    bloque_cierra = True
+    for bloque in bloques:
+        toca_cero = len(terminales) > 0 and any(
+            (uno_ in bloque and otro == terminales[0])
+            or (otro in bloque and uno_ == terminales[0])
+            for uno_, otro in locales
+        )
+        toca_uno = len(terminales) > 1 and any(
+            (uno_ in bloque and otro == terminales[1])
+            or (otro in bloque and uno_ == terminales[1])
+            for uno_, otro in locales
+        )
+        puertas = {
+            puerta
+            for puerta, otro in locales
+            if puerta in bloque and otro not in bloque
+        } | {
+            puerta
+            for otro, puerta in locales
+            if puerta in bloque and otro not in bloque
+        }
+        una_puerta = len(puertas) <= 1
+        filas = [
+            posicion
+            for posicion, orden in enumerate(interiores)
+            if locales[orden][0] in bloque
+            and locales[orden][1] in bloque
+        ]
+        muerto = all(
+            cerrado[izquierda][derecha] == 0
+            for izquierda in filas
+            for derecha in filas
+        )
+        if muerto:
+            muertos += 1
+            if not toca_cero or not toca_uno:
+                por_vista += 1
+            elif una_puerta:
+                por_puerta += 1
+            else:
+                por_simetria += 1
+        if not _ley_de_bloque(muerto, toca_cero, toca_uno, una_puerta):
+            bloque_cierra = False
+    soporte_en_corredor = soporte_en_corredor and bloque_cierra
+
+    laplaciano_entero = _laplaciano_de_componente(
+        locales, tuple(range(tamano))
+    )
+    bloque_entero = [
+        [laplaciano_entero[fila][columna] for columna in interior]
+        for fila in interior
+    ]
+    determinante = _determinante_entero(bloque_entero)
+    bases = 1
+    suma = 1
+    cubierto = corredor is not None
+    if interior:
+        total = len(locales)
+        lado = len(interior)
+        elecciones = (
+            factorial(total) // (factorial(lado) * factorial(total - lado))
+            if total >= lado
+            else 0
+        )
+        if elecciones > presupuesto_bases:
+            cubierto = False
+            bases = 0
+            suma = 0
+        else:
+            bases = 0
+            suma = 0
+            for eleccion in itertools.combinations(range(total), lado):
+                matriz = [
+                    [int(formas[arista][fila]) for arista in eleccion]
+                    for fila in range(lado)
+                ]
+                valor = _determinante_entero(matriz)
+                if valor:
+                    bases += 1
+                    suma += valor * valor
+    volumen_cierra = (not cubierto) or suma == determinante
+    if comparado:
+        exponente = _exponente_de_denominadores(determinante, hessiano)
+        cero_cierra = (exponente == 0) == nulo
+    else:
+        exponente = -1
+        cero_cierra = True
+    return _MedidaVeronese(
+        rango=rango,
+        dimension=dimension,
+        frontera=len(tocados),
+        techo=techo,
+        invariante=invariante,
+        forma_cerrada=forma_cerrada,
+        comparado=comparado,
+        soporte_en_corredor=soporte_en_corredor,
+        muertas=muertas,
+        bloques=len(bloques),
+        bloques_muertos=muertos,
+        por_vista=por_vista,
+        por_puerta=por_puerta,
+        por_simetria=por_simetria,
+        bases=bases,
+        determinante=determinante,
+        volumen_cierra=volumen_cierra,
+        exponente=exponente,
+        hessiano_nulo=nulo,
+        cero_cierra=cero_cierra,
+        cero_cubierto=cero_cubierto,
+        cubierto=cubierto,
+    )
+
+
+
+def _ley_veronese_schur(
+    aristas: Sequence[Tuple[int, int]], num_vertices: int
+) -> LeyVeroneseSchur:
+    """Certifica 53a-53d sobre el nervio de Kron y sus testigos (53)."""
+
+    componentes, por_componente = _componentes_del_nervio_kron(
+        aristas, num_vertices
+    )
+    nombres_componentes: List[Tuple[int, ...]] = []
+    terminales_publicos: List[Tuple[int, ...]] = []
+    vertices: List[int] = []
+    cardinalidades: List[int] = []
+    interiores: List[int] = []
+    rangos: List[int] = []
+    dimensiones: List[int] = []
+    fronteras: List[int] = []
+    techos: List[int] = []
+    invariancias: List[bool] = []
+    veronese_cierres: List[bool] = []
+    formas_cerradas: List[bool] = []
+    comparados: List[bool] = []
+    soportes: List[bool] = []
+    muertas: List[int] = []
+    bloques: List[int] = []
+    bloques_muertos: List[int] = []
+    por_vista: List[int] = []
+    por_puerta: List[int] = []
+    por_simetria: List[int] = []
+    bases: List[int] = []
+    determinantes: List[int] = []
+    volumenes: List[bool] = []
+    exponentes: List[int] = []
+    nulos: List[bool] = []
+    ceros: List[bool] = []
+    cubiertos: List[bool] = []
+    ceros_cubiertos: List[bool] = []
+    veronese_cierra = True
+    soporte_cierra = True
+    volumen_cierra = True
+    ceros_cierra = True
+    completo = True
+    ceros_completo = True
+    for indice, componente in enumerate(componentes):
+        tamano = len(componente)
+        indice_local = {
+            vertice: orden for orden, vertice in enumerate(componente)
+        }
+        locales = tuple(
+            (indice_local[primero], indice_local[segundo])
+            for primero, segundo in por_componente[indice]
+        )
+        elegidas = _terminales_canonicos_kron(tamano)
+        medida = _medir_veronese_schur(tamano, locales, elegidas)
+        nombres_componentes.append(tuple(componente))
+        terminales_publicos.append(
+            tuple(componente[posicion] for posicion in elegidas)
+        )
+        vertices.append(tamano)
+        cardinalidades.append(len(locales))
+        interiores.append(
+            sum(1 for vertice in range(tamano) if vertice not in elegidas)
+        )
+        rangos.append(medida.rango)
+        dimensiones.append(medida.dimension)
+        fronteras.append(medida.frontera)
+        techos.append(medida.techo)
+        invariancias.append(medida.invariante)
+        veronese_cierres.append(medida.veronese_cierra)
+        formas_cerradas.append(medida.forma_cerrada)
+        comparados.append(medida.comparado)
+        soportes.append(medida.soporte_en_corredor)
+        muertas.append(medida.muertas)
+        bloques.append(medida.bloques)
+        bloques_muertos.append(medida.bloques_muertos)
+        por_vista.append(medida.por_vista)
+        por_puerta.append(medida.por_puerta)
+        por_simetria.append(medida.por_simetria)
+        bases.append(medida.bases)
+        determinantes.append(medida.determinante)
+        volumenes.append(medida.volumen_cierra)
+        exponentes.append(medida.exponente)
+        nulos.append(medida.hessiano_nulo)
+        ceros.append(medida.cero_cierra)
+        cubiertos.append(medida.cubierto)
+        ceros_cubiertos.append(medida.cero_cubierto)
+        veronese_cierra = veronese_cierra and medida.veronese_cierra
+        soporte_cierra = (
+            soporte_cierra
+            and medida.forma_cerrada
+            and medida.soporte_en_corredor
+        )
+        volumen_cierra = volumen_cierra and medida.volumen_cierra
+        ceros_cierra = ceros_cierra and medida.cero_cierra
+        completo = completo and medida.cubierto
+        ceros_completo = ceros_completo and medida.cero_cubierto
+
+    testigos = (
+        ("apendice", 4, ((0, 1), (1, 2), (2, 3)), (0, 1, 2)),
+        (
+            "cuadrado_apendice",
+            5,
+            ((0, 1), (1, 2), (2, 3), (3, 4), (4, 1)),
+            (0, 1, 2),
+        ),
+        (
+            "completo_interior",
+            6,
+            (
+                (0, 1),
+                (1, 2),
+                (2, 0),
+                (3, 0),
+                (4, 1),
+                (5, 2),
+                (3, 4),
+                (4, 5),
+                (5, 3),
+            ),
+            (0, 1, 2),
+        ),
+        (
+            "lobulo_ciego",
+            5,
+            ((0, 1), (1, 2), (2, 3), (3, 4)),
+            (0, 1, 2),
+        ),
+        (
+            "vista_unica",
+            5,
+            ((0, 1), (1, 2), (1, 3), (3, 4)),
+            (0, 1, 2),
+        ),
+    )
+    nombres_testigos: List[str] = []
+    testigos_vertices: List[int] = []
+    testigos_rangos: List[int] = []
+    testigos_dimensiones: List[int] = []
+    testigos_fronteras: List[int] = []
+    testigos_bases: List[int] = []
+    testigos_cierran: List[bool] = []
+    testigos_cierra = True
+    for nombre, tamano, locales, elegidas in testigos:
+        medida = _medir_veronese_schur(tamano, locales, elegidas)
+        nombres_testigos.append(nombre)
+        testigos_vertices.append(tamano)
+        testigos_rangos.append(medida.rango)
+        testigos_dimensiones.append(medida.dimension)
+        testigos_fronteras.append(medida.frontera)
+        testigos_bases.append(medida.bases)
+        testigos_cierran.append(medida.cierra)
+        testigos_cierra = testigos_cierra and medida.cierra
+
+    return LeyVeroneseSchur(
+        componentes=tuple(nombres_componentes),
+        terminales=tuple(terminales_publicos),
+        vertices=tuple(vertices),
+        aristas=tuple(cardinalidades),
+        interiores=tuple(interiores),
+        rangos=tuple(rangos),
+        dimensiones=tuple(dimensiones),
+        fronteras=tuple(fronteras),
+        techos=tuple(techos),
+        invariancias=tuple(invariancias),
+        veronese_cierres=tuple(veronese_cierres),
+        formas_cerradas=tuple(formas_cerradas),
+        comparados=tuple(comparados),
+        soportes=tuple(soportes),
+        aristas_muertas=tuple(muertas),
+        bloques=tuple(bloques),
+        bloques_muertos=tuple(bloques_muertos),
+        apagados_por_vista=tuple(por_vista),
+        apagados_por_puerta=tuple(por_puerta),
+        apagados_por_simetria=tuple(por_simetria),
+        bases=tuple(bases),
+        determinantes=tuple(determinantes),
+        volumenes_cierres=tuple(volumenes),
+        exponentes=tuple(exponentes),
+        hessianos_nulos=tuple(nulos),
+        ceros_cierres=tuple(ceros),
+        cubiertos=tuple(cubiertos),
+        ceros_cubiertos=tuple(ceros_cubiertos),
+        testigos=tuple(nombres_testigos),
+        testigos_vertices=tuple(testigos_vertices),
+        testigos_rangos=tuple(testigos_rangos),
+        testigos_dimensiones=tuple(testigos_dimensiones),
+        testigos_fronteras=tuple(testigos_fronteras),
+        testigos_bases=tuple(testigos_bases),
+        testigos_cierran=tuple(testigos_cierran),
+        veronese_cierra=veronese_cierra,
+        soporte_cierra=soporte_cierra,
+        volumen_cierra=volumen_cierra,
+        ceros_cierra=ceros_cierra,
+        testigos_cierra=testigos_cierra,
+        completo=completo,
+        ceros_completo=ceros_completo,
+    )
+
+
 def _balance_grados_libertad_kron(
     aristas: Sequence[Tuple[int, int]], num_vertices: int
 ) -> BalanceGradosLibertadKron:
@@ -28349,6 +29278,7 @@ def _descomposicion_mobius_de_corte(
     con_anatomia_degeneracion: bool = False,
     con_ley_ydelta: bool = False,
     con_cota_cheeger: bool = False,
+    con_veronese: bool = False,
 ) -> Optional[DescomposicionMobius]:
     """Descompone el defecto de una perturbacion multiple (anillo 18c).
 
@@ -28525,6 +29455,7 @@ def _descomposicion_mobius_de_corte(
     anatomia_degeneracion = None
     ley_ydelta = None
     cota_cheeger = None
+    veronese = None
     if con_gram and con_orientado:
         incidencia_orientada = _incidencia_orientada_de_ciclos(
             ciclos_fundamentales, aristas_nervio, betti_1
@@ -28997,6 +29928,8 @@ def _descomposicion_mobius_de_corte(
         )
     if con_cota_cheeger:
         cota_cheeger = _cota_cheeger_steklov(aristas_nervio, k)
+    if con_veronese:
+        veronese = _ley_veronese_schur(aristas_nervio, k)
     anulamiento_orden_superior = _anulamiento_de_cliques(
         dividendos, aristas_nervio, k, es_bosque
     )
@@ -29118,6 +30051,7 @@ def _descomposicion_mobius_de_corte(
         anatomia_degeneracion_rref=anatomia_degeneracion,
         ley_exacta_ydelta_parametrica=ley_ydelta,
         cota_cheeger_steklov=cota_cheeger,
+        veronese_schur_kron=veronese,
     )
 
 
@@ -30225,6 +31159,7 @@ def _descomposicion_mobius_dict(
     anatomia_degeneracion_rref: bool = False,
     ley_exacta_ydelta_parametrica: bool = False,
     cota_cheeger_steklov: bool = False,
+    veronese_schur_kron: bool = False,
 ) -> Dict[str, object]:
     """Serializa una descomposicion de Mobius exacta (anillo 18c)."""
 
@@ -33476,6 +34411,72 @@ def _descomposicion_mobius_dict(
         cuerpo["cota_cheeger_intercalado_cierra"] = (
             cota.intercalado_cierra
         )
+    veronese = descomposicion.veronese_schur_kron
+    if veronese_schur_kron and veronese is not None:
+        cuerpo["veronese_componentes"] = [
+            list(componente) for componente in veronese.componentes
+        ]
+        cuerpo["veronese_terminales"] = [
+            list(terminales) for terminales in veronese.terminales
+        ]
+        cuerpo["veronese_vertices"] = list(veronese.vertices)
+        cuerpo["veronese_aristas"] = list(veronese.aristas)
+        cuerpo["veronese_interiores"] = list(veronese.interiores)
+        cuerpo["veronese_rangos"] = list(veronese.rangos)
+        cuerpo["veronese_dimensiones"] = list(veronese.dimensiones)
+        cuerpo["veronese_fronteras"] = list(veronese.fronteras)
+        cuerpo["veronese_techos"] = list(veronese.techos)
+        cuerpo["veronese_invariancias"] = list(veronese.invariancias)
+        cuerpo["veronese_cierres"] = list(veronese.veronese_cierres)
+        cuerpo["veronese_formas_cerradas"] = list(veronese.formas_cerradas)
+        cuerpo["veronese_comparados"] = list(veronese.comparados)
+        cuerpo["veronese_soportes"] = list(veronese.soportes)
+        cuerpo["veronese_aristas_muertas"] = list(veronese.aristas_muertas)
+        cuerpo["veronese_bloques"] = list(veronese.bloques)
+        cuerpo["veronese_bloques_muertos"] = list(
+            veronese.bloques_muertos
+        )
+        cuerpo["veronese_apagados_por_vista"] = list(
+            veronese.apagados_por_vista
+        )
+        cuerpo["veronese_apagados_por_puerta"] = list(
+            veronese.apagados_por_puerta
+        )
+        cuerpo["veronese_apagados_por_simetria"] = list(
+            veronese.apagados_por_simetria
+        )
+        cuerpo["veronese_bases"] = list(veronese.bases)
+        cuerpo["veronese_determinantes"] = list(veronese.determinantes)
+        cuerpo["veronese_volumenes_cierres"] = list(
+            veronese.volumenes_cierres
+        )
+        cuerpo["veronese_exponentes"] = list(veronese.exponentes)
+        cuerpo["veronese_hessianos_nulos"] = list(veronese.hessianos_nulos)
+        cuerpo["veronese_ceros_cierres"] = list(veronese.ceros_cierres)
+        cuerpo["veronese_cubiertos"] = list(veronese.cubiertos)
+        cuerpo["veronese_ceros_cubiertos"] = list(veronese.ceros_cubiertos)
+        cuerpo["veronese_testigos"] = list(veronese.testigos)
+        cuerpo["veronese_testigos_vertices"] = list(
+            veronese.testigos_vertices
+        )
+        cuerpo["veronese_testigos_rangos"] = list(veronese.testigos_rangos)
+        cuerpo["veronese_testigos_dimensiones"] = list(
+            veronese.testigos_dimensiones
+        )
+        cuerpo["veronese_testigos_fronteras"] = list(
+            veronese.testigos_fronteras
+        )
+        cuerpo["veronese_testigos_bases"] = list(veronese.testigos_bases)
+        cuerpo["veronese_testigos_cierran"] = list(
+            veronese.testigos_cierran
+        )
+        cuerpo["veronese_cierra"] = veronese.veronese_cierra
+        cuerpo["veronese_soporte_cierra"] = veronese.soporte_cierra
+        cuerpo["veronese_volumen_cierra"] = veronese.volumen_cierra
+        cuerpo["veronese_ceros_cierra"] = veronese.ceros_cierra
+        cuerpo["veronese_testigos_cierra"] = veronese.testigos_cierra
+        cuerpo["veronese_completo"] = veronese.completo
+        cuerpo["veronese_ceros_completo"] = veronese.ceros_completo
     espectro = descomposicion.espectro_gram
     if espectro is None:
         return cuerpo
@@ -34625,6 +35626,9 @@ def _analisis_cortes(
                         ),
                         con_cota_cheeger=(
                             flujo_tipado.cota_cheeger_steklov
+                        ),
+                        con_veronese=(
+                            flujo_tipado.veronese_schur_kron
                         ),
                     )
                     if descomposicion is not None:
@@ -36387,6 +37391,8 @@ class ReciboRed:
                 ] = True
             if self.flujo_tipado.cota_cheeger_steklov:
                 cuerpo["flujo_tipado"]["cota_cheeger_steklov"] = True
+            if self.flujo_tipado.veronese_schur_kron:
+                cuerpo["flujo_tipado"]["veronese_schur_kron"] = True
             if self.flujo_tipado.perturbaciones_acopladas:
                 cuerpo["flujo_tipado"]["perturbaciones_acopladas"] = [
                     {
@@ -36834,6 +37840,9 @@ class ReciboRed:
                         ),
                         cota_cheeger_steklov=(
                             self.flujo_tipado.cota_cheeger_steklov
+                        ),
+                        veronese_schur_kron=(
+                            self.flujo_tipado.veronese_schur_kron
                         ),
                     )
                     for descomposicion in descomposiciones
@@ -37857,6 +38866,13 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             raise ContratoViolado(
                 "la cota de Cheeger-Steklov no es un booleano"
             )
+        crudo_veronese_schur_kron = crudo_tipado.get(
+            "veronese_schur_kron", False
+        )
+        if not isinstance(crudo_veronese_schur_kron, bool):
+            raise ContratoViolado(
+                "el rango de Veronese del Schur no es un booleano"
+            )
         crudas_acopladas = crudo_tipado.get("perturbaciones_acopladas", [])
         if not isinstance(crudas_acopladas, list):
             raise ContratoViolado(
@@ -38018,6 +39034,7 @@ def desde_dict_red(datos: Dict[str, object]) -> ReciboRed:
             crudo_anatomia_degeneracion_rref,
             crudo_ley_exacta_ydelta_parametrica,
             crudo_cota_cheeger_steklov,
+            crudo_veronese_schur_kron,
         )
     recalculado = componer_red_dag(
         tuple(etapas), nodo, flujo=flujo, flujo_tipado=flujo_tipado
