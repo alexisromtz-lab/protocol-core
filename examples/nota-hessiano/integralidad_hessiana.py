@@ -1360,8 +1360,9 @@ def h6d():
     aristas muertas regala un 2) y se publica la identidad exacta.
 
     H6f (grupo critico).  `eG = e L_II^{-1}` tiene invariantes de Smith
-    `e/d_i`, luego `ran(eG mod p)` cuenta los `d_i` con `v_p(d_i) = v_p(e)`
-    y el radical de la forma es la torsion `p` del cokernel.
+    `e/d_i` (por la identidad del adjugado), luego `ran(eG mod p)` cuenta los
+    `d_i` con `v_p(d_i) = v_p(e)` y el radical de `eG mod p` son los sumandos
+    `p`-ciclicos de `coker(eG)`, no los de `coker L_II`.
     """
     casos = planos = 0
     viol_q = viol_crit = viol_odd = viol_2 = 0

@@ -5,11 +5,11 @@
 > digests de los anillos 5–49, y **no propone numeración nueva**. Complementa
 > el ensayo de la otra pestaña (`examples/ensayo_anillo50.py`, que ocupa
 > 50a/50b/50c con Poisson, Green y el principio del máximo) y aquí se cierran
-> nueve cosas que ese ensayo mide pero no demuestra.
+> once cosas que ese ensayo mide pero no demuestra.
 
 El anillo 46 midió la curvatura hiperdual `H` de la reducción de Kron; el 49 la
 usó para separar la estrella del `Δ`, que comparten `L_red`, `P` y `K_f`. Quedaron
-tres preguntas abiertas —y cuatro más que aparecieron al responderlas—, y una de
+tres preguntas abiertas —y ocho más que aparecieron al responderlas—, y una de
 ellas —«una arista puente no curva, una de ciclo sí»— resulta **falsa**:
 
 | lectura | pregunta | respuesta |
@@ -17,8 +17,10 @@ ellas —«una arista puente no curva, una de ciclo sí»— resulta **falsa**:
 | **H1** | ¿qué denominadores puede tener `H`? | `(det L_II)³ · H_ab ∈ ℤ`, y el exponente 3 es el menor |
 | **H4** | ¿cuál es la base natural del denominador? | `e(L_II)³ · H_ab ∈ ℤ`, con `e` = exponente del cokernel (grupo crítico); `e \| det`, así que H1 es corolario |
 | **H6** | ¿qué forma tiene `H` entrada a entrada? | `H_ab = −g_ab(v_a v_bᵀ + v_b v_aᵀ)` (identidad maestra); de ella salen `ran H_ab ≤ 2`, la dirección probada del soporte y las pruebas generales de H2 y H3 |
-| **H6b** | ¿cuál es la constante fina del denominador? | `lcm(den H)` **divide** a `e·d_P²`, con `d_P = lcm(den P)` y `d_P \| e`; la igualdad no es ley y el cociente queda abierto |
+| **H6b** | ¿cuál es la constante fina del denominador? | `lcm(den H)` **divide** a `e·d_P²`, con `d_P = lcm(den P)` y `d_P \| e`; la igualdad no es ley. El cociente `q` tiene criterio exacto de primos (§1quater) y exponente impar exacto (§1quinquies); sólo el exponente de 2 queda abierto |
 | **H6d** | ¿qué primos entran en el cociente `q`? | criterio exacto sobre `F_p`: para `p` impar, `p \| q` ⇔ `p \| c_ab` fuera de `Z_p`; para `p = 2`, la excepción es `u_a ∥ u_b`, no `u_a = 0` |
+| **H6e** | ¿cuántas veces entra cada primo? | identidad exacta `v_p(q) = min(v_p(V), min[v_p(c_ab)+v_p(S_ab)])`; para `p` impar colapsa a `min(v_p(V), A_p)` cuando ese mínimo es `≤ 1` (todo el censo); para `p = 2` **no** colapsa: la parte impar de `q` es teorema, la par no |
+| **H6f** | ¿de dónde sale el criterio? | `eG = e·L_II⁻¹` tiene Smith `e/d_i`, así que `ran(eG mod p)` cuenta los `d_i` con `v_p` máxima y su radical los que no la alcanzan (`coker(eG)`), **no** los factores `p`-cíclicos de `coker L_II` |
 | **H2** | ¿cuándo es `H ≡ 0`? | exactamente cuando ningún componente interior toca dos terminales |
 | **H3** | ¿qué pares de aristas acoplan curvatura? | el soporte está **contenido** en los pares activos del mismo componente interior; la igualdad es genérica y falla en `n = 5` (480 ceros), así que el soporte se calcula, no se predice |
 | **H5** | ¿cuántos grados de libertad sobreviven? | `dim{δᵀHδ = 0} = \|E\| − ran M`, exacto; las aristas de borde y las de `v_a = 0` son invisibles, pero no agotan el cono isótropo |
@@ -42,7 +44,7 @@ soporte, pero no lo agota. En `n = 5` hay 480 pares que lo cumplen y aun así
 tienen `g_ab = 0`; el grafo decide sólo la inclusión, y el soporte exacto se
 calcula.
 
-La **V3** cierra las tres piezas que la V2 dejaba abiertas. **(1)** Los primos de
+La **V3** cierra las cuatro piezas que la V2 dejaba abiertas. **(1)** Los primos de
 `q` tienen criterio exacto (§1quater): sobre `F_p` la simetrización
 `u vᵀ + v uᵀ` se anula sólo si `u = 0`, `v = 0` o —para `p = 2`— `u` y `v`
 proporcionales; de ahí el teorema modular impar, el criterio par y la necesidad
@@ -52,6 +54,18 @@ el de una matriz de incidencia, `ran H^(η) = |V(P)| − c_sin(P) ≤ |C|` (§3t
 umbral `n = 5` de los 480 ceros es estructural (§3): con `|I| ≤ 2` todo cero del
 predicado tiene una arista muerta (`v_a = 0`) o cruza componentes, así que un
 cero con ambas aristas vivas exige `|I| ≥ 3`, esto es, `n ≥ |T| + 3 ≥ 5`.
+**(4)** La **valoración** deja de estar abierta a medias (§1quinquies): para todo
+primo impar `p`, `v_p(q) ≤ min(v_p(V), A_p)`, con `A_p` el mínimo de `v_p(c_ab)`
+sobre las aristas fuera de `Z_p`, y hay **igualdad** siempre que ese mínimo no
+pase de 1 —que es todo el censo—, de modo que el exponente impar sale de `e`,
+`P` y los `c_ab`, sin construir `H`; el `2` se resiste, y no por falta de datos
+sino por una propiedad genuina de `F₂`, donde la simetrización se anula en una
+recta entera y el exponente exige `S` mód `2^k`. La lectura en el grupo crítico
+(H6f) explica el criterio: `eG` mód `p` tiene rango `#{i : v_p(d_i) = v_p(e)}` y
+radical de dimensión `#{i : v_p(d_i) < v_p(e)}` —los `d_i` que no alcanzan la
+`p`-valoración de `e`, que son los sumandos `p`-cíclicos de `coker(eG)` y no los
+de `coker L_II`—, y las aristas fuera de `Z_p` generan un subespacio isótropo que
+en el censo cae entero dentro de ese radical.
 
 ## 0 · Qué mide y qué no
 
@@ -190,7 +204,8 @@ es el que H6b elimina. El cociente `q = e·d_P² / lcm(den H)` es un entero posi
 que **no** siempre vale 1: en `n ≤ 4` (278 casos no planos) toma `{1: 104, 2: 174}`;
 en la muestra de `n = 5` aparecen `q = 3, 4, 8, 10` y `28 = 4·7`. Luego el déficit
 no es ni 2-ádico ni acotado. La V3 caracteriza **qué primos** lo forman
-(§1quater); lo que sigue abierto es su valoración.
+(§1quater) y, para los impares, también **cuántas veces** (§1quinquies); lo que
+queda abierto es sólo la parte 2-ádica del exponente.
 
 **El cociente es un contenido.** `N = e·d_P²·H` es entera por H6b, y con ella
 
@@ -288,9 +303,130 @@ Sólo tres casos tienen primo impar en `q` —`3`, `5` (en `q = 10`) y `7` (en
 en los cuatro frentes (`q` como `gcd(content(N), V)`, criterio por primo de
 `V = e·d_P²`, impar y par) con **0 violaciones**.
 
-**Lo que queda abierto.** El teorema decide `p | q`, no `v_p(q)`. La valoración
-—cuántas veces entra cada primo en el cociente— no sale de la simetrización y
-sigue abierta; lo que se cierra es la **lista** de primos, no su exponente.
+**Lo que queda abierto.** Esta sección decide `p | q`, no su exponente. La
+§1quinquies decide además `v_p(q)` para todo primo impar —con un solo hueco, el
+caso en que el mínimo pase de 1, que el censo no alcanza— y deja abierto sólo el
+exponente de 2: allí la simetrización no se anula en una recta, sino que
+identifica `u_a ∥ u_b`, y el exponente deja de ser una condición lineal sobre
+los `c_ab`.
+
+## 1quinquies · H6e — el exponente, y la lectura en el grupo crítico
+
+La §1quater decidió **qué** primos entran en `q`. Queda **cuántas veces**. La
+respuesta no necesita construir `H`: sale de `V = e·d_P²`, de los `c_ab` y —sólo
+en el 2— de la simetrización.
+
+**Identidad de valoración.** Con `N_ab = −c_ab·S_ab` y `q = gcd(content(N), V)`,
+para todo primo `p`,
+
+```
+v_p(q) = min( v_p(V), min_{a≤b} [ v_p(c_ab) + v_p(S_ab) ] ) .
+```
+
+Es la regla del mcd aplicada bloque a bloque: escribiendo `v_p(S_ab)` para el
+mínimo de `v_p` sobre las entradas de `S_ab`, el mínimo sobre las entradas de
+`−c_ab·S_ab` es exactamente `v_p(c_ab) + v_p(S_ab)`, porque `S_ab` es entera y
+ese mínimo se alcanza en una entrada concreta. La identidad es exacta, sin
+hipótesis, para `p` par e impar; lo que cambia con `p` es si el segundo término
+se puede olvidar.
+
+**Teorema (valoración impar).** Sea `p` impar con `p | V`, `Z_p = {a : p | u_a}` y
+`A_p = min{v_p(c_ab) : a, b ∉ Z_p}` (mínimo sobre los pares fuera de `Z_p`;
+`A_p = ∞` si `Z_p = E`). Entonces
+
+```
+(i)   v_p(q) ≤ min(v_p(V), A_p) ;
+(ii)  si min(v_p(V), A_p) ≤ 1 , entonces v_p(q) = min(v_p(V), A_p) .
+```
+
+**Prueba.** Para un par fuera de `Z_p` el lema de §1quater da `S_ab ≢ 0 mod p`,
+o sea `v_p(S_ab) = 0`, y su aportación es `v_p(c_ab) ≥ A_p`. El mínimo sobre
+todos los pares es por tanto `≤ A_p`, y con `V` sale (i). Si el mínimo es 0,
+(ii) es trivial. Si es 1, todo par fuera de `Z_p` aporta al menos 1; y todo par
+con alguna arista en `Z_p` tiene `u_a ≡ 0 mod p`, de modo que cada entrada de
+`S_ab` es suma de dos múltiplos de `p` y `v_p(S_ab) ≥ 1`: también aporta al
+menos 1. Luego el mínimo global es `≥ 1` y, con (i), vale exactamente 1. ∎
+
+En el censo `min(v_p(V), A_p)` vale 0 o 1 en los 9.504 `(caso,p)` —nunca 2 o
+más—, así que (ii) decide todos: con pesos unidad y `n ≤ 5`, las valoraciones
+impares de `q` son `{0: 9.324, 1: 180}`. Se comprueba en los 9.504 `(caso,p)`
+—1.070 con `Z_p = ∅` y 8.434 con `Z_p` parcial, y `Z_p = E` no ocurre ni una
+vez— y en 29/29 casos con pesos. En particular el único primo impar que aparece,
+el 3 de los 180 casos con `q = 6`, tiene exponente 1 y sale de `A_3 = 1` sobre
+las aristas fuera de `Z_3`; el lema de aristas muertas
+—`v_p(c_ab) + v_p(S_ab) ≥ A_p` para todo par con arista en `Z_p`— se cumple
+180/180 (y 3/3 en la muestra del verificador). Si el mínimo fuese `≥ 2`, (i)
+seguiría en pie pero la igualdad no está probada: es el único hueco que deja el
+método en los impares.
+
+**El 2.** La identidad sigue siendo exacta, pero el segundo término ya no se
+anula. Para `p = 2` el lema dice `S_ab ≡ 0 ⇔ u_a ∥ u_b` (dependencia, no
+anulación), así que un par con `c_ab` impar puede aportar un 2 gratis si sus dos
+`u` son proporcionales, y el bloque diagonal `S_aa = 2u_a u_aᵀ` aporta otro
+siempre. El patrón que se observa con pesos unidad es
+
+```
+v_2(q) = min(v_2(V), 1)      (15.998/15.998 en n ≤ 5 ,  q ∈ {1, 2, 6})
+```
+
+pero **no es ley**: con pesos enteros `q` llega a `4`, `8` y `28`, y el cubo da
+`q = 1` con `v_2(e·d_P²) = 1`, de modo que `v_2(q) = 0 < 1`. El exponente de 2
+no se decide con los `c_ab` ni con una condición lineal: exige `S_ab` mód `2^k`,
+y ése es el único trozo de la valoración que la V3 deja abierto.
+
+**H6f · de dónde sale el criterio.** `c_ab = b_{a,I}ᵀ (eG) b_{b,I}`, así que el
+criterio impar de §1quater no habla de `H`: dice que la matriz de Gram de las
+columnas `b_{a,I}` con `a ∉ Z_p` es nula mód `p`. Es una condición de
+**isotropía**. El grupo crítico la explica. Sea `L_II = U D V` su forma de Smith,
+`D = diag(d_1, …, d_s)` con `d_i | d_{i+1}` y `e = d_s`, de modo que
+`det L_II = ∏ d_i`. Como `adj(L_II) = det(L_II)·L_II⁻¹ = adj(V) adj(D) adj(U)` y
+`adj(U), adj(V)` son unimodulares, los invariantes de Smith de `adj(L_II)` son los
+`∏_{j≠i} d_j`. Multiplicando por el entero `c = d_1···d_{s-1}`,
+
+```
+eG = e L_II⁻¹ = d_s adj(L_II) / (d_1···d_s) = adj(L_II) / c ,
+```
+
+luego los invariantes de Smith de `eG` son `(∏_{j≠i} d_j)/c = e/d_i` —enteros
+porque `d_i | e`, y el último vale 1—. Para cada primo `p`,
+
+```
+ran(eG mod p)      = #{ i : v_p(d_i) = v_p(e) } ,
+dim rad(eG mod p)  = #{ i : v_p(d_i) < v_p(e) }
+                   = nº de sumandos p-cíclicos de coker(eG) .
+```
+
+La primera igualdad es la regla `ran(M mod p) = #{i : p ∤ s_i}` para los
+invariantes de Smith `s_i`; la segunda es álgebra lineal pura: `eG` es simétrica,
+luego su radical es su núcleo y la dimensión es `s − ran`. Y
+`coker(eG) ≅ ⊕_i ℤ/(e/d_i)` tiene un sumando `p`-cíclico por cada `i` con
+`p | e/d_i`, que es exactamente `v_p(d_i) < v_p(e)` porque `d_i | e`. Se comprueba
+en 18.078/18.078 `(caso,p)` del censo (320/320 en la muestra del verificador).
+
+**La lectura que *no* vale.** Es tentador decir «el radical son los factores
+`p`-cíclicos del grupo crítico». Falla, y por una razón de fondo: `eG` no es
+`L_II` sino su inversa reescalada, y sus invariantes son los **complementos**
+`e/d_i`, no los `d_i`. La torsión `p` de `coker L_II = ⊕ ℤ/d_i` tiene un sumando
+por cada `d_i` con `p | d_i`; el radical cuenta los `d_i` que **no llegan** a la
+`p`-valoración de `e`. Con `d = (1,1,6)`, `e = 6`, `p = 3`, el radical tiene
+dimensión 2 y el grupo crítico sólo un factor 3-cíclico: 2 contra 1. En los 180
+`(caso,p)` con primo impar en `q` la lectura ingenua acierta **0 veces**
+(`probe_g39c`), así que no es un descuido de notación sino una afirmación falsa
+(P-H6i). Lo que sí es teorema es la identidad del adjugado: dos líneas de álgebra
+que el censo confirma, y que bastan para leer el criterio.
+
+La lectura geométrica: con `W = span{b_{a,I} : a ∉ Z_p}`, el criterio dice que
+`W` es **totalmente isótropo** para `eG mod p`. En los 180 `(caso,p)` con primo
+impar en `q` la inclusión es más fuerte: `W ⊆ rad(eG mod p)`, esto es, cada
+columna `b_{a,I}` con `a ∉ Z_p` es **anulada** por `eG` mód `p`, no sólo
+ortogonal a las demás (180/180). Que «totalmente isótropo» implique «dentro del
+radical» no es cierto para una forma degenerada arbitraria; en las formas de
+incidencia del censo sí, y ahí se mide, pero la implicación general queda como
+falsador (P-H6g). Lo que sí es teorema es la identidad del adjugado y su
+corolario: `eG mod p` es una forma de rango `#{i : v_p(d_i) = v_p(e)}` con
+radical de dimensión `#{i : v_p(d_i) < v_p(e)}`, de modo que el denominador fino
+tiene una lectura de grupo —la de los complementos `e/d_i`— y no sólo de
+divisibilidad.
 
 ## 2 · H2 — la identidad maestra; la planitud es estructural
 
@@ -696,6 +832,22 @@ ni en la forma escalar; hay dos techos anidados,
 ran H^(η) ≤ ran M ≤ (|T|−1)|I| ≤ |E| .
 ```
 
+**El techo sin `η`.** Con `ν` las aristas **vivas** (`v_a ≠ 0`) y
+`r_ν = |V(ν)| − c_sin(ν)`, para `η` genérica —ninguna `ηᵀv_a` nula sobre `ν`—
+la fórmula de arriba da `ran H^(η) = r_ν`, y entonces
+
+```
+ran H^(η) = r_ν ≤ ran M ,        dim = |E| − ran M ≤ |E| − r_ν .
+```
+
+La desigualdad `r_ν ≤ ran M` es teorema, no censo: la columna `a` de `M` es
+`v_a ⊗ b_{a,I}`, y contraerla con `η` en el primer factor da `w_a b_{a,I}`, luego
+`ran H^(η) ≤ ran M`; eligiendo `η` genérica, `ran H^(η) = r_ν`. El censo no
+encuentra una sola violación (0 de 15.998), y con `|T| = 2` y `r_ν = |I|` los dos
+techos se aprietan por igual: `ran M = |I|` por el `squeeze`
+`r_ν ≤ ran M ≤ (|T|−1)|I|`, de donde `dim = |E| − |I|` exacto en 3.262 casos
+(109 en la muestra del verificador).
+
 ## 4 · Cómo se integraría al anillo 50
 
 El ensayo de la otra pestaña ya ocupa 50a (Poisson), 50b (Green) y 50c (máximo y
@@ -725,13 +877,21 @@ energía). Estas nueve lecturas podrían entrar como **50d–50l** —o como not
    como cotas baratas y no como igualdades.
 7. `denominador_fino` (H6b): exige H6; publica `d_P`, `lcm_den_H`, la cota
    `e·d_P²` y el **cociente** `q`, con la advertencia de que `q ≠ 1` es normal.
-8. `primos_cociente` (H6d): exige H6b; publica `primos_q`, el testigo por primo
-   (`p | q ⇔ p | c_ab` fuera de `Z_p` para `p` impar, y la versión `u_a ∥ u_b`
-   para `p = 2`) y la advertencia de que la hipótesis `p | q` es la que hace
-   válido el criterio; no publica `v_p(q)`.
+8. `primos_cociente` (H6d/H6e/H6f): exige H6b; publica `primos_q`, el testigo
+   por primo (`p | q ⇔ p | c_ab` fuera de `Z_p` para `p` impar, y la versión
+   `u_a ∥ u_b` para `p = 2`), la valoración impar
+   `v_p(q) = min(v_p(V), A_p)` cuando el mínimo es `≤ 1` —con `A_p` el mínimo de
+   `v_p(c_ab)` sobre las aristas fuera de `Z_p`—, la identidad exacta de
+   valoración y la lectura de `eG` en el grupo crítico
+   (`ran(eG mod p) = #{i : v_p(d_i) = v_p(e)}`, `dim rad = #{i : v_p(d_i) < v_p(e)}`,
+   que son los sumandos `p`-cíclicos de `coker(eG)`, no los de `coker L_II`).
+   Declara abierto sólo el exponente de 2 y advierte de que la hipótesis `p | q`
+   es la que hace válido el criterio.
 9. `rango_proyeccion` (H5b): exige H5; publica `ran_H_eta`, `vertices_P`,
-   `componentes_sin_frontera`, la cota `|C|` (y `|C|−1` si `P ⊆ II`) y el testigo
-   3-conexo con `ran = 3` contra `|E| = 6`.
+   `componentes_sin_frontera`, la cota `|C|` (y `|C|−1` si `P ⊆ II`), el techo
+   genérico `r_ν = |V(ν)| − c_sin(ν)` sobre las aristas vivas con
+   `r_ν ≤ ran M ≤ (|T|−1)|I|`, el apriete `dim = |E| − |I|` cuando `|T| = 2` y
+   `r_ν = |I|`, y el testigo 3-conexo con `ran = 3` contra `|E| = 6`.
 
 Falsadores propuestos, con el estilo del corpus (numeración provisional):
 
@@ -757,13 +917,18 @@ Falsadores propuestos, con el estilo del corpus (numeración provisional):
 | la cota `\|E\| − \|T\| + 1` de la V1 falla en 109 de 416 casos | P-H5d |
 | `ran H^(η) = \|V(P)\| − c_sin(P) ≤ \|C\|`, y `≤ \|C\|−1` si `P ⊆ II` | P-H5f |
 | el testigo 3-conexo da `ran M = 3` contra `\|E\| = 6` y `ran H^(η) = 3` | P-H5g |
+| `r_ν ≤ ran M ≤ (\|T\|−1)\|I\|` y `dim = \|E\|−\|I\|` con `\|T\| = 2`, `r_ν = \|I\|` | P-H5h |
 | `p \| q ⇔ p \| c_ab` fuera de `Z_p` (impar) y `u_a ∥ u_b` (par), en los 298 casos | P-H6d |
 | sin la hipótesis `p \| q` el lema falla en 4.291 pares con `p ∈ {3,5,7}` | P-H6e |
+| `v_p(q) = min(v_p(V), A_p)` para `p` impar si el mínimo es `≤ 1` (9.504 y 8.434 `(caso,p)`) | P-H6f |
+| `ran(eG mod p) = #{i : v_p(d_i) = v_p(e)}` (18.078/18.078) y `W ⊆ rad` (180/180) | P-H6g |
+| el 2 no obedece `min(v_2(V),1)`: `q = 4, 8, 28` con pesos y `q = 1` en el cubo | P-H6h |
+| el radical de `eG mod p` **no** son los factores `p`-cíclicos de `coker L_II` (0/180; `d=(1,1,6)`, `e=6`, `p=3`: 2 contra 1) | P-H6i |
 | un cero del predicado con ambas aristas vivas exige `\|I\| ≥ 3` (0 con `\|I\| ≤ 2`) | P-H3i |
 | con `\|I\| = 2` todo cero `II–IT` tiene la arista `II` muerta (72 y 1.440) | P-H3j |
 | sin banderas el anillo 49 conserva su digest byte a byte | P-H3d |
 | cada campo mutado refuta aun rehasheado | P-H3e |
-| el verificador autónomo recalcula las siete lecturas sin `protocol` | P-H3f |
+| el verificador autónomo recalcula las nueve lecturas sin `protocol` | P-H3f |
 
 El requisito de no regresión es el mismo de siempre: sin las banderas no se
 emite ningún campo nuevo y `f5b87ee5…` (el 49 con las dieciocho encendidas) sigue
@@ -774,7 +939,7 @@ firmar con las banderas añadidas.
 
 El resultado no es sólo estético. En una conciliación B2B el cliente suele ver
 sólo el borde: capacidades efectivas entre terminales, no el inventario interior.
-Las siete lecturas dicen exactamente qué puede y qué no puede auditar con esos
+Las nueve lecturas dicen exactamente qué puede y qué no puede auditar con esos
 datos:
 
 * **H6** convierte la curvatura en una fórmula comprobable: el auditor recalcula
@@ -807,15 +972,19 @@ datos:
   criterio exacto de fila nula (`a ⊆ T` o `v_a = 0`). Es el "cuánto de la red no
   puedo auditar ni con curvatura", y es lo que hay que declarar en vez de
   presentar un `L_red` que cierra como si todo estuviera medido.
-* **H6d y H5b** cierran las dos preguntas que un dictamen técnico no puede
+* **H6d, H6e y H5b** cierran las preguntas que un dictamen técnico no puede
   dejar en «depende». Si el proveedor publica el denominador, H6d dice **cuáles**
   de sus primos son estructurales (los de `e` y `P`) y cuáles una cancelación
   `p`-ádica común de los `c_ab`, con un criterio que se comprueba con productos
   de matrices mód p; y separa el 2, que entra gratis por la simetrización, del
-  resto. Si publica una proyección escalar del hessiano, H5b dice que su rango es
-  el de una matriz de incidencia, `|V(P)| − c_sin(P)`, nunca `|E_C|`: el auditor
-  sabe **cuántas** direcciones de peso quedan fuera de su vista antes de pedir
-  más datos, en vez de descubrirlo al no poder cerrar el sistema.
+  resto. H6e dice **cuántas veces** entra cada primo impar, sin construir `H`:
+  `v_p(q) = min(v_p(V), A_p)` cuando el mínimo es `≤ 1`, y el 2 se declara
+  abierto con su falsador en vez de prometer una ley que no tiene. Si publica
+  una proyección escalar del hessiano, H5b dice que su rango es el de una matriz
+  de incidencia, `|V(P)| − c_sin(P)`, nunca `|E_C|`, y añade el techo genérico
+  `r_ν ≤ ran M ≤ (|T|−1)|I|`: el auditor sabe **cuántas** direcciones de peso
+  quedan fuera de su vista antes de pedir más datos, en vez de descubrirlo al no
+  poder cerrar el sistema; con `|T| = 2` la cuenta se aprieta a `|E| − |I|`.
 
 La lección operativa es la del corpus: **una frontera que cierra no prueba que el
 interior exista**. La H2 es la versión espectral de esa frase, y H6/H1 la vuelven
@@ -880,14 +1049,15 @@ base correcta del teorema, aunque no con `det`.
    cumplen el predicado y tienen `g_ab = 0` (§3). No queda ningún lema medido
    sosteniendo el soporte; lo que no está probado —y no hace falta probar— es el
    soporte exacto, que se calcula con `G` sin construir `H`.
-2. **No encuentra la valoración del denominador.** Publica la cota probada
+2. **No cierra el exponente de 2.** Publica la cota probada
    `lcm(den H) | e·d_P²`, con `d_P | e`, la identidad
-   `q = gcd(content(e·d_P²·H), e·d_P²)` y —desde la V3— el **criterio exacto de
-   sus primos** (§1quater): `p | q` para `p` impar equivale a que `p` divida a
-   todos los `c_ab` visibles mód p, y para `p = 2` a que los pares con `c_ab`
-   impar tengan `u_a, u_b` dependientes mód 2. El cociente vale `q = 1` en 110 de
-   los 298 casos no planos, `q = 2` en 183, y hasta `28`. Lo que **no** está
-   probado es `v_p(q)`: la lista de primos es teorema, el exponente no.
+   `q = gcd(content(e·d_P²·H), e·d_P²)`, el **criterio exacto de sus primos**
+   (§1quater) y la **valoración impar** (§1quinquies): para `p` impar,
+   `v_p(q) = min(v_p(V), A_p)` siempre que el mínimo sea `≤ 1`, que es todo el
+   censo. El cociente vale `q = 1` en 110 de los 298 casos no planos, `q = 2` en
+   183, y hasta `28`. La lista de primos y el exponente impar son teorema; el
+   exponente de 2 sigue abierto, y no por falta de datos: con pesos `q` llega a
+   `4`, `8` y `28`, y el cubo da `q = 1` con `v_2(e·d_P²) = 1`.
 3. **No prueba que `e·d_P²` sea óptima como base**: prueba que divide y muestra
    el cubo donde la igualdad se alcanza. Podría existir una base aún menor en
    casos donde el cociente es grande.
@@ -941,3 +1111,12 @@ elección alternativa `T = (0,1,7)` con `det = 144` (RC 0, ~47 s).
 con 0 ceros y 154.640 en `n = 5` con 480 —todos con `|T| = 2`, `II–IT` (240) o
 `II–TI` (240)—, imprime el testigo con `g_ab = 0` y `H_ab = 0` y comprueba que
 ocho pesos no uniformes devuelven valores no nulos (RC 0).
+`--h6d` cierra el cociente de H6b con el criterio modular de §1quater y la
+valoración de §1quinquies: 298 casos no planos, `q = gcd(content(N), V)` (0
+violaciones), criterio exacto por primo de `V` (0), ley impar (0), lema de
+aristas muertas (3/3), `Z_p` parcial en 3 `(caso,p)` y la identidad de Smith
+`ran(eG mod p) = #{i : v_p(d_i) = v_p(e)}` en 320/320 (RC 0, ~2 s).
+`--rango` publica el techo genérico de H5b: `ran H^(η) = r_ν`, `r_ν ≤ ran M`,
+`ran M ≤ (|T|−1)|I|`, `dim = |E| − ran M ≤ |E| − r_ν`, el apriete con `|T| = 2`
+(109 casos en la muestra) y el testigo 3-conexo (`ran M = 3` contra `|E| = 6`),
+todo con 0 violaciones (RC 0, ~35 s).
