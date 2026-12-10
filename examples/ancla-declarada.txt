@@ -266,3 +266,13 @@ ruta=examples/predicado-censo.json
 repositorio=github.com/alexisromtz-lab/protocol-core
 ancla=0fd9b2778e1a7ea965fef0d9c04bfcd4f41a7066
 ruta=examples/predicado-censo.json
+#
+# 2026-12-10: el anillo 53 demuestra el rango de Veronese (rango = aristas
+# interiores + vertices de frontera), cierra la forma del Hessiano y el corredor
+# total entre terminales, y cambia el objeto geometrico por el zonoedro de las
+# columnas chi_e; la pagina del censo cambia de digest (54747ac3… ->
+# ed47699e…). Se reancla en el commit que publica la pagina nueva, por el mismo
+# motivo que las veces anteriores.
+repositorio=github.com/alexisromtz-lab/protocol-core
+ancla=c54aade7d21792393f0b265a1834eff70023397f
+ruta=examples/predicado-censo.json
