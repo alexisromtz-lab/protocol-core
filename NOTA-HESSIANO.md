@@ -1,11 +1,11 @@
 # Nota del hessiano — integralidad, planitud, soporte y grados de libertad
 
-> **Nota, no anillo.** Vive en una rama aparte y no toca `COMPOSICION.md`,
-> `src/protocol/composicion.py` ni los digests de los anillos 5–49. Complementa
-> [`examples/ensayo_anillo50.py`](examples/ensayo_anillo50.py) —el ensayo de la
-> otra pestaña, que ocupa 50a/50b/50c con Poisson, Green y el principio del
-> máximo— y **no propone numeración nueva**. Aquí se cierran cinco cosas que
-> ese ensayo mide pero no demuestra.
+> **Nota, no anillo.** Aterriza en `main` como documento y verificador
+> autónomo: no toca `COMPOSICION.md`, `src/protocol/composicion.py` ni los
+> digests de los anillos 5–49, y **no propone numeración nueva**. Complementa
+> el ensayo de la otra pestaña (`examples/ensayo_anillo50.py`, que ocupa
+> 50a/50b/50c con Poisson, Green y el principio del máximo) y aquí se cierran
+> cinco cosas que ese ensayo mide pero no demuestra.
 
 El anillo 46 midió la curvatura hiperdual `H` de la reducción de Kron; el 49 la
 usó para separar la estrella del `Δ`, que comparten `L_red`, `P` y `K_f`. Quedaron
