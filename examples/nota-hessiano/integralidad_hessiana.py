@@ -30,6 +30,16 @@ recibo publicado y sin importar `protocol`. Complementan `examples/ensayo_anillo
          lcm(den H) | e * d_P^2 | e^3 | det^3. El cociente q = e d_P^2 / lcm
          vale 1 o 2 en n <= 4 y llega hasta 28 en la muestra de n = 5: la
          constante fina del denominador sigue abierta.
+    H6d  el lema modular impar es TEOREMA (V3): si p impar divide a q,
+         entonces p | c_ab = e g_ab para todo par fuera de Z = {a : u_a = 0
+         mod p}. La prueba es la simetrizacion sobre F_p. El analogo p = 2
+         falla y tiene criterio exacto: 2 | q <=> 2 | e d_P^2 y todo par con
+         c_ab impar tiene u_a y u_b proporcionales modulo 2.
+    H5b  la proyeccion H^(eta) factoriza (V3): H^(eta) = -2 D_eta G D_eta y
+         ran H^(eta) = ran B_(I,P) = |V(P)| - c0(P) <= |C|, con igualdad
+         salvo que P sea solo interior-interior (ahi <= |C| - 1). La forma
+         bilineal en delta tiene rango ran M <= (|T|-1)|I|: nunca es pleno en
+         el sentido |E_C|, y el testigo 3-conexo da 3 contra 6.
 
 La H3 refuta la dicotomía ingenua «puente => H = 0, ciclo => H != 0»: el camino
 oculto tiene dos puentes con curvatura y el Delta tiene tres aristas de ciclo
@@ -46,6 +56,17 @@ exponente (cuando el grupo critico es no ciclico, det = e*m con m > 1) y hacer
 pasar por «afin» una red que si curva. El cubo muestra que ademas e^3 no es la
 constante fina: sus denominadores son 19^3, no 114^3.
 
+La V3 cierra las tres piezas que la V2 dejaba abiertas. (1) Los primos de `q`
+tienen criterio exacto: sobre `F_p` la simetrizacion `u v^T + v u^T` se anula
+solo si `u = 0`, `v = 0`, o (para `p = 2`) `u = v`; de ahi el teorema modular
+impar y el criterio par. (2) La proyeccion `H^(eta)` factoriza y su rango es el
+de una matriz de incidencia: `ran H^(eta) = |V(P)| - c_sin(P) <= |C|`, nunca el
+rango pleno `|E_C|`; en la forma en `delta`, `ran M <= (|T|-1)|I|` y el testigo
+3-conexo da 3 contra 6. (3) El umbral `n = 5` de los 480 ceros es estructural:
+con `|I| <= 2` todo cero del predicado tiene una arista muerta (`v_a = 0`) o
+vive en componentes interiores distintos, asi que el primer cero con ambas
+aristas vivas exige `|I| >= 3`, i.e. `n >= |T| + 3 >= 5`.
+
 Uso:
 
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --check
@@ -54,6 +75,8 @@ Uso:
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --maestra
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --h6
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --h3n5
+    python3 -B examples/nota-hessiano/integralidad_hessiana.py --h6d
+    python3 -B examples/nota-hessiano/integralidad_hessiana.py --rango
 
 RC: 0 todas las identidades se sostienen · 1 alguna se refuta.
 
@@ -61,6 +84,7 @@ Sin float, sin red, sin marcas de tiempo: sólo `Fraction`, `int` y grafos finit
 """
 from fractions import Fraction
 from itertools import combinations
+from math import gcd
 import random
 import sys
 
@@ -1083,6 +1107,7 @@ def h3n5():
         tipos = {}
         casos = set()
         primero = None
+        umbral = {}
         for n in ns:
             for edges in connected_graphs(n):
                 m = len(edges)
@@ -1092,30 +1117,43 @@ def h3n5():
                         d = motor_caso(n, edges, w, T)
                         if d is None:
                             continue
+                        nI = n - len(T)
+                        Ts = set(T)
+                        tk = [("T" if x in Ts else "I") + ("T" if y in Ts else "I")
+                              for x, y in edges]
+                        u = umbral.setdefault(nI, {"misma": 0, "misma_ceros": 0,
+                                                   "ii_it": 0, "ii_it_ceros": 0,
+                                                   "ii_it_vivos": 0})
                         for a in range(m):
                             for b in range(a, m):
                                 p = (any(d["V"][a]) and any(d["V"][b])
                                      and d["touch"][a] and d["touch"][b]
                                      and d["comp"][a] is not None
                                      and d["comp"][a] == d["comp"][b])
-                                if not p:
-                                    continue
-                                pred += 1
-                                if d["g"][(a, b)] != 0:
-                                    continue
-                                ceros += 1
-                                por_T[len(T)] = por_T.get(len(T), 0) + 1
-                                Ts = set(T)
-                                tk = [("T" if x in Ts else "I")
-                                      + ("T" if y in Ts else "I")
-                                      for x, y in edges]
-                                t = tuple(sorted((tk[a], tk[b])))
-                                tipos[t] = tipos.get(t, 0) + 1
-                                casos.add((tuple(edges), tuple(T)))
-                                if primero is None:
-                                    primero = (tuple(edges), tuple(T), a, b)
+                                if p:
+                                    pred += 1
+                                    if b > a:
+                                        u["misma"] += 1
+                                if p and d["g"][(a, b)] == 0:
+                                    ceros += 1
+                                    u["misma_ceros"] += 1
+                                    por_T[len(T)] = por_T.get(len(T), 0) + 1
+                                    t = tuple(sorted((tk[a], tk[b])))
+                                    tipos[t] = tipos.get(t, 0) + 1
+                                    casos.add((tuple(edges), tuple(T)))
+                                    if primero is None:
+                                        primero = (tuple(edges), tuple(T), a, b)
+                                if ({tk[a], tk[b]} == {"II", "IT"}
+                                        or {tk[a], tk[b]} == {"II", "TI"}):
+                                    u["ii_it"] += 1
+                                    if d["g"][(a, b)] == 0:
+                                        u["ii_it_ceros"] += 1
+                                        v_ii = d["V"][a] if tk[a] == "II" else d["V"][b]
+                                        if any(v_ii):
+                                            u["ii_it_vivos"] += 1
         return {"pred": pred, "ceros": ceros, "por_T": por_T,
-                "tipos": tipos, "casos": len(casos), "primero": primero}
+                "tipos": tipos, "casos": len(casos), "primero": primero,
+                "umbral": umbral}
 
     c4 = censo((2, 3, 4))
     c5 = censo((5,))
@@ -1147,6 +1185,12 @@ def h3n5():
            and c5["tipos"] == {("II", "IT"): 240, ("II", "TI"): 240})
     okw = cerrado and generico
 
+    u4, u5 = c4["umbral"], c5["umbral"]
+    ok_um = (u4[2]["ii_it_ceros"] == 72 and u4[2]["ii_it_vivos"] == 0
+             and u4[2]["misma"] == 528 and u4[2]["misma_ceros"] == 0
+             and u5[2]["misma_ceros"] == 0 and u5[2]["ii_it_vivos"] == 0
+             and u5[3]["misma_ceros"] == 480)
+
     print(f"H3 | n <= 4 unitarios | pares del predicado {c4['pred']} | "
           f"ceros de g_ab {c4['ceros']} | {'ok' if ok4 else 'falla'}")
     print(f"H3 | n = 5 unitarios | pares del predicado {c5['pred']} | "
@@ -1156,7 +1200,522 @@ def h3n5():
           f"H_ab=0 | {'ok' if cerrado else 'falla'}")
     print(f"H3 | mismo testigo con 8 pesos no uniformes | g_ab = {vals} | "
           f"{'ok si ninguno es 0' if generico else 'falla'}")
-    fallos = (0 if ok4 else 1) + (0 if ok5 else 1) + (0 if okw else 1)
+    print(f"H3 | umbral n <= 4, |I| = 2 | pares mismo componente "
+          f"{u4[2]['misma']} | ceros {u4[2]['misma_ceros']} | pares II-IT "
+          f"{u4[2]['ii_it']} | ceros {u4[2]['ii_it_ceros']} | con la arista II "
+          f"viva {u4[2]['ii_it_vivos']} | {'ok' if ok_um else 'falla'}")
+    print(f"H3 | umbral n = 5, |I| = 2 | pares mismo componente "
+          f"{u5[2]['misma']} | ceros {u5[2]['misma_ceros']} | pares II-IT "
+          f"{u5[2]['ii_it']} | ceros {u5[2]['ii_it_ceros']} | con la arista II "
+          f"viva {u5[2]['ii_it_vivos']} | {'ok' if ok_um else 'falla'}")
+    print(f"H3 | umbral n = 5, |I| = 3 | pares mismo componente "
+          f"{u5[3]['misma']} | ceros {u5[3]['misma_ceros']} (los 480) | "
+          f"{'ok' if ok_um else 'falla'}")
+    fallos = ((0 if ok4 else 1) + (0 if ok5 else 1) + (0 if okw else 1)
+              + (0 if ok_um else 1))
+    print("-> RC 0" if fallos == 0 else "-> RC 1")
+    return 0 if fallos == 0 else 1
+
+
+def _primos(n):
+    """Factores primos distintos de |n| (n entero pequeno: V <= e^3)."""
+    n = abs(int(n))
+    out = []
+    p = 2
+    while p * p <= n:
+        if n % p == 0:
+            out.append(p)
+            while n % p == 0:
+                n //= p
+        p += 1
+    if n > 1:
+        out.append(n)
+    return out
+
+
+def _contenido(xs):
+    from math import gcd
+    c = 0
+    for x in xs:
+        c = gcd(c, abs(int(x)))
+    return c
+
+
+def _vp(x, p):
+    """Valoracion p-adica de un entero; 99 para el cero (cota de sobra)."""
+    x = abs(int(x))
+    if x == 0:
+        return 99
+    k = 0
+    while x % p == 0:
+        x //= p
+        k += 1
+    return k
+
+
+def _rango_mod(A, p):
+    """Rango de una matriz entera sobre F_p, por eliminacion exacta."""
+    M = [[int(x) % p for x in row] for row in A]
+    filas = len(M)
+    cols = len(M[0]) if filas else 0
+    r = 0
+    for c in range(cols):
+        piv = None
+        for f in range(r, filas):
+            if M[f][c]:
+                piv = f
+                break
+        if piv is None:
+            continue
+        M[r], M[piv] = M[piv], M[r]
+        inv = pow(M[r][c], p - 2, p)
+        M[r] = [(x * inv) % p for x in M[r]]
+        for f in range(filas):
+            if f != r and M[f][c]:
+                k = M[f][c]
+                M[f] = [(x - k * y) % p for x, y in zip(M[f], M[r])]
+        r += 1
+    return r
+
+
+def _cont_S(Ua, Ub, nT):
+    """content(u_a u_b^T + u_b u_a^T): el mcd de las entradas de S_ab."""
+    from math import gcd
+    c = 0
+    for s in range(nT):
+        for t in range(nT):
+            c = gcd(c, abs(Ua[s] * Ub[t] + Ub[s] * Ua[t]))
+    return c
+
+
+def _formas_eta(nT):
+    """Base de Q^|T|: las unitarias y las diferencias (|T| + C(|T|,2) formas)."""
+    out = [[Fraction(1 if s == t else 0) for t in range(nT)]
+           for s in range(nT)]
+    for s, t in combinations(range(nT), 2):
+        out.append([Fraction((1 if k == s else 0) - (1 if k == t else 0))
+                    for k in range(nT)])
+    return out
+
+
+def _rango_incidencia(BI, P, nI):
+    """ran B_(I,P) = |V(P)| - (componentes II que no tocan frontera).
+
+    Las columnas `b_{a,I}` de una arista II son `e_u - e_v`; las de una arista
+    IT son `+-e_i`.  En cada componente de las aristas II, las diferencias dan
+    `|D|-1` dimensiones; una arista IT dentro de `D` anade la unitaria que falta
+    y completa `|D|`.  Una componente sin arista IT se queda en `|D|-1`.
+    """
+    vertices = [k for k in range(nI) if any(BI[a][k] != 0 for a in P)]
+    if not vertices:
+        return 0
+    padre = {k: k for k in vertices}
+
+    def raiz(x):
+        while padre[x] != x:
+            padre[x] = padre[padre[x]]
+            x = padre[x]
+        return x
+
+    con_frontera = set()
+    for a in P:
+        sop = [k for k in range(nI) if BI[a][k] != 0]
+        if len(sop) == 1:
+            con_frontera.add(sop[0])
+        elif len(sop) == 2:
+            r0, r1 = raiz(sop[0]), raiz(sop[1])
+            if r0 != r1:
+                padre[r0] = r1
+    comps = {}
+    for k in vertices:
+        comps.setdefault(raiz(k), []).append(k)
+    mudas = sum(1 for comp in comps.values()
+                if not any(k in con_frontera for k in comp))
+    return len(vertices) - mudas
+
+
+def h6d():
+    """H6d (V3): los primos de q, exactos.
+
+    `N = e d_P^2 H` es entera y `N_ab = -c_ab (u_a u_b^T + u_b u_a^T)` con
+    `c_ab = e g_ab`.  Sobre `F_p`, `u v^T + v u^T` es una matriz antisimetrica
+    de rango 1: si `p` es impar su rango es par, luego solo se anula con
+    `u = 0` o `v = 0`.  Para `p = 2` se anula tambien con `u = v`.  De ahi:
+
+        p | content(N)  <=>  p | c_ab en todo par con S_ab != 0 (mod p) ,
+
+    y como `q = gcd(content(N), e d_P^2)`, el criterio de `p | q` es exacto.
+    Se contrasta contra los 416 casos y se mide que sin la hipotesis `p | q`
+    el lema es falso.
+
+    H6e (valoracion).  `q = gcd(content(N), V)` da, para todo primo `p`,
+
+        v_p(q) = min( v_p(V), min_{a<=b} [v_p(c_ab) + v_p(S_ab)] ) ,
+
+    y para `p` impar: si `a` y `b` estan ambas fuera de `Z_p`, `S_ab` no se
+    anula mod `p` (lema) y aporta `v_p(c_ab)`; si alguna esta en `Z_p`, todas
+    las entradas de `S_ab` son divisibles por `p` y el par aporta al menos 1.
+    De ahi `v_p(q) = min(v_p(V), A_p)` siempre que el minimo sea <= 1, que es
+    lo que se comprueba; para `p = 2` no hay colapso (la simetrizacion de las
+    aristas muertas regala un 2) y se publica la identidad exacta.
+
+    H6f (grupo critico).  `eG = e L_II^{-1}` tiene invariantes de Smith
+    `e/d_i`, luego `ran(eG mod p)` cuenta los `d_i` con `v_p(d_i) = v_p(e)`
+    y el radical de la forma es la torsion `p` del cokernel.
+    """
+    casos = planos = 0
+    viol_q = viol_crit = viol_odd = viol_2 = 0
+    casos_par = casos_imp = 0
+    pares_odd = 0
+    impares = {}
+    sin_hip = 0
+    qdist = {}
+    t3 = viol_e3 = e1 = viol_e1 = e2 = e2_ok = viol_e2 = 0
+    z_parcial = 0
+    f6 = f6_ok = viol_f6 = 0
+    for n, edges, w, T, grupo in _casos_maestro():
+        T = tuple(T)
+        I = [i for i in range(n) if i not in T]
+        d = motor_caso(n, edges, w, T)
+        if d is None:
+            continue
+        L = laplacian(n, edges, w)
+        inv = smith_invariants(_submatrix(L, I, I))
+        e = inv[-1]
+        LIT = _submatrix(L, I, T)
+        P = [[-sum(d["G"][i][k] * LIT[k][t] for k in range(len(I)))
+              for t in range(len(T))] for i in range(len(I))]
+        dP = _lcm_den([x for row in P for x in row])
+        V = e * dP * dP
+        m, nT = len(edges), len(T)
+        U = [[int(dP * x) for x in d["V"][a]] for a in range(m)]
+        c = {}
+        for a in range(m):
+            for b in range(a, m):
+                cab = e * d["g"][(a, b)]
+                assert cab.denominator == 1
+                c[(a, b)] = int(cab)
+        entradas = []
+        hen = []
+        for a in range(m):
+            for b in range(a, m):
+                for s in range(nT):
+                    for t in range(nT):
+                        entradas.append(-c[(a, b)] * (U[a][s] * U[b][t]
+                                                      + U[b][s] * U[a][t]))
+                        hen.append(-d["g"][(a, b)] * (d["V"][a][s] * d["V"][b][t]
+                                                      + d["V"][b][s] * d["V"][a][t]))
+        if all(x == 0 for x in entradas):
+            planos += 1
+            continue
+        casos += 1
+        lH = _lcm_den(hen)
+        assert V % lH == 0
+        q = V // lH
+        cont = _contenido(entradas)
+        if gcd(cont, V) != q:
+            viol_q += 1
+        qdist[q] = qdist.get(q, 0) + 1
+        if q % 2 == 0:
+            casos_par += 1
+        if any(p != 2 for p in _primos(q)):
+            casos_imp += 1
+
+        # criterio exacto por primo de V (todo primo de q divide a V)
+        for p in _primos(V):
+            real = (q % p == 0)
+            pred = True
+            for a in range(m):
+                for b in range(a, m):
+                    if c[(a, b)] % p == 0:
+                        continue
+                    if p == 2:
+                        par = all((U[a][i] * U[b][j] - U[a][j] * U[b][i]) % 2 == 0
+                                  for i in range(nT) for j in range(nT))
+                        if not par:
+                            pred = False
+                    elif any(x % p for x in U[a]) and any(x % p for x in U[b]):
+                        pred = False
+            if pred != real:
+                viol_crit += 1
+            if p != 2 and real:
+                for a in range(m):
+                    for b in range(a, m):
+                        if (any(x % p for x in U[a])
+                                and any(x % p for x in U[b])):
+                            pares_odd += 1
+                            impares[p] = impares.get(p, 0) + 1
+                            if c[(a, b)] % p:
+                                viol_odd += 1
+
+        # sin la hipotesis p | q el lema es falso: se mide el dano
+        for p in (3, 5, 7):
+            if q % p == 0:
+                continue
+            for a in range(m):
+                for b in range(a, m):
+                    if (any(x % p for x in U[a])
+                            and any(x % p for x in U[b])
+                            and c[(a, b)] % p):
+                        sin_hip += 1
+
+        # p = 2: 2 | q  <=>  2 | V y (c_ab par o u_a || u_b mod 2)
+        cond = True
+        for a in range(m):
+            for b in range(a, m):
+                if c[(a, b)] % 2 == 0:
+                    continue
+                par = all((U[a][i] * U[b][j] - U[a][j] * U[b][i]) % 2 == 0
+                          for i in range(nT) for j in range(nT))
+                if not par:
+                    cond = False
+        pred2 = (V % 2 == 0) and cond
+        if pred2 != (q % 2 == 0):
+            viol_2 += 1
+
+        # H6e · valoraciones.  Identidad exacta de tres terminos:
+        #   v_p(q) = min(v_p(V), min_{a<=b} [v_p(c_ab) + v_p(S_ab)])
+        # y para p impar, con Z_p = {a : p | u_a} y A_p el minimo de v_p(c_ab)
+        # sobre los pares fuera de Z_p, la ley v_p(q) = min(v_p(V), A_p)
+        # siempre que ese minimo sea <= 1 (las aristas muertas aportan >= 1).
+        pares = [(a, b) for a in range(m) for b in range(a, m)]
+        for p in _primos(q):
+            t3 += 1
+            exacto = min(_vp(V, p),
+                         min(_vp(c[ab], p) + _vp(_cont_S(U[ab[0]], U[ab[1]], nT), p)
+                             for ab in pares))
+            if exacto != _vp(q, p):
+                viol_e3 += 1
+            if p == 2:
+                continue
+            Z = [a for a in range(m) if all(x % p == 0 for x in U[a])]
+            vivos = [ab for ab in pares if ab[0] not in Z and ab[1] not in Z]
+            if not vivos:
+                continue
+            A = min(_vp(c[ab], p) for ab in vivos)
+            pred = min(_vp(V, p), A)
+            if pred <= 1:
+                e1 += 1
+                if pred != _vp(q, p):
+                    viol_e1 += 1
+            muertos = [ab for ab in pares if ab[0] in Z or ab[1] in Z]
+            if A >= 1 and muertos:
+                e2 += 1
+                if min(_vp(c[ab], p) + _vp(_cont_S(U[ab[0]], U[ab[1]], nT), p)
+                       for ab in muertos) >= A:
+                    e2_ok += 1
+                else:
+                    viol_e2 += 1
+            if Z and len(Z) < m:
+                z_parcial += 1
+
+        # H6f · lectura en el grupo critico: eG = e L_II^{-1} tiene invariantes
+        # de Smith e/d_i, luego su rango mod p cuenta los d_i de valoracion
+        # maxima.  El radical es la torsion p del cokernel.
+        EG = [[int(e * d["G"][i][k]) for k in range(len(I))]
+              for i in range(len(I))]
+        for p in _primos(e):
+            f6 += 1
+            if _rango_mod(EG, p) == sum(1 for dd in inv if _vp(dd, p) == _vp(e, p)):
+                f6_ok += 1
+            else:
+                viol_f6 += 1
+
+    ok = "ok" if viol_q + viol_crit + viol_odd + viol_2 == 0 else "falla"
+    print(f"H6d | casos no planos {casos} (planos {planos}) | "
+          f"q = gcd(content(N), e d_P^2) | violaciones = {viol_q} | {ok}")
+    print(f"H6d | cocientes q | {dict(sorted(qdist.items()))} | "
+          f"pares {casos_par} | impares {casos - casos_par}")
+    print(f"H6d | p impar con p | q | casos {casos_imp} | pares fuera de Z "
+          f"{pares_odd} {dict(sorted(impares.items()))} | violaciones = "
+          f"{viol_odd} | {'ok' if viol_odd == 0 else 'falla'}")
+    print(f"H6d | criterio exacto por primo de e d_P^2 | violaciones = "
+          f"{viol_crit} | {'ok' if viol_crit == 0 else 'falla'}")
+    print(f"H6d | p = 2: 2 | q <=> 2 | e d_P^2 y (c_ab par o u_a || u_b mod 2) "
+          f"| casos con 2 | q: {casos_par} | violaciones = {viol_2} | "
+          f"{'ok' if viol_2 == 0 else 'falla'}")
+    print(f"H6d | sin la hipotesis p | q: {sin_hip} pares con p en {{3,5,7}} "
+          f"y p -|- c_ab fuera de Z | {'ok: la hipotesis es esencial' if sin_hip else 'sospechoso'}")
+    print(f"H6e | v_p(q) = min(v_p(V), min [v_p(c_ab) + v_p(S_ab)]) | "
+          f"{t3} (caso,p) con p | q | violaciones = {viol_e3} | "
+          f"{'ok' if viol_e3 == 0 else 'falla'}")
+    print(f"H6e | p impar: v_p(q) = min(v_p(V), A_p) si el minimo es <= 1 | "
+          f"{e1} (caso,p) | violaciones = {viol_e1} | "
+          f"{'ok' if viol_e1 == 0 else 'falla'}")
+    print(f"H6e | aristas muertas no bajan el minimo: min [v(c)+v(S)] >= A_p | "
+          f"{e2_ok}/{e2} | violaciones = {viol_e2} | "
+          f"{'ok' if viol_e2 == 0 else 'falla'}")
+    print(f"H6e | Z_p parcial (0 < |Z_p| < |E|) en {z_parcial} (caso,p): "
+          f"la hipotesis trabaja en casi todos")
+    print(f"H6f | ran(eG mod p) = #{{i : v_p(d_i) = v_p(e)}} | "
+          f"{f6_ok}/{f6} (caso,p) | violaciones = {viol_f6} | "
+          f"{'ok' if viol_f6 == 0 else 'falla'}")
+    fallos = viol_q + viol_crit + viol_odd + viol_2
+    fallos += viol_e3 + viol_e1 + viol_e2 + viol_f6
+    if not sin_hip:
+        fallos += 1
+    print("-> RC 0" if fallos == 0 else "-> RC 1")
+    return 0 if fallos == 0 else 1
+
+
+def rango():
+    """H5b (V3): la proyeccion H^(eta) y su rango exacto.
+
+    `H^(eta) = -2 D_w (B_I^T G B_I) D_w`, `w_a = eta . v_a`; luego
+    `ran H^(eta) = ran(D_w B_I) = dim span{b_{a,I} : a en P}`, que es el rango
+    de una matriz de incidencia: `|V(P)| - c_sin(P)`.  Se comprueba contra el
+    hessiano real en los 416 casos y contra el testigo 3-conexo.
+
+    Ademas, el techo generico: con `nu` = aristas vivas (`v_a != 0`),
+    `r_nu = |V(nu)| - c_sin(nu)`, y para `eta` generica `ran H^(eta) = r_nu`,
+    con `r_nu <= ran M <= (|T|-1)|I|` y `dim = |E| - ran M <= |E| - r_nu`.
+    Con `|T| = 2` y `r_nu = |I|` el piso de H5 y el techo coinciden.
+    """
+    fallos_fac = fallos_r = fallos_g = 0
+    total = 0
+    cota_viol = full_viol = 0
+    plenos = menos1 = otros = 0
+    solo_ii_plenos = 0
+    solo_ii_viol = 0
+    casos = 0
+    gen_total = gen_ok = gen_fallos = 0
+    gen_menor = gen_techo = gen_dim = 0
+    apretado = 0
+    for n, edges, w, T, grupo in _casos_maestro():
+        T = tuple(T)
+        d = motor_caso(n, edges, w, T)
+        if d is None:
+            continue
+        cas = measure(n, edges, w, T)
+        if cas["D"] == 0:
+            continue
+        casos += 1
+        m = len(edges)
+        BI, V, g = d["BI"], d["V"], d["g"]
+        nI, nT = len(d["I"]), len(T)
+        ids, _ = interior_components(n, edges, T)
+
+        # techo generico, independiente de eta: las aristas vivas
+        M = [[V[a][s] * BI[a][k] for a in range(m)]
+             for s in range(nT) for k in range(nI)]
+        ranM = _rank(M)
+        vivo = [a for a in range(m) if any(V[a])]
+        rnu = _rango_incidencia(BI, vivo, nI) if vivo else 0
+        if ranM < rnu:
+            gen_menor += 1
+        if ranM > (nT - 1) * nI:
+            gen_techo += 1
+        if m - ranM > m - rnu:
+            gen_dim += 1
+        if nT == 2 and rnu == nI and ranM == nI:
+            apretado += 1
+        eta_g = None
+        for base in (2, 3, 5, 7):
+            cand = [Fraction(base ** (4 * s)) for s in range(nT)]
+            if all(sum(cand[s] * V[a][s] for s in range(nT)) != 0
+                   for a in vivo):
+                eta_g = cand
+                break
+        if eta_g is not None:
+            nvg = [sum(eta_g[s] * V[a][s] for s in range(nT))
+                   for a in range(m)]
+            Hg = [[-2 * nvg[a] * nvg[b] * g[(min(a, b), max(a, b))]
+                   for b in range(m)] for a in range(m)]
+            gen_total += 1
+            if _rank(Hg) == rnu:
+                gen_ok += 1
+            else:
+                gen_fallos += 1
+        for eta in _formas_eta(nT):
+            nv = [sum(eta[s] * V[a][s] for s in range(nT)) for a in range(m)]
+            P = [a for a in range(m) if nv[a] != 0]
+            if not P:
+                continue
+            total += 1
+            Heta = [[sum(eta[s] * cas["blocks"][(min(a, b), max(a, b))][s][t]
+                         * eta[t] for s in range(nT) for t in range(nT))
+                     for b in range(m)] for a in range(m)]
+            for a in range(m):
+                for b in range(m):
+                    if Heta[a][b] != -2 * nv[a] * nv[b] * g[(min(a, b), max(a, b))]:
+                        fallos_fac += 1
+            BP = [[BI[a][k] for a in P] for k in range(nI)]
+            r = _rank(Heta)
+            r_bi = _rank(BP) if BP and BP[0] else 0
+            if r != r_bi:
+                fallos_r += 1
+            if r_bi != _rango_incidencia(BI, P, nI):
+                fallos_g += 1
+
+            comps = set(d["comp"][a] for a in P if d["comp"][a] is not None)
+            if len(comps) != 1:
+                continue
+            comp = list(comps)[0]
+            C = [k for k in range(nI) if ids[d["I"][k]] == comp]
+            EC = [a for a in range(m) if d["comp"][a] == comp]
+            if r > len(C):
+                cota_viol += 1
+            if r == len(EC) and len(EC) > len(C):
+                full_viol += 1
+            if r == len(C):
+                plenos += 1
+            elif r == len(C) - 1:
+                menos1 += 1
+            else:
+                otros += 1
+            if all(sum(1 for k in range(nI) if BI[a][k] != 0) == 2 for a in P):
+                if r > len(C) - 1:
+                    solo_ii_viol += 1
+                if r == len(C):
+                    solo_ii_plenos += 1
+    ok = "ok" if fallos_fac + fallos_r + fallos_g + cota_viol + full_viol + solo_ii_viol == 0 else "falla"
+    print(f"H5b | H^(eta) = -2 (eta v_a)(eta v_b) g_ab | {total} (caso,eta) "
+          f"de {casos} casos | violaciones = {fallos_fac} | "
+          f"{'ok' if fallos_fac == 0 else 'falla'}")
+    print(f"H5b | ran H^(eta) = ran B_(I,P) | violaciones = {fallos_r} | "
+          f"{'ok' if fallos_r == 0 else 'falla'}")
+    print(f"H5b | ran B_(I,P) = |V(P)| - comps II sin arista IT | violaciones = "
+          f"{fallos_g} | {'ok' if fallos_g == 0 else 'falla'}")
+    print(f"H5b | ran H^(eta) <= |C| | = |C| {plenos} | = |C|-1 {menos1} | "
+          f"otros {otros} | violaciones = {cota_viol} | "
+          f"rango pleno |E_C| con |E_C| > |C| = {full_viol} | "
+          f"{'ok' if cota_viol + full_viol == 0 else 'falla'}")
+    print(f"H5b | P solo II => ran H^(eta) <= |C|-1 | plenos = {solo_ii_plenos} | "
+          f"violaciones = {solo_ii_viol} | "
+          f"{'ok' if solo_ii_viol == 0 and solo_ii_plenos == 0 else 'falla'}")
+    print(f"H5b | techo generico: ran H^(eta) = r_nu = |V(nu)| - c_sin(nu) | "
+          f"{gen_ok}/{gen_total} | violaciones = {gen_fallos} | "
+          f"{'ok' if gen_fallos == 0 else 'falla'}")
+    print(f"H5b | r_nu <= ran M ({gen_menor} fallos) | ran M <= (|T|-1)|I| "
+          f"({gen_techo} fallos) | dim = |E|-ran M <= |E|-r_nu ({gen_dim} "
+          f"fallos) | {'ok' if gen_menor + gen_techo + gen_dim == 0 else 'falla'}")
+    print(f"H5b | |T| = 2 con r_nu = |I|: dim = |E|-|I| exacto en {apretado} "
+          f"casos (piso y techo coinciden)")
+
+    # testigo 3-conexo: la forma en delta no es plena
+    E = [(0, 1), (0, 2), (0, 4), (1, 2), (1, 3), (2, 3)]
+    T = (3, 4)
+    u = [Fraction(1)] * len(E)
+    d = motor_caso(5, E, u, T)
+    m = len(E)
+    BI, V = d["BI"], d["V"]
+    rM = _rank([[V[a][s] * BI[a][k] for a in range(m)]
+                for s in range(2) for k in range(3)])
+    cota = (2 - 1) * 3
+    rs = []
+    for eta in _formas_eta(2):
+        nv = [sum(eta[s] * V[a][s] for s in range(2)) for a in range(m)]
+        Heta = [[-2 * nv[a] * nv[b] * d["g"][(min(a, b), max(a, b))]
+                 for b in range(m)] for a in range(m)]
+        rs.append(_rank(Heta))
+    ok_w = (rM == 3 and rM <= cota and m == 6 and all(x == 3 for x in rs)
+            and m != rM)
+    print(f"H5b | testigo 3-conexo | |E| = {m} | ran M = {rM} <= "
+          f"(|T|-1)|I| = {cota} | ran H^(eta) por eta = {rs} | "
+          f"pleno |E| = {m == rM} | {'ok' if ok_w else 'falla'}")
+    fallos = (fallos_fac + fallos_r + fallos_g + cota_viol + full_viol
+              + solo_ii_viol + gen_fallos + gen_menor + gen_techo + gen_dim
+              + (0 if ok_w else 1))
     print("-> RC 0" if fallos == 0 else "-> RC 1")
     return 0 if fallos == 0 else 1
 
@@ -1168,6 +1727,10 @@ def main(argv):
         return h3n5()
     if "--h6" in argv:
         return h6()
+    if "--h6d" in argv:
+        return h6d()
+    if "--rango" in argv:
+        return rango()
     if "--smith" in argv:
         cubo_smith()
         return censo_smith(60)

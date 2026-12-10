@@ -5,7 +5,7 @@
 > digests de los anillos 5–49, y **no propone numeración nueva**. Complementa
 > el ensayo de la otra pestaña (`examples/ensayo_anillo50.py`, que ocupa
 > 50a/50b/50c con Poisson, Green y el principio del máximo) y aquí se cierran
-> siete cosas que ese ensayo mide pero no demuestra.
+> nueve cosas que ese ensayo mide pero no demuestra.
 
 El anillo 46 midió la curvatura hiperdual `H` de la reducción de Kron; el 49 la
 usó para separar la estrella del `Δ`, que comparten `L_red`, `P` y `K_f`. Quedaron
@@ -18,9 +18,11 @@ ellas —«una arista puente no curva, una de ciclo sí»— resulta **falsa**:
 | **H4** | ¿cuál es la base natural del denominador? | `e(L_II)³ · H_ab ∈ ℤ`, con `e` = exponente del cokernel (grupo crítico); `e \| det`, así que H1 es corolario |
 | **H6** | ¿qué forma tiene `H` entrada a entrada? | `H_ab = −g_ab(v_a v_bᵀ + v_b v_aᵀ)` (identidad maestra); de ella salen `ran H_ab ≤ 2`, la dirección probada del soporte y las pruebas generales de H2 y H3 |
 | **H6b** | ¿cuál es la constante fina del denominador? | `lcm(den H)` **divide** a `e·d_P²`, con `d_P = lcm(den P)` y `d_P \| e`; la igualdad no es ley y el cociente queda abierto |
+| **H6d** | ¿qué primos entran en el cociente `q`? | criterio exacto sobre `F_p`: para `p` impar, `p \| q` ⇔ `p \| c_ab` fuera de `Z_p`; para `p = 2`, la excepción es `u_a ∥ u_b`, no `u_a = 0` |
 | **H2** | ¿cuándo es `H ≡ 0`? | exactamente cuando ningún componente interior toca dos terminales |
 | **H3** | ¿qué pares de aristas acoplan curvatura? | el soporte está **contenido** en los pares activos del mismo componente interior; la igualdad es genérica y falla en `n = 5` (480 ceros), así que el soporte se calcula, no se predice |
 | **H5** | ¿cuántos grados de libertad sobreviven? | `dim{δᵀHδ = 0} = \|E\| − ran M`, exacto; las aristas de borde y las de `v_a = 0` son invisibles, pero no agotan el cono isótropo |
+| **H5b** | ¿tiene `H_C` rango pleno como forma bilineal? | no: `ran H^(η) = \|V(P)\| − c_sin(P) ≤ \|C\|`, y `≤ \|C\|−1` si `P` es sólo `II`; el testigo 3-conexo da 3 contra 6 |
 
 El ensayo de la otra pestaña ya cuenta, en su bloque «47a», cuántas componentes
 alcanzan exponente 1, 2 o 3 y observa que «el 3 se alcanza, pero no es el único
@@ -39,6 +41,17 @@ que la V1 perdía: el predicado «activas del mismo componente» **contiene** al
 soporte, pero no lo agota. En `n = 5` hay 480 pares que lo cumplen y aun así
 tienen `g_ab = 0`; el grafo decide sólo la inclusión, y el soporte exacto se
 calcula.
+
+La **V3** cierra las tres piezas que la V2 dejaba abiertas. **(1)** Los primos de
+`q` tienen criterio exacto (§1quater): sobre `F_p` la simetrización
+`u vᵀ + v uᵀ` se anula sólo si `u = 0`, `v = 0` o —para `p = 2`— `u` y `v`
+proporcionales; de ahí el teorema modular impar, el criterio par y la necesidad
+de la hipótesis `p | q`. **(2)** La proyección `H^(η)` factoriza y su rango es
+el de una matriz de incidencia, `ran H^(η) = |V(P)| − c_sin(P) ≤ |C|` (§3ter):
+`H_C` **no** es de rango pleno, y el testigo 3-conexo da 3 contra 6. **(3)** El
+umbral `n = 5` de los 480 ceros es estructural (§3): con `|I| ≤ 2` todo cero del
+predicado tiene una arista muerta (`v_a = 0`) o cruza componentes, así que un
+cero con ambas aristas vivas exige `|I| ≥ 3`, esto es, `n ≥ |T| + 3 ≥ 5`.
 
 ## 0 · Qué mide y qué no
 
@@ -170,8 +183,8 @@ pero sólo `2·3³` del `6³`: el cociente contra `e³` es exactamente `4`, y es
 es el que H6b elimina. El cociente `q = e·d_P² / lcm(den H)` es un entero positivo
 que **no** siempre vale 1: en `n ≤ 4` (278 casos no planos) toma `{1: 104, 2: 174}`;
 en la muestra de `n = 5` aparecen `q = 3, 4, 8, 10` y `28 = 4·7`. Luego el déficit
-no es ni 2-ádico ni acotado, y caracterizarlo —qué pares de aristas cancelan qué
-primos— sigue abierto.
+no es ni 2-ádico ni acotado. La V3 caracteriza **qué primos** lo forman
+(§1quater); lo que sigue abierto es su valoración.
 
 **El cociente es un contenido.** `N = e·d_P²·H` es entera por H6b, y con ella
 
@@ -194,21 +207,84 @@ maestra: el bloque diagonal es
 `H_aa = −2 g_aa v_a v_aᵀ = −2 c_aa u_a u_aᵀ / (e·d_P²)`, y ese 2 de la
 simetrización `u_a u_aᵀ + u_a u_aᵀ` es un factor que `H` gana sin que lo gane
 `e·g_ab`. Un primo impar no tiene esa fuente: tendría que venir de una
-cancelación p-ádica común de los `c_ab = e·g_ab`. La regularidad que se mide es
-
-> **Modular (medida, no probada).** Sea `p` impar con `p | q`, `u_a = d_P v_a ∈ ℤ^T`
-> y `Z = {a : u_a ≡ 0 (mod p)}`. Entonces `c_ab ≡ 0 (mod p)` para todo par
-> `a, b ∉ Z`.
-
-En 48 pruebas `(caso, primo)` —45 en la muestra aleatoria de `n = 5` con pesos
-`1..9` y 3 en el censo determinista— los primos vistos son `{3, 5, 7, 101}` y no
-hay un solo par fuera de `Z` con `c_ab ≢ 0` (19 de 19 en el censo). La lectura: un
-primo impar sólo se cancela donde los `v_a` son p-divisibles, y `q` no puede
-ganarlo fuera de ahí. Son pocos casos para llamarlo lema; queda como conjetura
-con falsador.
+cancelación p-ádica común de los `c_ab = e·g_ab`. La V2 dejaba esa regularidad
+como conjetura; la §1quater la prueba y añade el caso `p = 2`, que resulta ser
+una excepción de `F₂` y no un fallo del método.
 
 Y el `19` **no es platónico**: con `T = (0,1,7)` el mismo cubo da `det = 144`.
 El número es del par `(grafo, elección de terminales)`, no del sólido.
+
+## 1quater · H6d — los primos del cociente tienen criterio exacto
+
+La §1ter dejó `q` como un entero medido y una lectura: el 2 viene de la
+simetrización y los impares de una cancelación `p`-ádica común de los `c_ab`.
+Aquí se prueba que esa lectura es exacta, y se separa el caso `p = 2`, que no es
+un fallo del método sino otra ley.
+
+**Normalización.** Con `N = e·d_P²·H` entera (§1ter), `u_a = d_P·v_a ∈ ℤ^T` y
+`c_ab = e·g_ab ∈ ℤ`, la identidad maestra da, entrada a entrada,
+
+```
+N_ab = −c_ab · S_ab ,        S_ab := u_a u_bᵀ + u_b u_aᵀ ∈ ℤ^{T×T} .
+```
+
+**Lema (simetrización sobre `F_p`).** Sea `p` primo y `u, v ∈ F_p^T`. Entonces
+`u vᵀ + v uᵀ = 0` si y sólo si `u = 0` o `v = 0`, **salvo** que `p = 2`, donde
+basta con que `u, v` sean linealmente dependientes.
+
+**Prueba.** `(u vᵀ + v uᵀ)x = u(vᵀx) + v(uᵀx) ∈ span{u, v}`, luego si la matriz
+es nula y `v ≠ 0`, tomando `x` con `vᵀx = 1` sale `u = −v(uᵀx)`: dependientes.
+Recíprocamente, `u = λ v` da `S = 2λ v vᵀ`, que es nulo en característica 2 y
+para `p` impar exige `λ = 0` (o `v = 0`), esto es, `u = 0`. ∎
+
+**Teorema (H6d).** Sea `p` primo con `p | e·d_P²`. Entonces
+
+```
+p | q   ⇔   ∀ a, b :   ( p ∤ c_ab  ⇒  S_ab ≡ 0  mod p ) .
+```
+
+**Prueba.** Como `p | e·d_P²`, `p | q = gcd(content(N), e·d_P²)` equivale a
+`p | content(N)`. El contenido es el mcd de las entradas `−c_ab·S_ab[s][t]`;
+que `p` las divida todas equivale a que cada producto `c_ab·S_ab` se anule en
+`F_p`. ∎
+
+**Corolario impar.** Para `p` impar, con `Z_p = {a : u_a ≡ 0 mod p}`,
+
+```
+p | q   ⇔   p | c_ab   para todo par a, b ∉ Z_p   (incluido a = b) ,
+```
+
+y en particular `p | c_aa` para toda `a ∉ Z_p`. Si `Z_p = E` —por ejemplo
+porque `p | d_P`— la condición es vacía y `p | q` se cumple sin más.
+
+**Corolario par.** Para `p = 2` la condición es más débil, y por eso `q` es par
+en 187 de los 298 casos no planos:
+
+```
+2 | q   ⇔   2 | e·d_P²   y   todo par con c_ab impar tiene u_a, u_b dependientes mod 2 .
+```
+
+En particular el bloque diagonal **nunca** estorba en `F₂`: `S_aa = 2u_a u_aᵀ ≡ 0`,
+así que el 2 no necesita `2 | c_aa`. Ese es exactamente el 2 de
+`H_aa = −2g_aa v_a v_aᵀ` que la §1ter señalaba: la simetrización lo regala, y la
+única traba par está en los pares mixtos con `c_ab` impar.
+
+**La hipótesis `p | q` no es decorativa.** Sin ella el lema es **falso**: en los
+mismos 298 casos hay 4.291 pares con `p ∈ {3,5,7}`, `p ∤ c_ab`, `u_a, u_b ≢ 0` y
+`p ∤ q`. Lo que dice el teorema es justo lo contrario de una regla universal: `p`
+divide a `q` **porque** los `c_ab` visibles se anulan todos mód p; de que dos `u`
+sean visibles no se concluye nada sobre `c_ab`.
+
+**Censo.** Los 298 casos no planos dan
+`q ∈ {1: 110, 2: 183, 3: 1, 4: 1, 8: 1, 10: 1, 28: 1}`: 187 pares y 111 impares.
+Sólo tres casos tienen primo impar en `q` —`3`, `5` (en `q = 10`) y `7` (en
+`q = 28`)— y en ellos sólo 19 pares quedan fuera de `Z_p`. El criterio se cumple
+en los cuatro frentes (`q` como `gcd(content(N), V)`, criterio por primo de
+`V = e·d_P²`, impar y par) con **0 violaciones**.
+
+**Lo que queda abierto.** El teorema decide `p | q`, no `v_p(q)`. La valoración
+—cuántas veces entra cada primo en el cociente— no sale de la simetrización y
+sigue abierta; lo que se cierra es la **lista** de primos, no su exponente.
 
 ## 2 · H2 — la identidad maestra; la planitud es estructural
 
@@ -418,6 +494,48 @@ columnas de `J` son no nulas, y sin embargo sólo las dos que tocan el interior
 curvan. Que una arista sea puente **no** la vuelve plana; que esté en un ciclo
 **no** la vuelve curva.
 
+**El umbral `n = 5`: por qué el cero necesita `|I| ≥ 3`.** Los 480 ceros no son
+un accidente de tamaño, son el primer nivel en que un cero puede tener **ambas**
+aristas vivas. El censo por `|I|` (`--h3n5`) da:
+
+| `|I|` | qué pares pueden anularse | ceros medidos | con ambas aristas vivas |
+|---|---|---|---|
+| 1 | ninguno: no hay aristas `II` | 0 de 174 `IT–IT` | — |
+| 2 (`n ≤ 4`) | `II–IT` | 72 de 336 | 0 |
+| 2 (`n = 5`) | `II–IT` | 1 440 de 13 440 | 0 |
+| 3 (`n = 5`) | `II–II`, `II–IT` | 480 de 52 680 del predicado | 480 |
+
+**Proposición.** Si `|I| ≤ 2`, `a` y `b` son vivas, tocan el interior y sus
+extremos caen en el mismo componente, entonces `g_ab ≠ 0`.
+
+**Prueba.** Con `|I| = 1` hay un solo vértice interior `i`, no hay aristas `II`,
+y `g_ab = ±G_ii > 0`. Con `|I| = 2`, `I = {i,j}`, y `g_ab` sólo toma tres formas:
+
+* dos `IT`: `g_ab = ±G_ii` o `±G_ij`. Si los extremos son distintos, `G_ij ≠ 0`
+  obliga a que exista la arista `(i,j)` —si no, `L_II` es diagonal y los dos
+  vértices están en componentes distintos—, y entonces `G_ij = w_ij / det L_II > 0`.
+* `II` `(i,j)` contra `IT` en `i`:
+  `g_ab = ±(G_ii − G_ij) = ±(Σ_t w_{jt}) / det L_II`, la conductancia total de
+  `j` hacia `T`. Se anula si y sólo si `j` no toca `T`; y entonces el único vecino
+  de `j` es `i`, luego `P_j = P_i` y `v_{(i,j)} = 0`: la arista `II` está
+  **muerta**.
+* simétrico, con el `IT` en `j`.
+
+Así el único cero alcanzable con `|I| = 2` tiene `v_a = 0`, y el censo no
+encuentra ninguno con ambas vivas. ∎
+
+**Por qué `|I| = 3` sí.** Con `a = (u,v) ∈ II` y `b = (t,i) ∈ IT`,
+`g_ab = G_{ui} − G_{vi}`: se anula cuando `u` y `v` son **equipotenciales
+respecto de la columna de `i`**, y para eso hace falta un tercer vértice interior
+en el que inyectar. La simetría que lo consigue es la del testigo: un
+automorfismo de `L_II` que fija `i` y permuta `u ↔ v`. Con `|I| = 2` no hay sitio
+para ese tercer punto —permutar `u,v` obliga a que la inyección caiga en uno de
+ellos, y entonces `G_uu ≠ G_vu`—, que es todo el contenido del umbral:
+
+```
+un cero con ambas aristas vivas  ⇒  |I| ≥ 3  ⇒  n ≥ |T| + 3 ≥ 5 .
+```
+
 ## 3bis · H5 — los grados de libertad de segundo orden
 
 H3 dice más de lo que parece: `H` **se descompone en bloques**. Como
@@ -502,13 +620,80 @@ bilineal `δ ↦ (δᵀ H_{·b})_b` calculada desde el hessiano real, y coincide
 Es la versión cuadrática de la pregunta de los anillos 45–49 (dimensión de la
 fibra): la fibra decía cuántos pesos son compatibles a primer orden; H5 dice
 cuáles de ellos son **invisibles incluso en curvatura**, y ahora con el número
-exacto en vez de dos cotas. Queda abierto si `H_C` tiene rango pleno como forma
-bilineal en cada componente activo.
+exacto en vez de dos cotas. La §3ter responde la pregunta que quedaba abierta:
+`H_C` **no** tiene rango pleno como forma bilineal.
+
+## 3ter · H5b — la proyección `H^(η)` no es de rango pleno
+
+**Enunciado.** Para `η ∈ Q^T` sea `w_a = ηᵀ v_a` y `P = {a : w_a ≠ 0}`. Entonces
+
+```
+H^(η)_ab := Σ_{s,t} η_s H_ab[s][t] η_t = −2 w_a w_b g_ab ,
+H^(η)    = −2 D_w (B_Iᵀ G B_I) D_w ,        D_w = diag(w) ,
+ran H^(η) = dim span{ b_{a,I} : a ∈ P } = |V(P)| − c_sin(P) ≤ |C| ,
+```
+
+donde `V(P)` son los vértices interiores que toca `P` y `c_sin(P)` es el número
+de componentes del subgrafo `G[I]` restringido a las aristas `II` de `P` que
+**no** tocan ninguna arista `IT` de `P`.
+
+**Prueba.** La primera igualdad es la identidad maestra contraída con `η`: el
+simétrico `ηᵀ(v_a v_bᵀ + v_b v_aᵀ)η` vale `2(ηᵀv_a)(ηᵀv_b)`. La segunda es
+`g_ab = b_{a,I}ᵀ G b_{b,I}`. Para el rango basta `G ≻ 0`: `B_Iᵀ G B_I` es
+definida positiva en el span de las columnas, y `D_w` sólo apaga las columnas con
+`w_a = 0`, luego `ran H^(η) = ran(D_w B_Iᵀ) = dim span{b_{a,I} : a ∈ P}`. Las
+columnas `b_{a,I}` de una arista `II` son `e_u − e_v`; las de una `IT`, `±e_i`.
+En cada componente `D` de las aristas `II` las diferencias dan `|D| − 1`
+dimensiones, y una arista `IT` con extremo en `D` añade la unitaria que falta y
+completa `|D|`. Sumando,
+`dim = Σ_D (|D| − 1 + [D toca frontera]) = |V(P)| − c_sin(P)`. ∎
+
+**Corolarios.** `|V(P)| ≤ |C|`, y `c_sin(P) ≥ 1` en cuanto `P ≠ ∅`, luego
+
+```
+ran H^(η) ≤ |C| ,
+```
+
+con igualdad si y sólo si `P` alcanza todo `C` y cada componente `II` de `P` toca
+la frontera. Si `P ⊆ II` —ninguna arista de `P` llega a un terminal— entonces
+`c_sin(P)` es el número de componentes de `P`, así que
+
+```
+P ⊆ II   ⇒   ran H^(η) ≤ |C| − 1 .
+```
+
+Y nunca es pleno contra `|E_C|`: si `|E_C| > |C|` (un componente interior con más
+aristas que vértices), `ran H^(η) ≤ |C| < |E_C|`.
+
+**Censo.** En los 416 casos y las `|T| + C(|T|,2)` formas `η` (unitarias y
+diferencias) hay 1.734 `(caso, η)` con `P ≠ ∅`: 1.020 con `ran = |C|`, 72 con
+`ran = |C| − 1` y 3 por debajo. La factorización `H^(η) = −2w_a w_b g_ab`, la
+igualdad `ran H^(η) = ran B_(I,P)` y la fórmula `|V(P)| − c_sin(P)` se cumplen sin
+excepción, y `ran ≤ |C|` tampoco falla.
+
+**El testigo 3-conexo.** El mismo grafo de §3, con `T = (3,4)` y pesos 1, tiene
+`|E| = 6` e `|I| = |C| = 3`:
+
+```
+ran M = 3 = (|T|−1)|I| ,      ran H^(η) = 3   para η = e₃, e₄, e₃ − e₄ .
+```
+
+Seis aristas y una forma de rango 3: la mitad del espacio de pesos es invisible a
+segundo orden, y no porque el grafo esté desconectado —`G/T` es 3-conexo— sino
+porque `ran M ≤ (|T|−1)|I|` (cada bloque de `|T|` filas de `M` suma 0, §3bis).
+Además el rango escalar nunca supera al de `M`: `ran H^(η) ≤ ran M`, porque la
+columna `a` de `M` es `v_a ⊗ b_{a,I}` y la de `H^(η)` es su contracción con `η`
+en el primer factor. El «rango pleno» que la §3bis dejaba abierto no se alcanza
+ni en la forma escalar; hay dos techos anidados,
+
+```
+ran H^(η) ≤ ran M ≤ (|T|−1)|I| ≤ |E| .
+```
 
 ## 4 · Cómo se integraría al anillo 50
 
 El ensayo de la otra pestaña ya ocupa 50a (Poisson), 50b (Green) y 50c (máximo y
-energía). Estas siete lecturas podrían entrar como **50d–50j** —o como nota
+energía). Estas nueve lecturas podrían entrar como **50d–50l** —o como nota
 «47a» si se prefiere no tocar la numeración del 50—, en cascada estricta como
 47–49:
 
@@ -534,6 +719,13 @@ energía). Estas siete lecturas podrían entrar como **50d–50j** —o como not
    como cotas baratas y no como igualdades.
 7. `denominador_fino` (H6b): exige H6; publica `d_P`, `lcm_den_H`, la cota
    `e·d_P²` y el **cociente** `q`, con la advertencia de que `q ≠ 1` es normal.
+8. `primos_cociente` (H6d): exige H6b; publica `primos_q`, el testigo por primo
+   (`p | q ⇔ p | c_ab` fuera de `Z_p` para `p` impar, y la versión `u_a ∥ u_b`
+   para `p = 2`) y la advertencia de que la hipótesis `p | q` es la que hace
+   válido el criterio; no publica `v_p(q)`.
+9. `rango_proyeccion` (H5b): exige H5; publica `ran_H_eta`, `vertices_P`,
+   `componentes_sin_frontera`, la cota `|C|` (y `|C|−1` si `P ⊆ II`) y el testigo
+   3-conexo con `ran = 3` contra `|E| = 6`.
 
 Falsadores propuestos, con el estilo del corpus (numeración provisional):
 
@@ -554,10 +746,15 @@ Falsadores propuestos, con el estilo del corpus (numeración provisional):
 | `Δ` (tres ciclos) es plano y `mezcla_b` sólo curva en dos aristas | P-H3b |
 | la cascada H4 → H1 → H2 → H3 → H5 es estricta | P-H3c |
 | la fila de una arista es nula ⇔ es de borde o `v_a = 0` | P-H5a |
-| `\|E\| − Σ_C \|E_C\|` es cota estricta en los 298 casos no planos | P-H5b |
+| `\|E\| − Σ_C \|E_C\|` es cota estricta en los 298 casos no planos | P-H5e |
 | `dim{δᵀHδ = 0} = \|E\| − ran M` exacto en los 416 casos | P-H5c |
 | la cota `\|E\| − \|T\| + 1` de la V1 falla en 109 de 416 casos | P-H5d |
-| el lema modular impar (`p \| q` ⇒ `c_ab ≡ 0` fuera de `Z`) no tiene par violador | P-H6d |
+| `ran H^(η) = \|V(P)\| − c_sin(P) ≤ \|C\|`, y `≤ \|C\|−1` si `P ⊆ II` | P-H5f |
+| el testigo 3-conexo da `ran M = 3` contra `\|E\| = 6` y `ran H^(η) = 3` | P-H5g |
+| `p \| q ⇔ p \| c_ab` fuera de `Z_p` (impar) y `u_a ∥ u_b` (par), en los 298 casos | P-H6d |
+| sin la hipótesis `p \| q` el lema falla en 4.291 pares con `p ∈ {3,5,7}` | P-H6e |
+| un cero del predicado con ambas aristas vivas exige `\|I\| ≥ 3` (0 con `\|I\| ≤ 2`) | P-H3i |
+| con `\|I\| = 2` todo cero `II–IT` tiene la arista `II` muerta (72 y 1.440) | P-H3j |
 | sin banderas el anillo 49 conserva su digest byte a byte | P-H3d |
 | cada campo mutado refuta aun rehasheado | P-H3e |
 | el verificador autónomo recalcula las siete lecturas sin `protocol` | P-H3f |
@@ -604,6 +801,15 @@ datos:
   criterio exacto de fila nula (`a ⊆ T` o `v_a = 0`). Es el "cuánto de la red no
   puedo auditar ni con curvatura", y es lo que hay que declarar en vez de
   presentar un `L_red` que cierra como si todo estuviera medido.
+* **H6d y H5b** cierran las dos preguntas que un dictamen técnico no puede
+  dejar en «depende». Si el proveedor publica el denominador, H6d dice **cuáles**
+  de sus primos son estructurales (los de `e` y `P`) y cuáles una cancelación
+  `p`-ádica común de los `c_ab`, con un criterio que se comprueba con productos
+  de matrices mód p; y separa el 2, que entra gratis por la simetrización, del
+  resto. Si publica una proyección escalar del hessiano, H5b dice que su rango es
+  el de una matriz de incidencia, `|V(P)| − c_sin(P)`, nunca `|E_C|`: el auditor
+  sabe **cuántas** direcciones de peso quedan fuera de su vista antes de pedir
+  más datos, en vez de descubrirlo al no poder cerrar el sistema.
 
 La lección operativa es la del corpus: **una frontera que cierra no prueba que el
 interior exista**. La H2 es la versión espectral de esa frase, y H6/H1 la vuelven
@@ -668,13 +874,14 @@ base correcta del teorema, aunque no con `det`.
    cumplen el predicado y tienen `g_ab = 0` (§3). No queda ningún lema medido
    sosteniendo el soporte; lo que no está probado —y no hace falta probar— es el
    soporte exacto, que se calcula con `G` sin construir `H`.
-2. **No encuentra la constante fina del denominador.** Publica la cota probada
-   `lcm(den H) | e·d_P²`, con `d_P | e`, y con ella la identidad
-   `q = gcd(content(e·d_P²·H), e·d_P²)`: el cociente `q = 1` en 110 de los 298
-   casos no planos, `q = 2` en 183, y hasta `28` en la muestra de `n = 5`. Como
-   el déficit incluye factores `3` y `7`, no es 2-ádico ni acotado:
-   caracterizarlo —qué pares de aristas cancelan qué primos— queda abierto, con
-   el lema modular de §1ter como conjetura y falsador.
+2. **No encuentra la valoración del denominador.** Publica la cota probada
+   `lcm(den H) | e·d_P²`, con `d_P | e`, la identidad
+   `q = gcd(content(e·d_P²·H), e·d_P²)` y —desde la V3— el **criterio exacto de
+   sus primos** (§1quater): `p | q` para `p` impar equivale a que `p` divida a
+   todos los `c_ab` visibles mód p, y para `p = 2` a que los pares con `c_ab`
+   impar tengan `u_a, u_b` dependientes mód 2. El cociente vale `q = 1` en 110 de
+   los 298 casos no planos, `q = 2` en 183, y hasta `28`. Lo que **no** está
+   probado es `v_p(q)`: la lista de primos es teorema, el exponente no.
 3. **No prueba que `e·d_P²` sea óptima como base**: prueba que divide y muestra
    el cubo donde la igualdad se alcanza. Podría existir una base aún menor en
    casos donde el cociente es grande.
@@ -701,6 +908,8 @@ python3 -B examples/nota-hessiano/integralidad_hessiana.py --n5 40
 python3 -B examples/nota-hessiano/integralidad_hessiana.py --maestra
 python3 -B examples/nota-hessiano/integralidad_hessiana.py --h6
 python3 -B examples/nota-hessiano/integralidad_hessiana.py --h3n5
+python3 -B examples/nota-hessiano/integralidad_hessiana.py --h6d
+python3 -B examples/nota-hessiano/integralidad_hessiana.py --rango
 ```
 
 `--check` corre el barrido exhaustivo `n ≤ 4`: 392 casos, 3.615 pares, RC 0, con
