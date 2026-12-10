@@ -8,15 +8,26 @@ recibo publicado y sin importar `protocol`. Complementan `examples/ensayo_anillo
     H1   (det L_II)^3 * H_ab  es entero, y el exponente 3 es el menor posible.
     H2   H == 0  <=>  todo componente de G[I] toca a lo sumo un terminal.
     H3   soporte(H) = pares de aristas activas en el mismo componente interior.
+    H4   (e(L_II))^3 * H_ab es entero, con e = mayor factor invariante de Smith
+         de L_II = exponente del grupo critico del grafo con T contraida.
+         Como e | det L_II, H1 es corolario; y con e el exponente 1 no aparece.
+    H5   H es diagonal por bloques de componentes activas: los pesos de borde y
+         de componentes con <= 1 terminal son invisibles a segundo orden.
 
 La H3 refuta la dicotomía ingenua «puente => H = 0, ciclo => H != 0»: el camino
 oculto tiene dos puentes con curvatura y el Delta tiene tres aristas de ciclo
 sin curvatura.
 
+La H4 corrige la metrica del ensayo: normalizar por det L_II puede *rebajar* el
+exponente (cuando el grupo critico es no ciclico, det = e*m con m > 1) y hacer
+pasar por «afin» una red que si curva. El cubo muestra que ademas e^3 no es la
+constante fina: sus denominadores son 19^3, no 114^3.
+
 Uso:
 
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --check
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --n5 40
+    python3 -B examples/nota-hessiano/integralidad_hessiana.py --smith
 
 RC: 0 todas las identidades se sostienen · 1 alguna se refuta.
 
@@ -179,6 +190,76 @@ def laplacian(n, edges, weights):
     return L
 
 
+def smith_invariants(M):
+    """Factores invariantes d1 | d2 | ... de una matriz entera, sin float.
+
+    Algoritmo de pivoteo con divisiones enteras: sólo `int`, ningún modulo
+    inverso y ninguna factorizacion. Para las matrices de este corpus
+    (tamano <= 5) es suficiente y exacto.
+    """
+    from math import gcd
+
+    A = [[int(x) for x in row] for row in M]
+    filas = len(A)
+    cols = len(A[0]) if A else 0
+    t = 0
+    while t < min(filas, cols):
+        piv = None
+        for i in range(t, filas):
+            for j in range(t, cols):
+                if A[i][j] and (piv is None or abs(A[i][j]) < abs(A[piv[0]][piv[1]])):
+                    piv = (i, j)
+        if piv is None:
+            break
+        pi, pj = piv
+        A[t], A[pi] = A[pi], A[t]
+        for r in range(filas):
+            A[r][t], A[r][pj] = A[r][pj], A[r][t]
+        while True:
+            limpio = True
+            for i in range(t + 1, filas):
+                if A[i][t]:
+                    q = A[i][t] // A[t][t]
+                    A[i] = [A[i][j] - q * A[t][j] for j in range(cols)]
+                    if A[i][t]:
+                        A[t], A[i] = A[i], A[t]
+                        limpio = False
+            for j in range(t + 1, cols):
+                if A[t][j]:
+                    q = A[t][j] // A[t][t]
+                    for i in range(filas):
+                        A[i][j] -= q * A[i][t]
+                    if A[t][j]:
+                        for i in range(filas):
+                            A[i][t], A[i][j] = A[i][j], A[i][t]
+                        limpio = False
+            if limpio:
+                break
+        t += 1
+    diag = [abs(A[i][i]) for i in range(min(filas, cols))]
+    cambio = True
+    while cambio:
+        cambio = False
+        for i in range(len(diag) - 1):
+            if diag[i] and diag[i + 1] and diag[i + 1] % diag[i]:
+                a, b = diag[i], diag[i + 1]
+                g = gcd(a, b)
+                diag[i], diag[i + 1] = g, a // g * b
+                cambio = True
+    return tuple(d for d in diag if d)
+
+
+def cokernel_exponent(M):
+    """e(L_II) = mayor factor invariante = exponente de Z^s / L_II Z^s.
+
+    Es el menor entero `e` con `e * L_II^{-1}` entera, y divide a `det L_II`.
+    Geometricamente: el exponente del grupo critico (sandpile) del grafo con
+    la frontera `T` contraida en un solo sumidero.
+    """
+    inv = smith_invariants(M)
+    return inv[-1] if inv else 0
+
+
 def connected(n, edges, skip=None):
     adj = [[] for _ in range(n)]
     for k, (u, v) in enumerate(edges):
@@ -284,7 +365,11 @@ WITNESSES = {
 def measure(n, edges, weights, T):
     T = tuple(T)
     I = [i for i in range(n) if i not in T]
-    D = det(_submatrix(laplacian(n, edges, weights), I, I)) if I else Fraction(1)
+    L = laplacian(n, edges, weights)
+    LII = _submatrix(L, I, I) if I else [[Fraction(1)]]
+    D = det(LII) if I else Fraction(1)
+    inv = smith_invariants(LII) if I else ()
+    e = inv[-1] if inv else 0
     m = len(edges)
     blocks = {}
     entries = []
@@ -302,12 +387,18 @@ def measure(n, edges, weights, T):
         comp_of.append(ids[u] if u in ids else (ids[v] if v in ids else None))
     H = [[any(x != 0 for row in blocks[(min(a, b), max(a, b))] for x in row)
           for b in range(m)] for a in range(m)]
+    visibles = [a for a in range(m)
+                if active[a] and touches_interior[a]
+                and comp_of[a] is not None]
     return {
-        "T": T, "D": D, "blocks": blocks, "flat": not any(entries),
+        "T": T, "D": D, "e": e, "smith": inv, "blocks": blocks,
+        "flat": not any(entries),
         "k": min_integrality_exponent(D, entries),
+        "k_cok": min_integrality_exponent(e, entries),
         "attachments": attachments, "active": active,
         "touches_interior": touches_interior, "comp_of": comp_of,
         "support": H, "bridges": [is_bridge(n, edges, a) for a in range(m)],
+        "invisibles": [a for a in range(m) if a not in visibles],
     }
 
 
@@ -316,6 +407,10 @@ def check():
     casos = 0
     pares = 0
     max_k = 0
+    max_ke = 0
+    e_menor_D = 0
+    subestima = 0
+    dof_total = 0
     for n in (2, 3, 4):
         for edges in connected_graphs(n):
             m = len(edges)
@@ -332,10 +427,30 @@ def check():
                         max_k = max(max_k, cas["k"])
                         if cas["k"] > 3:
                             fallos.append(("H1>3", n, edges, T, cas["k"]))
+                    # H4
+                    if cas["k_cok"] is None or cas["k_cok"] > 3:
+                        fallos.append(("H4", n, edges, T, cas["k_cok"]))
+                    else:
+                        max_ke = max(max_ke, cas["k_cok"])
+                    if cas["e"] and cas["D"] % cas["e"]:
+                        fallos.append(("H4-e|det", n, edges, T, cas["e"], cas["D"]))
+                    if cas["k"] is not None and cas["k_cok"] is not None:
+                        if cas["k"] > cas["k_cok"]:
+                            fallos.append(("H4-kdet>ke", n, edges, T,
+                                           cas["k"], cas["k_cok"]))
+                        if cas["e"] < cas["D"]:
+                            e_menor_D += 1
+                            if cas["k"] < cas["k_cok"]:
+                                subestima += 1
                     # H2
                     pred_flat = all(x <= 1 for x in cas["attachments"])
                     if cas["flat"] != pred_flat:
                         fallos.append(("H2", n, edges, T, cas["attachments"]))
+                    # H5: ninguna arista invisible tiene columna
+                    for a in cas["invisibles"]:
+                        if any(cas["support"][a]):
+                            fallos.append(("H5", n, edges, T, a))
+                    dof_total += len(cas["invisibles"])
                     # H3
                     for a in range(m):
                         for b in range(a, m):
@@ -357,15 +472,34 @@ def check():
     if not sharp:
         fallos.append(("H1-nitidez", h, cas["D"]))
 
+    # nitidez de H4: grupo critico no ciclico, det = e * 2
+    # I = {3,4}, L_II = 2 * Id  ->  det = 4, e = 2, y 4 H entero pero 2 H no.
+    n, edges, T = 5, [(0, 4), (1, 3), (2, 3), (2, 4)], (0, 1, 2)
+    cas = measure(n, edges, [Fraction(1)]*4, T)
+    d4 = (cas["D"] == 4 and cas["e"] == 2 and cas["smith"] == (2, 2)
+          and cas["k"] == 1 and cas["k_cok"] == 2 and not cas["flat"])
+    if not d4:
+        fallos.append(("H4-nitidez", cas["D"], cas["e"], cas["smith"],
+                       cas["k"], cas["k_cok"], cas["flat"]))
+
     print(f"casos | n <= 4 unitarios | {casos} | {'ok' if not fallos else 'falla'}")
     print(f"H1 | (det L_II)^3 H entero | k maximos = {max_k} | "
           f"{'ok' if max_k == 3 else 'falla'}")
     print(f"H1 | nitidez | estrella D=3: D^2 H=-2/3, D^3 H=-2 | "
           f"{'ok' if sharp else 'falla'}")
+    print(f"H4 | (e(L_II))^3 H entero, e = exp cokernel | k maximos = {max_ke} | "
+          f"{'ok' if max_ke == 3 else 'falla'}")
+    print(f"H4 | e | det en {casos} casos | {'ok' if not any(str(f[0]).startswith('H4-e') for f in fallos) else 'falla'}")
+    print(f"H4 | nitidez | D=4 e=2: det H entero pero e H no | "
+          f"{'ok' if d4 else 'falla'}")
+    print(f"H4 | det subestima en {subestima} de {e_menor_D} casos con e < det | "
+          f"{'ok' if subestima == e_menor_D else 'falla'}")
     print(f"H2 | H = 0 <=> componente interior toca <= 1 terminal | "
           f"{casos} casos | {'ok' if not any(f[0]=='H2' for f in fallos) else 'falla'}")
     print(f"H3 | soporte = aristas activas del mismo componente | "
           f"{pares} pares | {'ok' if not any(f[0]=='H3' for f in fallos) else 'falla'}")
+    print(f"H5 | aristas invisibles con columna nula | "
+          f"{dof_total} aristas | {'ok' if not any(f[0]=='H5' for f in fallos) else 'falla'}")
     if fallos:
         for f in fallos[:10]:
             print("  fallo |", f)
@@ -410,6 +544,113 @@ def barrido_n5(muestra):
     return 0 if fallos == 0 else 1
 
 
+def inverse_frac(M):
+    k = len(M)
+    A = [[Fraction(M[i][j]) for j in range(k)]
+         + [Fraction(1 if i == j else 0) for j in range(k)] for i in range(k)]
+    for c in range(k):
+        piv = next(r for r in range(c, k) if A[r][c] != 0)
+        A[c], A[piv] = A[piv], A[c]
+        p = A[c][c]
+        A[c] = [x / p for x in A[c]]
+        for r in range(k):
+            if r != c and A[r][c]:
+                f = A[r][c]
+                A[r] = [A[r][j] - f*A[c][j] for j in range(2*k)]
+    return [row[k:] for row in A]
+
+
+def cubo_smith():
+    """El cubo: det 114 = 6·19, e 114, Poisson con denominador 19.
+
+    Muestra las dos reducciones que `det` no ve: la de Smith (aqui no ayuda,
+    e = det) y la cancelacion por `L_IT` (114/6 = 19) en Poisson. El hessiano
+    conserva el 19^3 pero cancela parte del 6: su lcm es 2·3^3·19^3, no 114^3
+    ni 19^3. Por eso la constante fina sigue abierta.
+    Ademas, con T=(0,1,7) el mismo cubo da 144: el «19» no es del solido, es
+    del par (grafo, eleccion de terminales).
+    """
+    Q3 = [(i, j) for i in range(8) for j in range(i+1, 8)
+          if bin(i ^ j).count("1") == 1]
+    n, T = 8, (0, 1, 2)
+    I = [i for i in range(n) if i not in T]
+    ws = [Fraction(1)]*len(Q3)
+    L = laplacian(n, Q3, ws)
+    LII = _submatrix(L, I, I)
+    LIT = _submatrix(L, I, T)
+    D = det(LII)
+    inv = smith_invariants(LII)
+    e = cokernel_exponent(LII)
+    LIIinv = inverse_frac(LII)
+    P = [[-sum(LIIinv[i][k]*LIT[k][t] for k in range(len(I)))
+          for t in range(len(T))] for i in range(len(I))]
+    cas = measure(n, Q3, ws, T)
+    entradas = [x for (a, b), blk in cas["blocks"].items()
+                for row in blk for x in row]
+    lcm = 1
+    for x in entradas:
+        q = Fraction(x).denominator
+        lcm = lcm * q // __import__("math").gcd(lcm, q)
+    print("cubo Q3 | aristas=%d | det L_II=%s | Smith=%s | e=%s"
+          % (len(Q3), D, list(inv), e))
+    print("  fila de Poisson del interior 3:", [str(x) for x in P[0]])
+    print("  lcm de denominadores de H = %s | det^3 = %s | cociente = %s"
+          % (lcm, D**3, Fraction(D**3, lcm)))
+    print("  k respecto det = %s | k respecto e = %s" % (cas["k"], cas["k_cok"]))
+    print("  mismo cubo con T=(0,1,7): det L_II =",
+          det(_submatrix(laplacian(n, Q3, ws),
+                         [i for i in range(n) if i not in (0, 1, 7)],
+                         [i for i in range(n) if i not in (0, 1, 7)])))
+    return 0
+
+
+def censo_smith(muestra):
+    """n = 5 muestreado: distribucion de exponentes con det y con e."""
+    rnd = random.Random(20261209)
+    grafos = connected_graphs(5)
+    rnd.shuffle(grafos)
+    kd = {}
+    ke = {}
+    planos = 0
+    casos = 0
+    subestima = 0
+    coincide = 0
+    sobreestima = 0
+    no_ciclicos = 0
+    for edges in grafos[:muestra]:
+        m = len(edges)
+        for _ in range(2):
+            w = [Fraction(rnd.randint(1, 7)) for _ in range(m)]
+            T = tuple(sorted(rnd.sample(range(5), rnd.choice((2, 3)))))
+            cas = measure(5, edges, w, T)
+            if cas["D"] == 0:
+                continue
+            casos += 1
+            kd[cas["k"]] = kd.get(cas["k"], 0) + 1
+            ke[cas["k_cok"]] = ke.get(cas["k_cok"], 0) + 1
+            if cas["flat"]:
+                planos += 1
+            if cas["e"] < cas["D"]:
+                no_ciclicos += 1
+            if cas["k"] < cas["k_cok"]:
+                subestima += 1
+            elif cas["k"] == cas["k_cok"]:
+                coincide += 1
+            else:
+                sobreestima += 1
+    print("n5 | %d casos | planos = %d" % (casos, planos))
+    print("  k respecto det:", dict(sorted(kd.items())))
+    print("  k respecto e  :", dict(sorted(ke.items())))
+    print("  grupo critico no ciclico (e < det): %d" % no_ciclicos)
+    print("  det subestima (kdet < ke): %d | coincide: %d | sobreestima: %d"
+          % (subestima, coincide, sobreestima))
+    ok = (ke.get(1, 0) == 0 and sobreestima == 0)
+    print("  sin exponente 1 con e, y det nunca sobreestima |",
+          "ok" if ok else "falla")
+    print("-> RC 0" if ok else "-> RC 1")
+    return 0 if ok else 1
+
+
 def testigos():
     for name, (n, edges, T, w) in WITNESSES.items():
         cas = measure(n, edges, [Fraction(x) for x in w], T)
@@ -431,6 +672,9 @@ def testigos():
 
 
 def main(argv):
+    if "--smith" in argv:
+        cubo_smith()
+        return censo_smith(60)
     if "--testigos" in argv:
         testigos()
         return 0
