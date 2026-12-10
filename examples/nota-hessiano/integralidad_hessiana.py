@@ -13,6 +13,15 @@ recibo publicado y sin importar `protocol`. Complementan `examples/ensayo_anillo
          Como e | det L_II, H1 es corolario; y con e el exponente 1 no aparece.
     H5   H es diagonal por bloques de componentes activas: los pesos de borde y
          de componentes con <= 1 terminal son invisibles a segundo orden.
+    H6   identidad maestra: H_ab = -g_ab (v_a v_b^T + v_b v_a^T), con
+         v_a = b_{a,T} - L_TI L_II^{-1} b_{a,I} y g_ab = b_{a,I}^T G b_{b,I}.
+         De ella salen el rango <= 2 de cada bloque, el soporte exacto, la
+         prueba general de H2/H3 y la cota den(H) | e * d_P^2 (d_P = lcm den P).
+         La igualdad NO es general: el cubo la alcanza, n = 5 no.
+    H6b  la cota de denominador que sale de H6: d_P | e y
+         lcm(den H) | e * d_P^2 | e^3 | det^3. El cociente q = e d_P^2 / lcm
+         vale 1 o 2 en n <= 4 y llega hasta 28 en la muestra de n = 5: la
+         constante fina del denominador sigue abierta.
 
 La H3 refuta la dicotomía ingenua «puente => H = 0, ciclo => H != 0»: el camino
 oculto tiene dos puentes con curvatura y el Delta tiene tres aristas de ciclo
@@ -28,6 +37,8 @@ Uso:
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --check
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --n5 40
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --smith
+    python3 -B examples/nota-hessiano/integralidad_hessiana.py --maestra
+    python3 -B examples/nota-hessiano/integralidad_hessiana.py --h6
 
 RC: 0 todas las identidades se sostienen · 1 alguna se refuta.
 
@@ -671,7 +682,278 @@ def testigos():
                           for b in range(m)])
 
 
+# ------------------------------------------------- identidad maestra (H6)
+def _incidencia(n, edges):
+    """B[v][a] = +1 en el primer extremo, -1 en el segundo; L = B W B^T."""
+    B = [[Fraction(0)] * len(edges) for _ in range(n)]
+    for k, (u, v) in enumerate(edges):
+        B[u][k] = Fraction(1)
+        B[v][k] = Fraction(-1)
+    return B
+
+
+def _matmul_f(A, B):
+    return [[sum((A[i][k] * B[k][j] for k in range(len(B))), Fraction(0))
+             for j in range(len(B[0]))] for i in range(len(A))]
+
+
+def _rank(A):
+    """Rango exacto de una matriz racional, sin float."""
+    A = [[Fraction(x) for x in row] for row in A]
+    filas = len(A)
+    r = 0
+    for c in range(len(A[0]) if A else 0):
+        piv = next((i for i in range(r, filas) if A[i][c] != 0), None)
+        if piv is None:
+            continue
+        A[r], A[piv] = A[piv], A[r]
+        p = A[r][c]
+        A[r] = [x / p for x in A[r]]
+        for i in range(filas):
+            if i != r and A[i][c]:
+                f = A[i][c]
+                A[i] = [A[i][j] - f * A[r][j] for j in range(len(A[0]))]
+        r += 1
+    return r
+
+
+def _lcm(a, b):
+    from math import gcd
+    return a * b // gcd(a, b) if a and b else 0
+
+
+def _lcm_den(xs):
+    out = 1
+    for x in xs:
+        out = _lcm(out, Fraction(x).denominator)
+    return out
+
+
+def maestro_caso(n, edges, weights, T):
+    """Recalcula la identidad maestra y sus corolarios en un caso."""
+    T = tuple(T)
+    I = [i for i in range(n) if i not in T]
+    if not I:
+        return None
+    L = laplacian(n, edges, weights)
+    LTT = _submatrix(L, T, T)
+    LTI = _submatrix(L, T, I)
+    LIT = _submatrix(L, I, T)
+    LII = _submatrix(L, I, I)
+    D = det(LII)
+    if D == 0:
+        return None
+    G = inverse_frac(LII)
+    Q = _matmul_f(LTI, G)                                   # = -P^T
+    P = [[-x for x in row] for row in _matmul_f(G, LIT)]    # Poisson |I| x |T|
+    B = _incidencia(n, edges)
+    m = len(edges)
+    BI = [[B[i][a] for i in I] for a in range(m)]           # b_{a,I}
+    V = []
+    for a in range(m):
+        eaT = [B[t][a] for t in T]
+        eaI = BI[a]
+        V.append([eaT[s] - sum(Q[s][k] * eaI[k] for k in range(len(I)))
+                  for s in range(len(T))])
+    g = {}
+    for a in range(m):
+        for b in range(a, m):
+            g[(a, b)] = sum(BI[a][k] * G[k][l] * BI[b][l]
+                            for k in range(len(I)) for l in range(len(I)))
+
+    cas = measure(n, edges, weights, T)
+    resid = 0
+    rankmax = 0
+    rank_aa = 0
+    entradas = []
+    for (a, b), real in cas["blocks"].items():
+        pred = [[-g[(a, b)] * (V[a][s] * V[b][t] + V[b][s] * V[a][t])
+                 for t in range(len(T))] for s in range(len(T))]
+        for s in range(len(T)):
+            for t in range(len(T)):
+                if real[s][t] != pred[s][t]:
+                    resid += 1
+        r = _rank(real)
+        rankmax = max(rankmax, r)
+        if a == b:
+            rank_aa = max(rank_aa, r)
+        entradas.extend(x for row in real for x in row)
+
+    # Euler: sum_a w_a v_a v_a^T = L_red (homogeneidad de grado 1 del reducido)
+    euler = 0
+    for s in range(len(T)):
+        for t in range(len(T)):
+            lhs = sum(weights[a] * V[a][s] * V[a][t] for a in range(m))
+            if lhs != _kron_red_entrada(n, edges, weights, T, s, t):
+                euler += 1
+
+    # fila nula de H <=> arista de borde o v_a = 0
+    Tset = set(T)
+    invis = 0
+    invis_viol = 0
+    for a in range(m):
+        u, v = edges[a]
+        tt = (u in Tset) and (v in Tset)
+        nula = all(not any(cas["blocks"][(min(a, b), max(a, b))][s][t]
+                           for s in range(len(T)) for t in range(len(T)))
+                   for b in range(m))
+        if nula != (tt or not any(V[a])):
+            invis_viol += 1
+        invis += 1 if nula else 0
+
+    # cotas de denominador
+    dP = _lcm_den([x for row in P for x in row])
+    e = cas["e"]
+    lH = _lcm_den(entradas)
+    cota = e * dP * dP
+    cota_viol = 0 if lH == 0 or cota % lH == 0 else 1
+    dP_viol = 0 if dP == 0 or e % dP == 0 else 1
+    return {"resid": resid, "rankmax": rankmax, "rank_aa": rank_aa,
+            "euler": euler, "invis_viol": invis_viol, "invis": invis,
+            "cota_viol": cota_viol, "dP_viol": dP_viol, "dP": dP, "e": e,
+            "lH": lH, "cota": cota, "flat": cas["flat"], "D": D}
+
+
+def _kron_red_entrada(n, edges, weights, T, s, t):
+    T = tuple(T)
+    I = [i for i in range(n) if i not in T]
+    L = laplacian(n, edges, weights)
+    LTT = _submatrix(L, T, T)
+    LTI = _submatrix(L, T, I)
+    LIT = _submatrix(L, I, T)
+    LII = _submatrix(L, I, I)
+    G = inverse_frac(LII)
+    mid = _matmul_f(_matmul_f(LTI, G), LIT)
+    return LTT[s][t] - mid[s][t]
+
+
+def _casos_maestro():
+    for n in (2, 3, 4):
+        for edges in connected_graphs(n):
+            mE = len(edges)
+            for r in range(2, n):
+                for T in combinations(range(n), r):
+                    yield n, edges, [Fraction(1)] * mE, T, "n<=4"
+    rnd = random.Random(20261209)
+    grafos = connected_graphs(5)
+    rnd.shuffle(grafos)
+    for edges in grafos[:12]:
+        mE = len(edges)
+        for _ in range(2):
+            w = [Fraction(rnd.randint(1, 9)) for _ in range(mE)]
+            T = tuple(sorted(rnd.sample(range(5), rnd.choice((2, 3)))))
+            yield 5, edges, w, T, "n=5"
+
+
+def _censo(grupos):
+    """Corre los casos pedidos y acumula contadores por grupo."""
+    accs = {g: {"resid": 0, "euler": 0, "rank_viol": 0, "rank1_viol": 0,
+                "invis_viol": 0, "invis": 0, "cota_viol": 0, "dP_viol": 0,
+                "casos": 0, "planos": 0} for g in grupos}
+    rats = {g: {} for g in grupos}
+    for n, edges, w, T, grupo in _casos_maestro():
+        if grupo not in accs:
+            continue
+        r = maestro_caso(n, edges, w, T)
+        if r is None:
+            continue
+        a = accs[grupo]
+        a["casos"] += 1
+        for k in ("resid", "euler", "invis_viol", "invis", "cota_viol",
+                  "dP_viol"):
+            a[k] += r[k]
+        if r["rankmax"] > 2:
+            a["rank_viol"] += 1
+        if r["rank_aa"] > 1:
+            a["rank1_viol"] += 1
+        if r["flat"]:
+            a["planos"] += 1
+        elif r["lH"]:
+            q = Fraction(r["cota"], r["lH"])
+            rats[grupo][q] = rats[grupo].get(q, 0) + 1
+    return accs, rats
+
+
+def _total(accs, clave):
+    return sum(a[clave] for a in accs.values())
+
+
+def maestra():
+    """H6: identidad maestra, rango <= 2, soporte exacto y cota de denominador."""
+    accs, rats = _censo(("n<=4", "n=5"))
+
+    def ok(x):
+        return "ok" if x == 0 else "falla"
+
+    n4 = accs["n<=4"]["casos"]
+    n5 = accs["n=5"]["casos"]
+    resid = _total(accs, "resid")
+    euler = _total(accs, "euler")
+    rv = _total(accs, "rank_viol")
+    r1 = _total(accs, "rank1_viol")
+    inv = _total(accs, "invis")
+    invv = _total(accs, "invis_viol")
+    cv = _total(accs, "cota_viol")
+    dpv = _total(accs, "dP_viol")
+    print(f"casos | n <= 4 unitarios {n4} | n = 5 aleatorios {n5}")
+    print(f"H6 | H_ab = -g_ab (v_a v_b^T + v_b v_a^T) | "
+          f"residuo exacto = {resid} | {ok(resid)}")
+    print(f"H6 | Euler sum_a w_a v_a v_a^T = L_red | discrepancias = "
+          f"{euler} | {ok(euler)}")
+    print(f"H6 | rango(H_ab) <= 2 y rango(H_aa) <= 1 | violaciones = "
+          f"{rv} / {r1} | {ok(rv + r1)}")
+    print(f"H6 | fila nula <=> arista de borde o v_a = 0 | "
+          f"{inv} aristas, {invv} violaciones | {ok(invv)}")
+    print(f"H6 | lcm den H | e d_P^2 y d_P | e | violaciones = "
+          f"{cv} / {dpv} | {ok(cv + dpv)}")
+    print("H6 | cociente (e d_P^2) / lcm den H (la igualdad no es ley):")
+    print("     n <= 4:", dict(sorted(rats["n<=4"].items())))
+    print("     n = 5 :", dict(sorted(rats["n=5"].items())),
+          "| maximo =", max(rats["n=5"].items(), default=(0, 0))[0])
+    fallos = resid + euler + rv + r1 + invv + cv + dpv
+    print("-> RC 0" if fallos == 0 else "-> RC 1")
+    return 0 if fallos == 0 else 1
+
+
+def h6():
+    """Censo exacto del denominador de H en n <= 4 y certificado del cubo."""
+    accs, rats = _censo(("n<=4", "n=5"))
+    rat4 = rats["n<=4"]
+    esperado = {Fraction(1): 104, Fraction(2): 174}
+    ok_censo = rat4 == esperado
+    print(f"H6 | n <= 4 unitarios | casos {accs['n<=4']['casos']} | "
+          f"planos {accs['n<=4']['planos']} | cocientes {dict(sorted(rat4.items()))} | "
+          f"{'ok' if ok_censo else 'falla'}")
+
+    Q3 = [(i, j) for i in range(8) for j in range(i+1, 8)
+          if bin(i ^ j).count("1") == 1]
+    r = maestro_caso(8, Q3, [Fraction(1)]*len(Q3), (0, 1, 2))
+    ok_cubo = (r is not None and r["resid"] == 0 and r["e"] == 114
+               and r["dP"] == 57 and r["lH"] == 370386
+               and r["cota"] == r["lH"])
+    print(f"H6 | cubo Q3, T=(0,1,2) | e={r['e']} d_P={r['dP']} "
+          f"lcm den H={r['lH']} e d_P^2={r['cota']} | "
+          f"{'ok' if ok_cubo else 'falla'}")
+
+    L8 = laplacian(8, Q3, [Fraction(1)]*len(Q3))
+    I7 = [i for i in range(8) if i not in (0, 1, 7)]
+    otra = det(_submatrix(L8, I7, I7))
+    ok_par = otra == 144
+    print(f"H6 | mismo cubo con T=(0,1,7) | det L_II = {otra} "
+          f"(el 19 no es del solido) | {'ok' if ok_par else 'falla'}")
+
+    print(f"H6 | n = 5 aleatorios | casos {accs['n=5']['casos']} | "
+          f"cocientes {dict(sorted(rats['n=5'].items()))}")
+    fallos = (0 if ok_censo else 1) + (0 if ok_cubo else 1) + (0 if ok_par else 1)
+    print("-> RC 0" if fallos == 0 else "-> RC 1")
+    return 0 if fallos == 0 else 1
+
+
 def main(argv):
+    if "--maestra" in argv:
+        return maestra()
+    if "--h6" in argv:
+        return h6()
     if "--smith" in argv:
         cubo_smith()
         return censo_smith(60)

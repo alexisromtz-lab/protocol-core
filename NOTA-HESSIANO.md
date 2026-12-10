@@ -5,20 +5,22 @@
 > digests de los anillos 5–49, y **no propone numeración nueva**. Complementa
 > el ensayo de la otra pestaña (`examples/ensayo_anillo50.py`, que ocupa
 > 50a/50b/50c con Poisson, Green y el principio del máximo) y aquí se cierran
-> cinco cosas que ese ensayo mide pero no demuestra.
+> siete cosas que ese ensayo mide pero no demuestra.
 
 El anillo 46 midió la curvatura hiperdual `H` de la reducción de Kron; el 49 la
 usó para separar la estrella del `Δ`, que comparten `L_red`, `P` y `K_f`. Quedaron
-tres preguntas abiertas —y dos más que aparecieron al responderlas—, y una de
+tres preguntas abiertas —y cuatro más que aparecieron al responderlas—, y una de
 ellas —«una arista puente no curva, una de ciclo sí»— resulta **falsa**:
 
 | lectura | pregunta | respuesta |
 |---|---|---|
 | **H1** | ¿qué denominadores puede tener `H`? | `(det L_II)³ · H_ab ∈ ℤ`, y el exponente 3 es el menor |
 | **H4** | ¿cuál es la base natural del denominador? | `e(L_II)³ · H_ab ∈ ℤ`, con `e` = exponente del cokernel (grupo crítico); `e | det`, así que H1 es corolario |
+| **H6** | ¿qué forma tiene `H` entrada a entrada? | `H_ab = −g_ab(v_a v_bᵀ + v_b v_aᵀ)` (identidad maestra); de ella salen `ran H_ab ≤ 2`, el soporte exacto y las pruebas generales de H2 y H3 |
+| **H6b** | ¿cuál es la constante fina del denominador? | `lcm(den H)` **divide** a `e·d_P²`, con `d_P = lcm(den P)` y `d_P | e`; la igualdad no es ley y el cociente queda abierto |
 | **H2** | ¿cuándo es `H ≡ 0`? | exactamente cuando ningún componente interior toca dos terminales |
 | **H3** | ¿qué pares de aristas acoplan curvatura? | los pares activos del **mismo componente interior**; ni puente ni ciclo deciden |
-| **H5** | ¿cuántos grados de libertad sobreviven? | `H` es diagonal por bloques de componentes activas; los pesos de borde y de componentes con `≤ 1` terminal son invisibles a segundo orden |
+| **H5** | ¿cuántos grados de libertad sobreviven? | `H` es diagonal por bloques de componentes activas; son invisibles a segundo orden exactamente las aristas de borde y las de `v_a = 0` |
 
 El ensayo de la otra pestaña ya cuenta, en su bloque «47a», cuántas componentes
 alcanzan exponente 1, 2 o 3 y observa que «el 3 se alcanza, pero no es el único
@@ -123,51 +125,160 @@ distribución es `{0: plano, 2, 3}`. En la muestra `n = 5` (120 casos, pesos
 aleatorios), `k_det < k_e` en 17 de los 40 casos con `e < det`, y
 `k_det > k_e` en ninguno — como debe ser, porque `e | det`.
 
-## 1ter · Lo que ni `det` ni `e` explican: el cubo
+## 1ter · H6b — el denominador divide a `e · d_P²`, y la constante fina sigue abierta
 
-Ninguna de las dos bases es la constante fina. En el cubo `Q₃` con `T = (0,1,2)`:
+Ninguna de las dos bases anteriores es la constante fina. La identidad maestra
+(H6, §2) da la forma exacta de cada bloque y con ella una cota con **tres**
+factores en vez de uno.
+
+**Enunciado.** Sea `d_P` el lcm de los denominadores de la medida de Poisson
+`P = −G L_IT`. Entonces
+
+```
+d_P | e        y        lcm(den H) | e · d_P²        (luego también | e³ | det³).
+```
+
+**Prueba.** `e·G` es entera, luego `e·P = −(e·G)·L_IT` es entera y `d_P | e`. Por
+la identidad maestra, `H_ab = −g_ab(v_a v_bᵀ + v_b v_aᵀ)`; las entradas de `v_a`
+son `δ_{tt'} − P_{i,t'}` (o diferencias de dos filas de `P`), así que `den v_a`
+divide a `d_P`; y `e·g_ab = b_{a,I}ᵀ (e G) b_{b,I} ∈ ℤ`, así que `den g_ab | e`.
+El denominador de un producto divide al producto de los denominadores y el de una
+suma al producto, luego `den H_ab | e·d_P²` para cada par y el lcm también. ∎
+
+Como `d_P | e`, la cota es estrictamente más fina que H4 (`e³`) siempre que
+`d_P < e`; y como `e | det`, la cadena de implicaciones es **`H6b ⇒ H4 ⇒ H1`**.
+Las pruebas por regla del cociente de §1 y §1bis siguen valiendo, pero H6b las
+subsume y explica *por qué* aparecen justo esos tres factores.
+
+**La igualdad no es ley.** En el cubo `Q₃` con `T = (0,1,2)` se alcanza exacta:
 
 | cantidad | valor |
 |---|---|
 | `det L_II` | `114 = 6 · 19` |
 | Smith de `L_II` | `(1,1,1,1,114)`, luego `e = 114` |
-| fila de Poisson del interior `3` | `(1/19, 9/19, 9/19)` |
-| lcm de denominadores de `H` | `370386 = 2 · 3³ · 19³` |
-| `det³` | `1481544 = 2³ · 3³ · 19³` |
+| fila de Poisson del interior `3` | `(1/19, 9/19, 9/19)`, luego `d_P = 57 = 3·19` |
+| `e·d_P²` | `370386 = 2 · 3³ · 19³` |
+| `lcm(den H)` | `370386`, cociente `q = 1` |
+| `e³` | `1481544 = 4 · 370386` |
 
-Poisson cancela el `6` completo (`114/6 = 19`), pero `H` conserva el `19` al
-cubo y sólo cancela un factor `4` del `6³ = 2³·3³` (queda `2·3³`). Así que
-`det³` no es fina (sobra un `4`) y `19³` tampoco (falta el factor `2·3³`). **La
-constante fina es un invariante abierto**: `lcm(den H) ≤ e³`, y el cociente
-depende de cómo `L_IT` cancela, no sólo de `L_II`.
+Poisson cancela el `6` completo (`114/6 = 19`), y `H` conserva el `19` al cubo
+pero sólo `2·3³` del `6³`: el cociente contra `e³` es exactamente `4`, y ese `4`
+es el que H6b elimina. El cociente `q = e·d_P² / lcm(den H)` es un entero positivo
+que **no** siempre vale 1: en `n ≤ 4` (278 casos no planos) toma `{1: 104, 2: 174}`
+y el déficit 2 es siempre un solo factor 2-ádico; en la muestra de `n = 5`
+aparecen `q = 3, 4, 8, 10` y `28 = 4·7`. Luego el déficit no es ni 2-ádico ni
+acotado, y caracterizarlo —qué pares de aristas cancelan qué primos— es el
+problema abierto de esta nota.
 
 Y el `19` **no es platónico**: con `T = (0,1,7)` el mismo cubo da `det = 144`.
 El número es del par `(grafo, elección de terminales)`, no del sólido.
 
-## 2 · H2 — la planitud es estructural, no numérica
+## 2 · H2 — la identidad maestra; la planitud es estructural
 
 **Enunciado.** `H ≡ 0` (para todo par de aristas y toda entrada) **si y sólo si**
 todo componente conexo de `G[I]` toca a lo sumo un terminal.
 
-**Prueba, dirección fácil.** Si un componente interior `C` toca a lo sumo un
-terminal, la reducción de Kron lo borra: si no toca ninguno está desconectado de
-`T` y no contribuye; si toca sólo a `t`, eliminar sus vértices es eliminar hojas
-sucesivas y no crea ninguna arista de relleno. `L_red` no depende de los pesos de
-`C`, luego `H = 0` sobre ellos. Si todos los componentes son así, `L_red = L_TT`,
-que es afín en los pesos.
+Antes de probarlo conviene tener el motor. Escribamos `L = B W Bᵀ` con `B` la
+matriz de incidencia orientada (`B[v][a] = ±1` en los extremos de la arista `a`)
+y `b_{a,S}` la restricción de la columna `a` a los índices `S`. Con
+`G = L_II⁻¹`, `P = −G L_IT` (medida de Poisson) y `Q = L_TI G = −Pᵀ`, definimos
 
-**Dirección difícil (esbozo).** Si `C` toca dos terminales, el árbol mínimo que
-los une dentro de `C` tiene un vértice interior con dos direcciones que
-sobreviven a la eliminación; al eliminarlo aparece una conductancia de relleno
-del tipo `w_a w_b / S`, que es estrictamente no afín, y su segunda derivada mixta
-no se anula. El barrido `n ≤ 4` confirma la equivalencia en los 392 casos, sin
-una sola discrepancia.
+```
+v_a = b_{a,T} − Q b_{a,I} ∈ Q^T ,        g_ab = b_{a,I}ᵀ G b_{b,I} .
+```
+
+**H6 · Identidad maestra.** Para pesos cualesquiera, entrada a entrada,
+
+```
+∂L_red/∂w_a      =  v_a v_aᵀ                                (identidad de Schur)
+∂²L_red/∂w_a∂w_b = −g_ab (v_a v_bᵀ + v_b v_aᵀ)               (identidad maestra)
+```
+
+**Prueba.** `∂L_II/∂w_a = b_{a,I}b_{a,I}ᵀ` y `∂G/∂w_a = −G b_{a,I}b_{a,I}ᵀ G`,
+luego
+
+```
+∂Q/∂w_a = b_{a,T}b_{a,I}ᵀG − Q b_{a,I}b_{a,I}ᵀG = v_a b_{a,I}ᵀ G .
+```
+
+Con `L_red = L_TT − Q L_IT` y `G L_IT = −P`, escribiendo `ξ = Pᵀ b_{a,I}` (de
+modo que `Q b_{a,I} = −ξ`),
+
+```
+∂L_red/∂w_a = b_{a,T}b_{a,T}ᵀ + b_{a,T}ξᵀ + ξξᵀ + ξ b_{a,T}ᵀ
+            = (b_{a,T}+ξ)(b_{a,T}+ξ)ᵀ = v_a v_aᵀ .
+```
+
+Derivando otra vez, `∂v_a/∂w_b = −(∂Q/∂w_b) b_{a,I} = −g_ab v_b`, y de ahí la
+identidad maestra. ∎
+
+**Qué es `v_a`.** Es la **imagen de la arista `a` en la red reducida**: la columna
+de incidencia que necesita `L_red = Σ_a w_a v_a v_aᵀ`, con entradas que son
+potenciales de Poisson (`a = (t,i) ⇒ v_a[t'] = δ_{tt'} − P_{i,t'}`). Una arista
+con `v_a = 0` desaparece en la reducción: se volvió un lazo o quedó dentro de un
+trozo pendiente. Las aristas de borde (`a ⊆ T`) tienen `b_{a,I} = 0`, luego
+`g_ab = 0` para toda `b`: no curvan aunque `v_a ≠ 0`.
+
+**Corolario 1 — rango, signo, concavidad.** `H_ab` es suma de dos matrices de
+rango 1, luego `ran H_ab ≤ 2`. El bloque diagonal es `H_aa = −2g_aa v_a v_aᵀ`, de
+rango `≤ 1`, semidefinido negativo, con diagonales `−2g_aa v_a[t]² ≤ 0`. Y como
+forma matricial en las direcciones de peso, para todo `δ ∈ Q^E`,
+
+```
+Σ_{a,b} δ_aδ_b H_ab = −2 (Σ_a δ_a v_a b_{a,I}ᵀ) G (Σ_a δ_a b_{a,I} v_aᵀ) ⪯ 0,
+```
+
+o sea `H ⪯ 0`: es **la concavidad en el orden de Loewner del complemento de
+Schur respecto de los pesos**, no un accidente numérico. En particular
+`dim{δ : δᵀHδ = 0} ≥ |E| − |T| + 1`, el núcleo de `δ ↦ Σ_a δ_a v_a` (cuyas filas
+suman cero).
+
+**Corolario 2 — soporte, y reducción de H3.** `H_ab ≠ 0 ⇔ g_ab ≠ 0, v_a ≠ 0 y
+v_b ≠ 0`: `v_a v_bᵀ + v_b v_aᵀ` sólo se anula si una de las dos es cero, porque
+una matriz antisimétrica de rango 1 es nula. Así H3 se reduce al lema **«`g_ab ≠ 0`
+para aristas activas del mismo componente»**. Ese lema sigue verificado y no
+probado —702 pares en `n ≤ 4` y 198 en `n = 5`, cero excepciones—, y con él los
+dos contraejemplos de §3 se leen en la fórmula sin hablar de puentes ni ciclos.
+Ojo con el signo: `g_ab > 0` está probado para aristas `IT` (es una entrada de
+`G|_C`, inversa de una `M`-matriz irreducible), pero para aristas interiores
+arbitrarias puede ser negativo —en el camino `0–1–2–3` con `T = (0,3)` se tiene
+`g_{(0,1),(2,3)} = −1/3`— y eso no afecta al soporte, sólo al signo.
+
+**Dirección fácil de H2.** Si `det L_II ≠ 0` —el único régimen en que `H` está
+definido— cada componente de `G[I]` toca al menos un terminal (teorema del
+bosque-matriz). Si `C` toca exactamente uno, `t`, el paseo desde cualquier
+`i ∈ C` se absorbe en `t` con probabilidad 1 (para llegar a otro terminal tendría
+que salir de `C` por `t`), luego `P_{i,t} = 1` y `P_{i,t'} = 0` si `t' ≠ t`; de
+ahí `v_a = 0` para toda arista que toque `C`, y `g_ab = 0` para las de borde.
+Todos los bloques son nulos y `L_red = L_TT` es afín en esos pesos.
+
+**Dirección difícil de H2.** Si `C` toca `t₁ ≠ t₂`, tomemos `i, j ∈ C` con
+aristas `a = (t₁,i)`, `b = (t₂,j)`. Por el corolario 1 basta una entrada: como
+`v_a[t] = δ_{tt₁} − P_{i,t}` y `v_b[t] = δ_{tt₂} − P_{j,t}`,
+
+```
+H_ab[t₁][t₂] = −g_ab · [ (1 − P_{i,t₁})(1 − P_{j,t₂}) + P_{j,t₁} P_{i,t₂} ] .
+```
+
+Los cuatro factores son estrictos y del signo correcto: `g_ab = G_ij > 0` porque
+`G|_C` es la inversa de una `M`-matriz irreducible (`L_II` restringida a `C`), que
+es estrictamente positiva entrada a entrada; y `P_{i,t₁} < 1` porque desde `i`
+hay un camino dentro de `C` hasta `j` y de ahí a `t₂` sin pasar por `t₁`
+(análogamente `P_{j,t₂} < 1`, y `P ≥ 0`). La entrada es **estrictamente negativa**
+y `H ≠ 0`. ∎
 
 **Consecuencia.** La planitud no se decide mirando si el grafo es un árbol ni si
 tiene ciclos: se decide mirando **cuántos terminales cuelgan de cada componente
 interior**. `Δ` es plano porque no tiene interiores; el apéndice es plano porque
 su único interior `3` es una hoja que cuelga de un solo terminal; la estrella y
 el camino oculto no lo son porque su interior toca tres y dos terminales.
+
+El testigo que muestra el mecanismo es el camino oculto `0–1–2` con `T = (0,2)`:
+`v = (1/2, −1/2)` para sus dos aristas y `g_aa = 1/2`, así que
+`H_aa = −v vᵀ`, que es la entrada `−1/4` que midió el 46; y el bloque mixto tiene
+`g_ab = −1/2`, o sea el mismo `v vᵀ` con el signo cambiado. El hessiano no
+«detecta un puente»: detecta que la reducción deja dos aristas con la misma
+imagen y distinto peso efectivo.
 
 ## 3 · H3 — la dicotomía puente/ciclo es falsa; el soporte es por componente
 
@@ -177,14 +288,14 @@ sostiene. La clasificación correcta de una arista `e` respecto de `T` es:
 | tipo | definición | `J` columna | `H_{e,·}` |
 |---|---|---|---|
 | **borde** | ambos extremos en `T` | no nula y **constante** | `0` |
-| **interior inactiva** | toca `I`, pero su lado interior no llega a un segundo terminal | **nula** | `0` |
-| **interior activa** | toca `I` y su componente interior toca `≥ 2` terminales | no nula | no nula |
+| **interior degradada** | toca `I`, pero `v_e = 0` (incluye a todo componente con `≤ 1` terminal y a las hojas interiores de componentes activos) | **nula** | `0` |
+| **interior activa** | toca `I`, `v_e ≠ 0`, y su componente interior toca `≥ 2` terminales | no nula | no nula |
 
 **Enunciado del soporte.** Para dos aristas `a, b` (posiblemente iguales),
 
 ```
 H_ab ≠ 0 en alguna entrada
-  ⇔  a y b son activas, tocan el interior,
+  ⇔  a y b son activas con v_a, v_b ≠ 0, tocan el interior,
      y sus extremos interiores caen en el mismo componente de G[I].
 ```
 
@@ -192,8 +303,10 @@ H_ab ≠ 0 en alguna entrada
 contribución del componente interior `C` y depende sólo de los pesos de `C`.
 Derivar dos veces respecto de pesos de componentes distintos da cero; una arista
 de borde sólo aparece en `L_TT`, que es afín. La dirección difícil —que dentro
-de un mismo componente activo todo par acopla— queda verificada, no probada:
-3.615 pares en `n ≤ 4`, cero discrepancias.
+de un mismo componente activo todo par de aristas con `v ≠ 0` acopla— es
+exactamente el lema `g_ab ≠ 0` de §2 (corolario 2): `v_a v_bᵀ + v_b v_aᵀ` no se
+anula y queda el factor `g_ab`, verificado en 3.615 pares de `n ≤ 4` sin
+discrepancias.
 
 **Los dos contraejemplos.**
 
@@ -211,30 +324,60 @@ curvan. Que una arista sea puente **no** la vuelve plana; que esté en un ciclo
 
 ## 3bis · H5 — los grados de libertad de segundo orden
 
-H3 dice más de lo que parece: `H` **se descompone en bloques**. Toda arista que
-sea de borde, o que toque un componente interior con `≤ 1` terminal, tiene
-columna y fila nulas. Luego, si `E_C` es el conjunto de aristas del componente
-interior activo `C`,
+H3 dice más de lo que parece: `H` **se descompone en bloques**. Como
+`g_ab = b_{a,I}ᵀ G b_{b,I}` y `G = L_II⁻¹` es diagonal por componentes de `G[I]`,
+dos aristas de componentes distintos tienen `g_ab = 0`; una arista de borde tiene
+`b_{a,I} = 0`. Si `E_C` es el conjunto de aristas que tocan el componente
+interior `C`,
 
 ```
-H  ≅  ⊕_C  H_C ,        ran(H) ≤ Σ_C |E_C| ,
-dim{ δ : δᵀ H δ = 0 en toda entrada } ≥ |E| − Σ_C |E_C| .
+H  ≅  ⊕_C  H_C ,        ran(H_ab) ≤ 2 ,        ran(H_aa) ≤ 1 .
 ```
 
-Ese segundo número **se calcula sin construir `H`**: es el conteo de pesos que
-la frontera no puede ver a segundo orden. Es la versión cuadrática de la
-pregunta de los anillos 45–49 (dimensión de la fibra): la fibra decía cuántos
-pesos son compatibles a primer orden; H5 dice cuáles de ellos son **invisibles
-incluso en curvatura**.
+El criterio **exacto** de fila nula lo da la identidad maestra:
 
-Verificado en 392 casos (`n ≤ 4`, 711 aristas invisibles, cero columnas no
-nulas). Queda abierto si `H_C` es de rango pleno como forma bilineal en cada
-componente activo; el conteo sólo da la cota.
+```
+la fila (y la columna) de la arista a es nula  ⇔  a ⊆ T  o  v_a = 0 .
+```
+
+La dirección `⇐` es inmediata (`b_{a,I} = 0` en el primer caso, y `H_ab` es
+múltiplo de `v_a` en el segundo); la `⇒` es el lema `g_ab ≠ 0` de §2 aplicado a
+las aristas activas del propio componente. Se verifica en 392 casos de `n ≤ 4`
+con 711 aristas invisibles y cero discrepancias, y en la muestra de `n = 5`.
+
+**Corrección a la fórmula de conteo.** Es tentador escribir
+
+```
+dim invisible = |E| − Σ_C |E_C|
+```
+
+pero eso **subestima**: hay aristas interiores con `v_a = 0` que no son de borde
+ni pertenecen a un componente con `≤ 1` terminal (una hoja interior de un
+componente que toca dos terminales, por ejemplo). El barrido encuentra 36
+contraejemplos en `n ≤ 4` y 5 en la muestra de `n = 5`, todos en el sentido
+«invisible de más». Lo que sí queda probado son **dos cotas inferiores
+independientes**:
+
+```
+dim{ δ : δᵀ H δ = 0 }  ≥  |E| − Σ_C |E_C|      (filas nulas)
+dim{ δ : δᵀ H δ = 0 }  ≥  |E| − |T| + 1          (núcleo de δ ↦ Σ_a δ_a v_a)
+```
+
+La primera cuenta las aristas de fila nula; la segunda es el núcleo de
+`δ ↦ Σ_a δ_a v_a`, no vacío porque las filas de `L` suman cero. Ninguna de las
+dos domina a la otra. El número `|E| − Σ_C |E_C|` sigue siendo útil —se calcula
+sin construir `H`— pero hay que presentarlo como cota, no como igualdad.
+
+Es la versión cuadrática de la pregunta de los anillos 45–49 (dimensión de la
+fibra): la fibra decía cuántos pesos son compatibles a primer orden; H5 dice
+cuáles de ellos son **invisibles incluso en curvatura**. Queda abierto si `H_C`
+tiene rango pleno como forma bilineal en cada componente activo y cuántas
+invisibles adicionales aporta `v_a = 0`.
 
 ## 4 · Cómo se integraría al anillo 50
 
 El ensayo de la otra pestaña ya ocupa 50a (Poisson), 50b (Green) y 50c (máximo y
-energía). Estas cinco lecturas podrían entrar como **50d–50h** —o como nota
+energía). Estas siete lecturas podrían entrar como **50d–50j** —o como nota
 «47a» si se prefiere no tocar la numeración del 50—, en cascada estricta como
 47–49:
 
@@ -244,13 +387,19 @@ energía). Estas cinco lecturas podrían entrar como **50d–50h** —o como not
    `exponente_denominador`, `hessiano_entero` (los numeradores `det³ H_ab`) y
    `testigos_nitidez`. El exponente se reporta **con las dos bases**, para que
    nadie lea «1» como «afín».
-3. `planitud_estructural` (H2): exige H1; publica `componentes_interiores`
+3. `identidad_maestra` (H6): exige H4; publica `v_a`, `g_ab`, el residuo exacto
+   de la identidad (que debe ser 0) y `ran_cota = 2`. Es la lectura que vuelve
+   baratas las tres siguientes.
+4. `planitud_estructural` (H2): exige H6; publica `componentes_interiores`
    (con su número de terminales), `planitud` y `aristas_invisibles`.
-4. `soporte_hessiano` (H3): exige H2; publica la matriz de soporte, la partición
-   por componente y `dicotomia_puente_ciclo = false` con los dos contraejemplos
-   citados.
-5. `grados_libertad` (H5): exige H3; publica `bloques_activos`, `ran_cota` y
-   `dim_invisible` — los pesos que la frontera no ve a segundo orden.
+5. `soporte_hessiano` (H3): exige H6 y H2; publica la matriz de soporte, la
+   partición por componente y `dicotomia_puente_ciclo = false` con los dos
+   contraejemplos citados.
+6. `grados_libertad` (H5): exige H3; publica `bloques_activos`, `filas_nulas`
+   (`a ⊆ T` o `v_a = 0`), `ran_cota` y `dim_invisible_cota = |E| − Σ_C |E_C|`,
+   declarado como cota y no como igualdad.
+7. `denominador_fino` (H6b): exige H6; publica `d_P`, `lcm_den_H`, la cota
+   `e·d_P²` y el **cociente** `q`, con la advertencia de que `q ≠ 1` es normal.
 
 Falsadores propuestos, con el estilo del corpus (numeración provisional):
 
@@ -260,15 +409,19 @@ Falsadores propuestos, con el estilo del corpus (numeración provisional):
 | `det` subestima cuando el grupo crítico es no cíclico | P-H4b |
 | `D³ H_ab` entero en los seis testigos y en `n ≤ 5` | P-H1a |
 | `D² H` no entero en la estrella unitaria (nitidez) | P-H1b |
+| residuo de la identidad maestra exactamente 0 y `ran H_ab ≤ 2` | P-H6a |
+| `lcm(den H) | e·d_P²` y `d_P | e` en todos los casos | P-H6b |
+| el cubo alcanza `q = 1` y la muestra de `n = 5` no (hasta `q = 28`) | P-H6c |
 | `H ≡ 0` ⇔ todo componente interior toca `≤ 1` terminal | P-H2a |
 | el apéndice es plano y el camino oculto no | P-H2b |
 | el soporte es por componente interior, no por puente/ciclo | P-H3a |
 | `Δ` (tres ciclos) es plano y `mezcla_b` sólo curva en dos aristas | P-H3b |
 | la cascada H4 → H1 → H2 → H3 → H5 es estricta | P-H3c |
-| toda arista de borde o de componente con `≤ 1` terminal tiene columna nula | P-H5a |
+| la fila de una arista es nula ⇔ es de borde o `v_a = 0` | P-H5a |
+| `|E| − Σ_C |E_C|` subestima en 36 casos de `n ≤ 4` y 5 de `n = 5` | P-H5b |
 | sin banderas el anillo 49 conserva su digest byte a byte | P-H3d |
 | cada campo mutado refuta aun rehasheado | P-H3e |
-| el verificador autónomo recalcula las cinco lecturas sin `protocol` | P-H3f |
+| el verificador autónomo recalcula las siete lecturas sin `protocol` | P-H3f |
 
 El requisito de no regresión es el mismo de siempre: sin las banderas no se
 emite ningún campo nuevo y `f5b87ee5…` (el 49 con las dieciocho encendidas) sigue
@@ -279,15 +432,22 @@ firmar con las banderas añadidas.
 
 El resultado no es sólo estético. En una conciliación B2B el cliente suele ver
 sólo el borde: capacidades efectivas entre terminales, no el inventario interior.
-Las cinco lecturas dicen exactamente qué puede y qué no puede auditar con esos
+Las siete lecturas dicen exactamente qué puede y qué no puede auditar con esos
 datos:
 
+* **H6** convierte la curvatura en una fórmula comprobable: el auditor recalcula
+  `v_a` y `g_ab` con `G` y `P` y verifica `H_ab = −g_ab(v_a v_bᵀ + v_b v_aᵀ)` con
+  `Fraction`. Un hessiano publicado que no cumpla la identidad es falso, sin
+  necesidad de reconstruir el grafo.
 * **H1/H4** convierten el hessiano en un certificado comprobable sin coma
   flotante: el tercero recalcula `det L_II` y su Smith con enteros y verifica
   que `e³ H` (o `det³ H`) es entero. Un proveedor que publica un hessiano con
   denominadores «raros» puede ser refutado con aritmética exacta, no con
   tolerancias. Y si publica sólo `det`, el auditor puede comprobar si el grupo
   crítico es cíclico: cuando no lo es, `det` no es la base honesta.
+* **H6b** acota el denominador con tres factores y publica el cociente: el
+  auditor sabe de antemano qué primos puede ver (`e` y los de `P`, que divide a
+  `e`) y que un cociente mayor que 1 no es un error de cálculo.
 * **H2** nombra el punto ciego más barato de explotar: un subcomponente interior
   que cuelga de **un solo** terminal es invisible en `L_red`, y lo es **a todo
   orden**, no sólo al primero. El recibo debe publicar esa ambigüedad en vez de
@@ -296,13 +456,14 @@ datos:
   borde nunca, los de un componente interior que toca dos terminales sí, y los
   de componentes distintos nunca acoplan. El auditor no necesita el grafo
   completo para saber qué mitades de la red son independientes.
-* **H5** traduce eso a un número que cabe en el dictamen: `dim invisible =
-  |E| − Σ_C |E_C|`, sin construir el hessiano. Es el "cuánto de la red no
-  puedo auditar ni con curvatura", y es lo que hay que declarar en vez de
-  presentar un `L_red` que cierra como si todo estuviera medido.
+* **H5** traduce eso a un número que cabe en el dictamen: `dim invisible ≥
+  |E| − Σ_C |E_C|`, sin construir el hessiano, más el criterio exacto de fila
+  nula (`a ⊆ T` o `v_a = 0`). Es el "cuánto de la red no puedo auditar ni con
+  curvatura", y es lo que hay que declarar en vez de presentar un `L_red` que
+  cierra como si todo estuviera medido.
 
 La lección operativa es la del corpus: **una frontera que cierra no prueba que el
-interior exista**. La H2 es la versión espectral de esa frase, y la H1 la vuelve
+interior exista**. La H2 es la versión espectral de esa frase, y H6/H1 la vuelven
 barata de comprobar.
 
 ## 5bis · Revisión de la lectura de Gemini
@@ -355,16 +516,22 @@ base correcta del teorema, aunque no con `det`.
 
 ## 6 · Lo que esta nota no hace
 
-1. **No prueba la dirección difícil de H2 ni de H3**: las verifica
-   exhaustivamente en `n ≤ 4` y en una muestra de `n = 5`. Una prueba general del
-   acoplamiento dentro de un componente interior queda abierta.
-2. **No encuentra la constante fina del denominador.** `lcm(den H) ≤ e³ ≤ det³`
-   y el cubo muestra que ninguna de las dos cotas es exacta (`4` veces de holgura
-   con `e³`). El cociente depende de cómo `L_IT` cancela; caracterizarlo es el
-   problema abierto más interesante de esta nota.
-3. **No prueba que `e` sea la base óptima en general**: prueba la cota y muestra
-   casos donde `det` es estrictamente peor. Podría existir una base aún menor
-   que `e` en casos con `e = det`.
+1. **Prueba H2 y la mitad fácil de H3, y deja H3 a un lema medido.** La
+   dirección difícil de H2 sale de la identidad maestra (una entrada
+   estrictamente negativa,
+   `−g_ab[(1−P_{i,t₁})(1−P_{j,t₂}) + P_{j,t₁}P_{i,t₂}] < 0`). Lo único que sigue
+   verificado y no probado es el lema `g_ab ≠ 0` para aristas activas del mismo
+   componente (702 pares en `n ≤ 4`, 198 en `n = 5`), del que depende el
+   soporte.
+2. **No encuentra la constante fina del denominador.** Publica la cota probada
+   `lcm(den H) | e·d_P²`, con `d_P | e`, y mide el cociente: `1` o `2` en
+   `n ≤ 4` (`1` exactamente en los `k = 3`), hasta `28` en la muestra de
+   `n = 5`. Como el déficit incluye factores `3` y `7`, no es 2-ádico ni
+   acotado: caracterizarlo —qué pares de aristas cancelan qué primos— queda
+   abierto.
+3. **No prueba que `e·d_P²` sea óptima como base**: prueba que divide y muestra
+   el cubo donde la igualdad se alcanza. Podría existir una base aún menor en
+   casos donde el cociente es grande.
 4. **No publica `H` completo en el recibo**: publica el determinante, los dos
    exponentes y el soporte; el hessiano entrada a entrada sigue siendo `O(m² s²)`
    y no se serializa.
@@ -385,6 +552,8 @@ python3 -B examples/nota-hessiano/integralidad_hessiana.py --check
 python3 -B examples/nota-hessiano/integralidad_hessiana.py --testigos
 python3 -B examples/nota-hessiano/integralidad_hessiana.py --smith
 python3 -B examples/nota-hessiano/integralidad_hessiana.py --n5 40
+python3 -B examples/nota-hessiano/integralidad_hessiana.py --maestra
+python3 -B examples/nota-hessiano/integralidad_hessiana.py --h6
 ```
 
 `--check` corre el barrido exhaustivo `n ≤ 4`: 392 casos, 3.615 pares, RC 0, con
@@ -395,3 +564,9 @@ H1, H2, H3, H4 y H5 más las dos nitideces (estrella `D = 3` y red no cíclica
 muestreado de `n = 5` con las dos bases.
 `--n5` muestrea grafos de cinco vértices con pesos enteros aleatorios y semilla
 fija.
+`--maestra` recalcula la identidad maestra en los 392 casos de `n ≤ 4` y en la
+muestra de `n = 5`: residuo exacto, lema de Euler, `ran H ≤ 2`, criterio de fila
+nula y las dos cotas de H6b (RC 0, ~41 s).
+`--h6` certifica el censo del cociente en `n ≤ 4` (`{1: 104, 2: 174}`), el cubo
+con igualdad exacta (`e = 114`, `d_P = 57`, `lcm den H = 370386 = e·d_P²`) y la
+elección alternativa `T = (0,1,7)` con `det = 144` (RC 0, ~47 s).
