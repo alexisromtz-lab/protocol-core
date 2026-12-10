@@ -7,17 +7,25 @@ recibo publicado y sin importar `protocol`. Complementan `examples/ensayo_anillo
 
     H1   (det L_II)^3 * H_ab  es entero, y el exponente 3 es el menor posible.
     H2   H == 0  <=>  todo componente de G[I] toca a lo sumo un terminal.
-    H3   soporte(H) = pares de aristas activas en el mismo componente interior.
+    H3   soporte(H) CONTENIDO en los pares de aristas activas del mismo
+         componente interior; la igualdad es generica y FALLA en n = 5 (480
+         pares con g_ab = 0 y H_ab = 0 pese al predicado), asi que el soporte
+         exacto se calcula, no se predice. Ver --h3n5.
     H4   (e(L_II))^3 * H_ab es entero, con e = mayor factor invariante de Smith
          de L_II = exponente del grupo critico del grafo con T contraida.
          Como e | det L_II, H1 es corolario; y con e el exponente 1 no aparece.
-    H5   H es diagonal por bloques de componentes activas: los pesos de borde y
-         de componentes con <= 1 terminal son invisibles a segundo orden.
+    H5   H es diagonal por bloques de componentes activas. La dimension exacta
+         del cono isotropo es |E| - ran M, con M_(t,i),a = v_a[t] b_{a,I}[i];
+         las dos cotas de V1 (filas nulas y nucleo de delta -> sum delta_a v_a)
+         son sombras de esa formula.
+
     H6   identidad maestra: H_ab = -g_ab (v_a v_b^T + v_b v_a^T), con
          v_a = b_{a,T} - L_TI L_II^{-1} b_{a,I} y g_ab = b_{a,I}^T G b_{b,I}.
-         De ella salen el rango <= 2 de cada bloque, el soporte exacto, la
-         prueba general de H2/H3 y la cota den(H) | e * d_P^2 (d_P = lcm den P).
-         La igualdad NO es general: el cubo la alcanza, n = 5 no.
+         De ella salen el rango <= 2 de cada bloque, la direccion probada del
+         soporte, la prueba general de H2 y la cota den(H) | e * d_P^2
+         (d_P = lcm den P). La igualdad NO es general: el cubo la alcanza,
+         n = 5 no. El cociente q = e d_P^2 / lcm(den H) es el content de la
+         matriz entera N = e d_P^2 H, y sus primos impares viven en e g_ab.
     H6b  la cota de denominador que sale de H6: d_P | e y
          lcm(den H) | e * d_P^2 | e^3 | det^3. El cociente q = e d_P^2 / lcm
          vale 1 o 2 en n <= 4 y llega hasta 28 en la muestra de n = 5: la
@@ -26,6 +34,12 @@ recibo publicado y sin importar `protocol`. Complementan `examples/ensayo_anillo
 La H3 refuta la dicotomía ingenua «puente => H = 0, ciclo => H != 0»: el camino
 oculto tiene dos puentes con curvatura y el Delta tiene tres aristas de ciclo
 sin curvatura.
+
+La V2 corrige la V1 en tres puntos: (1) el lema `g_ab != 0` es falso en general
+(480 pares de `n = 5` lo refutan, todos con `|T| = 2`); lo que se prueba es la
+direccion `H != 0 => predicado`, y el soporte exacto se calcula; (2) la
+dimension invisible es exacta, `|E| - ran M`, no una cota; (3) el cociente `q`
+es el content de la matriz entera `e d_P^2 H`.
 
 La H4 corrige la metrica del ensayo: normalizar por det L_II puede *rebajar* el
 exponente (cuando el grupo critico es no ciclico, det = e*m con m > 1) y hacer
@@ -39,6 +53,7 @@ Uso:
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --smith
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --maestra
     python3 -B examples/nota-hessiano/integralidad_hessiana.py --h6
+    python3 -B examples/nota-hessiano/integralidad_hessiana.py --h3n5
 
 RC: 0 todas las identidades se sostienen · 1 alguna se refuta.
 
@@ -422,6 +437,9 @@ def check():
     e_menor_D = 0
     subestima = 0
     dof_total = 0
+    h3_pred = 0
+    h3_dir = 0
+    h3_conv = 0
     for n in (2, 3, 4):
         for edges in connected_graphs(n):
             m = len(edges)
@@ -462,7 +480,8 @@ def check():
                         if any(cas["support"][a]):
                             fallos.append(("H5", n, edges, T, a))
                     dof_total += len(cas["invisibles"])
-                    # H3
+                    # H3 (V2): la direccion H != 0 => predicado es teorema; la
+                    # vuelta es generica y se censa aparte (--h3n5).
                     for a in range(m):
                         for b in range(a, m):
                             pares += 1
@@ -470,8 +489,14 @@ def check():
                                     and cas["touches_interior"][a]
                                     and cas["touches_interior"][b]
                                     and cas["comp_of"][a] == cas["comp_of"][b])
-                            if cas["support"][a][b] != pred:
-                                fallos.append(("H3", n, edges, T, a, b))
+                            if pred:
+                                h3_pred += 1
+                            if cas["support"][a][b] and not pred:
+                                h3_dir += 1
+                                fallos.append(("H3-dir", n, edges, T, a, b))
+                            elif pred and not cas["support"][a][b]:
+                                h3_conv += 1
+                                fallos.append(("H3-conversa", n, edges, T, a, b))
 
     # nitidez de H1: estrella unitaria, D = 3, H_ee = -2/27
     n, edges, T = 4, [(0, 1), (0, 2), (0, 3)], (1, 2, 3)
@@ -507,8 +532,12 @@ def check():
           f"{'ok' if subestima == e_menor_D else 'falla'}")
     print(f"H2 | H = 0 <=> componente interior toca <= 1 terminal | "
           f"{casos} casos | {'ok' if not any(f[0]=='H2' for f in fallos) else 'falla'}")
-    print(f"H3 | soporte = aristas activas del mismo componente | "
-          f"{pares} pares | {'ok' if not any(f[0]=='H3' for f in fallos) else 'falla'}")
+    print(f"H3 | soporte contenido en los pares activos del mismo componente | "
+          f"{h3_dir} violaciones de {pares} pares | "
+          f"{'ok' if h3_dir == 0 else 'falla'}")
+    print(f"H3 | conversa en n <= 4 (generica, ver --h3n5) | "
+          f"{h3_conv} bloques nulos de {h3_pred} pares del predicado | "
+          f"{'ok' if h3_conv == 0 else 'falla'}")
     print(f"H5 | aristas invisibles con columna nula | "
           f"{dof_total} aristas | {'ok' if not any(f[0]=='H5' for f in fallos) else 'falla'}")
     if fallos:
@@ -547,7 +576,7 @@ def barrido_n5(muestra):
                             and cas["touches_interior"][a]
                             and cas["touches_interior"][b]
                             and cas["comp_of"][a] == cas["comp_of"][b])
-                    if cas["support"][a][b] != pred:
+                    if cas["support"][a][b] and not pred:
                         fallos += 1
     print(f"n5 | {casos} casos, {pares} pares | k maximo = {max_k} | "
           f"fallos = {fallos} | {'ok' if fallos == 0 else 'falla'}")
@@ -729,6 +758,44 @@ def _lcm_den(xs):
     return out
 
 
+def motor_caso(n, edges, weights, T):
+    """G, v_a, g_ab y componentes interiores: el motor de H6, sin el hessiano.
+
+    Es la parte barata de `maestro_caso`: sirve para censar el soporte (ceros de
+    `g_ab`) sin construir las `m^2` matrices hiperduales.
+    """
+    T = tuple(T)
+    I = [i for i in range(n) if i not in T]
+    if not I:
+        return None
+    L = laplacian(n, edges, weights)
+    LII = _submatrix(L, I, I)
+    if det(LII) == 0:
+        return None
+    G = inverse_frac(LII)
+    Q = _matmul_f(_submatrix(L, T, I), G)                   # = -P^T
+    B = _incidencia(n, edges)
+    m = len(edges)
+    BI = [[B[i][a] for i in I] for a in range(m)]           # b_{a,I}
+    V = []
+    for a in range(m):
+        eaT = [B[t][a] for t in T]
+        V.append([eaT[s] - sum(Q[s][k] * BI[a][k] for k in range(len(I)))
+                  for s in range(len(T))])
+    g = {}
+    for a in range(m):
+        for b in range(a, m):
+            g[(a, b)] = sum(BI[a][k] * G[k][l] * BI[b][l]
+                            for k in range(len(I)) for l in range(len(I)))
+    ids, attach = interior_components(n, edges, T)
+    comp = []
+    for u, v in edges:
+        comp.append(ids[u] if u in ids else (ids[v] if v in ids else None))
+    touch = [(u in ids) or (v in ids) for u, v in edges]
+    return {"I": I, "G": G, "V": V, "g": g, "comp": comp, "touch": touch,
+            "attach": attach, "BI": BI}
+
+
 def maestro_caso(n, edges, weights, T):
     """Recalcula la identidad maestra y sus corolarios en un caso."""
     T = tuple(T)
@@ -762,6 +829,19 @@ def maestro_caso(n, edges, weights, T):
                             for k in range(len(I)) for l in range(len(I)))
 
     cas = measure(n, edges, weights, T)
+
+    # H5 exacta: dim{delta : delta^T H delta = 0} = |E| - ran M, con
+    # M_(t,i),a = v_a[t] b_{a,I}[i].  Se contrasta con el rango del mapa
+    # delta -> (sum_b delta_b H_ab), calculado desde el hessiano real.
+    M = [[V[a][s] * BI[a][k] for a in range(m)]
+         for s in range(len(T)) for k in range(len(I))]
+    ranM = _rank(M) if M else 0
+    filas_nulas = sum(1 for a in range(m)
+                      if not any(V[a]) or not any(BI[a]))
+    Psi = [[cas["blocks"][(min(a, b), max(a, b))][s][t] for b in range(m)]
+           for a in range(m) for s in range(len(T)) for t in range(len(T))]
+    ranpsi = _rank(Psi)
+
     resid = 0
     rankmax = 0
     rank_aa = 0
@@ -811,7 +891,10 @@ def maestro_caso(n, edges, weights, T):
     return {"resid": resid, "rankmax": rankmax, "rank_aa": rank_aa,
             "euler": euler, "invis_viol": invis_viol, "invis": invis,
             "cota_viol": cota_viol, "dP_viol": dP_viol, "dP": dP, "e": e,
-            "lH": lH, "cota": cota, "flat": cas["flat"], "D": D}
+            "lH": lH, "cota": cota, "flat": cas["flat"], "D": D,
+            "m": m, "ranM": ranM, "ranpsi": ranpsi,
+            "filas_nulas": filas_nulas, "invisibles": len(cas["invisibles"]),
+            "nT": len(T), "nI": len(I)}
 
 
 def _kron_red_entrada(n, edges, weights, T, s, t):
@@ -849,7 +932,9 @@ def _censo(grupos):
     """Corre los casos pedidos y acumula contadores por grupo."""
     accs = {g: {"resid": 0, "euler": 0, "rank_viol": 0, "rank1_viol": 0,
                 "invis_viol": 0, "invis": 0, "cota_viol": 0, "dP_viol": 0,
-                "casos": 0, "planos": 0} for g in grupos}
+                "casos": 0, "planos": 0, "dim_viol": 0, "extra_filas": 0,
+                "cota_filas_viol": 0, "extra_nucleo": 0,
+                "cota_nucleo_viol": 0} for g in grupos}
     rats = {g: {} for g in grupos}
     for n, edges, w, T, grupo in _casos_maestro():
         if grupo not in accs:
@@ -866,6 +951,20 @@ def _censo(grupos):
             a["rank_viol"] += 1
         if r["rank_aa"] > 1:
             a["rank1_viol"] += 1
+        dim0 = r["m"] - r["ranM"]
+        if r["m"] - r["ranpsi"] != dim0:
+            a["dim_viol"] += 1
+        # cota de filas nulas: cada arista invisible es una direccion del nucleo
+        if dim0 < r["filas_nulas"]:
+            a["cota_filas_viol"] += 1
+        if dim0 > r["filas_nulas"]:
+            a["extra_filas"] += 1
+        # cota corregida: |E| - (|T|-1)|I| (v_a . 1 = 0 y M se apila en |I| bloques)
+        cota2 = r["m"] - (r["nT"] - 1) * r["nI"]
+        if dim0 < cota2:
+            a["cota_nucleo_viol"] += 1
+        if dim0 > cota2:
+            a["extra_nucleo"] += 1
         if r["flat"]:
             a["planos"] += 1
         elif r["lH"]:
@@ -879,7 +978,7 @@ def _total(accs, clave):
 
 
 def maestra():
-    """H6: identidad maestra, rango <= 2, soporte exacto y cota de denominador."""
+    """H6: identidad maestra, rango <= 2, fila nula, dim isotropa y cotas."""
     accs, rats = _censo(("n<=4", "n=5"))
 
     def ok(x):
@@ -895,6 +994,11 @@ def maestra():
     invv = _total(accs, "invis_viol")
     cv = _total(accs, "cota_viol")
     dpv = _total(accs, "dP_viol")
+    dv = _total(accs, "dim_viol")
+    ef = _total(accs, "extra_filas")
+    cfe = _total(accs, "cota_filas_viol")
+    en = _total(accs, "extra_nucleo")
+    cnu = _total(accs, "cota_nucleo_viol")
     print(f"casos | n <= 4 unitarios {n4} | n = 5 aleatorios {n5}")
     print(f"H6 | H_ab = -g_ab (v_a v_b^T + v_b v_a^T) | "
           f"residuo exacto = {resid} | {ok(resid)}")
@@ -904,13 +1008,19 @@ def maestra():
           f"{rv} / {r1} | {ok(rv + r1)}")
     print(f"H6 | fila nula <=> arista de borde o v_a = 0 | "
           f"{inv} aristas, {invv} violaciones | {ok(invv)}")
+    print(f"H5 | dim cono isotropo = |E| - ran M (contraste con ran Psi) | "
+          f"violaciones = {dv} | {ok(dv)}")
+    print(f"H5 | cota de filas nulas |E| - suma |E_C| | {ef} casos estrictos, "
+          f"{cfe} violaciones | {ok(cfe)}")
+    print(f"H5 | cota |E| - (|T|-1)|I| | {en} casos estrictos, "
+          f"{cnu} violaciones | {ok(cnu)}")
     print(f"H6 | lcm den H | e d_P^2 y d_P | e | violaciones = "
           f"{cv} / {dpv} | {ok(cv + dpv)}")
     print("H6 | cociente (e d_P^2) / lcm den H (la igualdad no es ley):")
     print("     n <= 4:", dict(sorted(rats["n<=4"].items())))
     print("     n = 5 :", dict(sorted(rats["n=5"].items())),
           "| maximo =", max(rats["n=5"].items(), default=(0, 0))[0])
-    fallos = resid + euler + rv + r1 + invv + cv + dpv
+    fallos = resid + euler + rv + r1 + invv + cv + dpv + dv + cfe + cnu
     print("-> RC 0" if fallos == 0 else "-> RC 1")
     return 0 if fallos == 0 else 1
 
@@ -949,9 +1059,113 @@ def h6():
     return 0 if fallos == 0 else 1
 
 
+def h3n5():
+    """H3 (V2): el soporte es generico, no exacto. Censo de ceros de g_ab.
+
+    La direccion `H_ab != 0 => predicado` es teorema (identidad maestra). La
+    vuelta se refuta aqui: en `n = 5` con pesos 1 hay 480 pares que cumplen el
+    predicado y tienen `g_ab = 0` (luego `H_ab = 0`), todos con `|T| = 2` y de
+    tipo (interior-interior, interior-terminal). En `n <= 4` no hay ninguno: por
+    eso la V1, que solo barria `n <= 4`, no lo veia.
+
+    El testigo se confirma por dos vias: el bloque hiperdual `H_ab` es el cero
+    exacto, y con pesos no uniformes `g_ab != 0` (ocho vectores deterministas):
+    el cero es coincidencia aritmetica, no identidad en los pesos.
+    """
+    W = [(1, 2, 3, 4, 5, 6), (2, 3, 5, 7, 11, 13), (1, 1, 2, 3, 5, 8),
+         (3, 1, 4, 1, 5, 9), (6, 5, 4, 3, 2, 1), (2, 7, 1, 8, 3, 9),
+         (7, 8, 9, 10, 11, 12), (4, 2, 7, 1, 3, 6)]
+
+    def censo(ns):
+        pred = 0
+        ceros = 0
+        por_T = {}
+        tipos = {}
+        casos = set()
+        primero = None
+        for n in ns:
+            for edges in connected_graphs(n):
+                m = len(edges)
+                w = [Fraction(1)] * m
+                for r in range(2, n):
+                    for T in combinations(range(n), r):
+                        d = motor_caso(n, edges, w, T)
+                        if d is None:
+                            continue
+                        for a in range(m):
+                            for b in range(a, m):
+                                p = (any(d["V"][a]) and any(d["V"][b])
+                                     and d["touch"][a] and d["touch"][b]
+                                     and d["comp"][a] is not None
+                                     and d["comp"][a] == d["comp"][b])
+                                if not p:
+                                    continue
+                                pred += 1
+                                if d["g"][(a, b)] != 0:
+                                    continue
+                                ceros += 1
+                                por_T[len(T)] = por_T.get(len(T), 0) + 1
+                                Ts = set(T)
+                                tk = [("T" if x in Ts else "I")
+                                      + ("T" if y in Ts else "I")
+                                      for x, y in edges]
+                                t = tuple(sorted((tk[a], tk[b])))
+                                tipos[t] = tipos.get(t, 0) + 1
+                                casos.add((tuple(edges), tuple(T)))
+                                if primero is None:
+                                    primero = (tuple(edges), tuple(T), a, b)
+        return {"pred": pred, "ceros": ceros, "por_T": por_T,
+                "tipos": tipos, "casos": len(casos), "primero": primero}
+
+    c4 = censo((2, 3, 4))
+    c5 = censo((5,))
+
+    # testigo: bloque nulo confirmado con el hessian hiperdual
+    E = [(0, 1), (0, 2), (0, 4), (1, 2), (1, 3), (2, 3)]
+    T = (3, 4)
+    u = [Fraction(1)] * len(E)
+    d = motor_caso(5, E, u, T)
+    blk = hessian(5, E, u, T, 0, 5)
+    cerrado = (d["g"][(0, 5)] == 0 and d["g"][(0, 0)] == Fraction(1, 2)
+               and d["g"][(5, 5)] == Fraction(1, 2)
+               and any(d["V"][0]) and d["V"][0] == d["V"][5]
+               and d["comp"][0] == d["comp"][5]
+               and all(x == 0 for row in blk for x in row)
+               and any(hessian(5, E, u, T, 0, 0)[i][j] != 0
+                       for i in range(len(T)) for j in range(len(T))))
+
+    # con pesos no uniformes g_ab != 0: el cero no es identidad
+    vals = []
+    for w in W:
+        dw = motor_caso(5, E, [Fraction(x) for x in w], T)
+        vals.append(dw["g"][(0, 5)])
+    generico = all(x != 0 for x in vals)
+
+    ok4 = (c4["ceros"] == 0 and c4["pred"] == 1458)
+    ok5 = (c5["ceros"] == 480 and c5["pred"] == 154640
+           and c5["por_T"] == {2: 480} and c5["casos"] == 240
+           and c5["tipos"] == {("II", "IT"): 240, ("II", "TI"): 240})
+    okw = cerrado and generico
+
+    print(f"H3 | n <= 4 unitarios | pares del predicado {c4['pred']} | "
+          f"ceros de g_ab {c4['ceros']} | {'ok' if ok4 else 'falla'}")
+    print(f"H3 | n = 5 unitarios | pares del predicado {c5['pred']} | "
+          f"ceros de g_ab {c5['ceros']} | por |T| {c5['por_T']} | "
+          f"tipos {c5['tipos']} | {'ok' if ok5 else 'falla'}")
+    print(f"H3 | testigo {E}, T={T}, a=0, b=5 | g_ab=0, v_a=v_b!=0, "
+          f"H_ab=0 | {'ok' if cerrado else 'falla'}")
+    print(f"H3 | mismo testigo con 8 pesos no uniformes | g_ab = {vals} | "
+          f"{'ok si ninguno es 0' if generico else 'falla'}")
+    fallos = (0 if ok4 else 1) + (0 if ok5 else 1) + (0 if okw else 1)
+    print("-> RC 0" if fallos == 0 else "-> RC 1")
+    return 0 if fallos == 0 else 1
+
+
 def main(argv):
     if "--maestra" in argv:
         return maestra()
+    if "--h3n5" in argv:
+        return h3n5()
     if "--h6" in argv:
         return h6()
     if "--smith" in argv:
